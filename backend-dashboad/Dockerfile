@@ -40,6 +40,9 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/generated ./generated
 COPY --from=builder /app/prisma ./prisma
 
+# Startup script — runs migration then starts server
+RUN printf '#!/bin/sh\nnpx prisma migrate deploy 2>&1 || echo "Migration skipped or failed — continuing..."\nexec node dist/server.js\n' > /usr/local/bin/start.sh && chmod +x /usr/local/bin/start.sh
+
 # Switch to non-root user
 USER orderslice
 
@@ -49,4 +52,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 EXPOSE 4000
 
-CMD ["node", "dist/server.js"]
+CMD ["/usr/local/bin/start.sh"]
