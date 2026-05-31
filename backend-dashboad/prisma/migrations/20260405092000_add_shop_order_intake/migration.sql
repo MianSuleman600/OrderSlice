@@ -1,0 +1,3 @@
+ALTER TABLE "Shop"
+ADD COLUMN "isAcceptingOrders" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "ordersPausedAt" TIMESTAMP(3);

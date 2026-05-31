@@ -1,0 +1,83 @@
+import { Server as HTTPServer } from 'http';
+import { Server } from 'socket.io';
+import { supabaseAdmin } from '../../config/supabaseClient.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../lib/logger.js';
+
+const log = logger.child({ module: 'socket.io' });
+
+let io: Server | null = null;
+
+export function initSocketServer(httpServer: HTTPServer) {
+  io = new Server(httpServer, {
+    cors: {
+      origin: env.cors.origins.length > 0
+        ? env.cors.origins
+        : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://localhost:3003'],
+      credentials: true,
+    },
+    transports: ['websocket', 'polling'],
+  });
+
+  io.use(async (socket, next) => {
+    try {
+      const token =
+        socket.handshake.auth?.token ||
+        socket.handshake.headers?.cookie?.match(/customer_access_token=([^;]+)/)?.[1] ||
+        socket.handshake.headers?.cookie?.match(/owner_access_token=([^;]+)/)?.[1];
+
+      if (!token) {
+        return next(new Error('Authentication required'));
+      }
+
+      const { data, error } = await supabaseAdmin.auth.getUser(token);
+      if (error || !data.user) {
+        return next(new Error('Invalid token'));
+      }
+
+      const user = data.user;
+      const metaRole: unknown = user.user_metadata?.role;
+      const role = typeof metaRole === 'string' && ['admin', 'owner', 'customer'].includes(metaRole) ? metaRole : null;
+
+      (socket as any).user = {
+        id: user.id,
+        email: user.email,
+        role,
+        shopId: user.user_metadata?.shopId as string | undefined,
+        shopName: user.user_metadata?.shopName as string | undefined,
+        customerId: user.user_metadata?.customerId as string | undefined,
+      };
+
+      next();
+    } catch (err) {
+      next(new Error('Authentication failed'));
+    }
+  });
+
+  io.on('connection', (socket) => {
+    const user = (socket as any).user;
+
+    if (user.shopId) {
+      socket.join(`shop:${user.shopId}`);
+    }
+
+    if (user.customerId) {
+      socket.join(`customer:${user.customerId}`);
+    } else if (user.id && user.role === 'customer') {
+      socket.join(`customer:${user.id}`);
+    }
+
+    socket.on('disconnect', () => {
+      // cleanup
+    });
+  });
+
+  log.info('Socket.io server initialized');
+
+  return io;
+}
+
+export function getIO(): Server {
+  if (!io) throw new Error('Socket.io not initialized');
+  return io;
+}

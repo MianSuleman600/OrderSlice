@@ -1,0 +1,176 @@
+// src/customer/shops/shops.repository.ts
+//
+// Data-access layer for customer-facing shop browsing.
+
+import type { Prisma } from "../../../generated/prisma/client.js";
+import { prisma } from "../../config/prisma.js";
+
+export const CustomerShopsRepository = {
+  async findActiveShops(profileFilter: Record<string, unknown>) {
+    return prisma.shop.findMany({
+      where: {
+        status: "active",
+        profile: profileFilter,
+      },
+      select: {
+        id: true,
+        isAcceptingOrders: true,
+        profile: {
+          select: {
+            shopName: true,
+            slug: true,
+            logoUrl: true,
+            bannerUrl: true,
+            city: true,
+            description: true,
+            cuisineType: true,
+            avgRating: true,
+            totalReviews: true,
+          },
+        },
+        settings: {
+          select: {
+            openingMinutes: true,
+            closingMinutes: true,
+            avgPrepTimeMins: true,
+            minOrderAmount: true,
+            serviceRadiusKm: true,
+          },
+        },
+      },
+      orderBy: [
+        { profile: { avgRating: "desc" } },
+        { createdAt: "desc" },
+      ],
+    });
+  },
+
+  async findShopBySlug(slug: string) {
+    return prisma.shopProfile.findUnique({
+      where: { slug },
+      include: {
+        shop: {
+          select: {
+            id: true,
+            status: true,
+            isAcceptingOrders: true,
+            settings: {
+              select: {
+                timezone: true,
+                openingMinutes: true,
+                closingMinutes: true,
+                avgPrepTimeMins: true,
+                minOrderAmount: true,
+                serviceRadiusKm: true,
+                autoAcceptOrders: true,
+                allowPreOrders: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  },
+
+  async findShopStatus(shopId: string) {
+    return prisma.shop.findUnique({
+      where:  { id: shopId },
+      select: { status: true },
+    });
+  },
+
+  async findShopMenu(shopId: string) {
+    return prisma.category.findMany({
+      where:   { shopId, isActive: true },
+      orderBy: { sortOrder: "asc" },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        imageUrl: true,
+        sortOrder: true,
+        menuItems: {
+          where:   { isActive: true },
+          orderBy: [{ displayPriority: "desc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            imageUrl: true,
+            displayPrepTime: true,
+            displayPriority: true,
+            itemBadge: true,
+            hasVariants: true,
+            sellingPrice: true,
+            originalPrice: true,
+            variants: {
+              where:   { isAvailable: true },
+              orderBy: { sellingPrice: "asc" },
+              select: {
+                id: true,
+                sizeName: true,
+                sellingPrice: true,
+                originalPrice: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  },
+
+  async findShopDeals(shopId: string) {
+    return prisma.deal.findMany({
+      where:  { shopId, isActive: true },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        imageUrl: true,
+        dealPrice: true,
+        items: {
+          select: {
+            id: true,
+            locked: true,
+            quantity: true,
+            menuItem: {
+              select: { id: true, name: true, sellingPrice: true, imageUrl: true },
+            },
+            variant: {
+              select: { id: true, sizeName: true, sellingPrice: true },
+            },
+          },
+        },
+      },
+    });
+  },
+
+  async findShopBanners(shopId: string, now: Date) {
+    return prisma.banner.findMany({
+      where: {
+        shopId,
+        isActive: true,
+        OR: [
+          { startDate: null, endDate: null },
+          { startDate: { lte: now }, endDate: null },
+          { startDate: null, endDate: { gte: now } },
+          { startDate: { lte: now }, endDate: { gte: now } },
+        ],
+      },
+      orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
+      select: {
+        id: true,
+        title: true,
+        subtitle: true,
+        imageUrl: true,
+        linkType: true,
+        linkId: true,
+        externalUrl: true,
+        hasCountdown: true,
+        countdownEnd: true,
+        priority: true,
+      },
+    });
+  },
+};

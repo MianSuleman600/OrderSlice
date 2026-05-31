@@ -1,0 +1,56 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# OrderSlice Backend — Docker Compose
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Services:
+#   backend  — main API server
+#   redis    — queue broker + rate limiter store (optional)
+#
+# Usage:
+#   docker-compose up -d              # start all services
+#   docker-compose up -d backend      # start backend only (uses external DB)
+#   docker-compose logs -f backend    # tail logs
+
+services:
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - orderslice
+    restart: unless-stopped
+
+  backend:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4000:4000"
+    networks:
+      - orderslice
+    restart: unless-stopped
+    # Resource limits for production
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+
+networks:
+  orderslice:
+
+volumes:
+  redis_data:

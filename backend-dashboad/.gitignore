@@ -1,0 +1,9 @@
+#H:\OrderSlice\backend-dashboad\.gitignore
+node_modules
+# Keep environment variables out of version control
+.env
+
+/generated/prisma
+dist/
+*.js.map
+*.d.ts.map

@@ -1,0 +1,1163 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Core identity. Internal UUID — never mirrors provider IDs.
+model User {
+  id                 String              @id @default(uuid())
+  email              String              @unique
+  /// Password lives in Supabase Auth. This column is always "supabase-managed".
+  password           String              @default("supabase-managed")
+  passwordUpdatedAt  DateTime?
+  createdAt          DateTime            @default(now())
+  role               UserRole            @default(customer)
+  updatedAt          DateTime            @default(now()) @updatedAt
+  AdminAlert         AdminAlert[]
+  inventoryMovements InventoryMovement[]
+  profile            Profile?
+  identities         UserIdentity[]
+
+  @@index([email])
+  @@index([role])
+}
+
+/// External auth provider identities linked to an internal User.
+/// One User can have multiple identities (Google, Supabase, GitHub, etc.).
+model UserIdentity {
+  id              String   @id @default(uuid())
+  provider        String   // "supabase", "google", "github", "apple", "microsoft"
+  providerUserId  String   // User ID from the external provider
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([provider, providerUserId])
+  @@index([email])
+}
+
+/// Extended identity shared by all roles.
+model Profile {
+  id        String    @id @default(uuid())
+  fullName  String?
+  phone     String?
+  avatarUrl String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  userId    String    @unique
+  customer  Customer?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shops     Shop?
+}
+
+/// Customer-specific data. Linked 1-1 to Profile (role = customer only).
+model Customer {
+  id                     String                   @id @default(uuid())
+  profileId              String                   @unique
+  status                 CustomerStatus           @default(unverified)
+  /// Populated when Supabase confirms email (synced on login).
+  verifiedAt             DateTime?
+
+  // Location Audit Fields
+  lastKnownLat          Decimal?       @db.Decimal(10, 8)
+  lastKnownLng          Decimal?       @db.Decimal(11, 8)
+  lastKnownCity         String?        @db.VarChar(100)
+  lastKnownArea         String?        @db.VarChar(200)
+  lastLocationSource    String?
+  lastLocationAt        DateTime?
+  lastLocationAccuracy  Int?
+
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  cart                   Cart?
+  profile                Profile                  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  addresses              CustomerAddress[]
+  CustomerLoyaltyAccount CustomerLoyaltyAccount[]
+  orders                 Order[]
+  savedShops             SavedShop[]
+  paymentTransactions    PaymentTransaction[]
+  notifications          Notification[]
+  deviceTokens           DeviceToken[]
+  reviews                Review[]
+  groupOrders            GroupOrder[]
+}
+
+/// Saved delivery addresses — customer selects one at checkout.
+model CustomerAddress {
+  id           String   @id @default(uuid())
+  customerId   String
+  label        String   @default("Home")
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  latitude     Float?
+  longitude    Float?
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orders       Order[]
+
+  @@index([customerId])
+  @@index([customerId, isDefault])
+}
+
+/// Customer-saved/favorite shops
+model SavedShop {
+  id        String   @id @default(uuid())
+  customerId String
+  shopId    String
+  createdAt DateTime @default(now())
+
+  customer  Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, shopId])
+  @@index([customerId])
+  @@index([shopId])
+}
+
+model Lead {
+  id        String     @id @default(uuid())
+  name      String
+  shopName  String
+  phone     String
+  email     String     @unique
+  createdAt DateTime   @default(now())
+  status    LeadStatus @default(pending)
+  invites   Invite[]
+  shop      Shop?
+}
+
+/// One-time expiring invite token sent to a Lead.
+model Invite {
+  id        String   @id @default(uuid())
+  shopId    String?
+  email     String
+  token     String   @unique
+  used      Boolean  @default(false)
+  expiresAt DateTime
+  leadId    String
+  createdAt DateTime @default(now())
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  shop      Shop?    @relation(fields: [shopId], references: [id])
+
+  @@index([leadId])
+  @@index([shopId])
+}
+
+model Shop {
+  id                     String                   @id @default(uuid())
+  leadId                 String?                  @unique
+  /// Profile.id of the owner.  @unique = one shop per owner, enforced at DB level.
+  ownerId                String                   @unique
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  status                 ShopStatus               @default(pending)
+  isAcceptingOrders      Boolean                  @default(true)
+  ordersPausedAt         DateTime?
+  AdminAlert             AdminAlert[]
+  banners                Banner[]
+  carts                  Cart[]
+  categories             Category[]
+  CustomerLoyaltyAccount CustomerLoyaltyAccount[]
+  deals                  Deal[]
+  inventoryItems         InventoryItem[]
+  inventoryModifiers     InventoryModifier[]
+  inventoryMovements     InventoryMovement[]
+  invites                Invite[]
+  menuItems              MenuItem[]
+  notifications          Notification[]
+  orders                 Order[]
+  PlanHistory            PlanHistory[]
+  recipes                Recipe[]
+  recipeIngredients      RecipeIngredient[]
+  savedByCustomers       SavedShop[]
+  lead                   Lead?                    @relation(fields: [leadId], references: [id])
+  owner                  Profile                  @relation(fields: [ownerId], references: [id])
+  ShopPlan               ShopPlan?
+  profile                ShopProfile?
+  settings               ShopSettings?
+  variants               Variant[]
+  paymentGatewayConfigs  PaymentGatewayConfig[]
+  paymentTransactions    PaymentTransaction[]
+  payoutRequests         PayoutRequest[]
+  subscriptions          Subscription[]
+  tables                 ShopTable[]
+  reviews                Review[]
+
+  @@index([status])
+}
+
+/// Shop table management for dine-in tracking.
+model ShopTable {
+  id          String            @id @default(uuid())
+  shopId      String
+  tableNumber String
+  capacity    Int               @default(4)
+  section     String            @default("Indoor")
+  status      TableStatus       @default(available)
+  qrCode      String?
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orders  Order[]
+
+  @@unique([shopId, section, tableNumber])
+  @@index([shopId, status])
+  @@index([shopId, section])
+}
+
+enum TableStatus {
+  available
+  occupied
+  reserved
+  maintenance
+}
+
+model ShopProfile {
+  id           String   @id @default(uuid())
+  shopId       String   @unique
+  shopName     String
+  slug         String?  @unique
+  logoUrl      String?
+  bannerUrl    String?
+  supportPhone String?
+  supportEmail String?
+  city         String?
+  addressLine1 String?
+  description  String?
+  cuisineType  String?
+  avgRating    Float    @default(0)
+  totalReviews Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+model ShopSettings {
+  id                           String   @id @default(uuid())
+  shopId                       String   @unique
+  timezone                     String   @default("Asia/Karachi")
+  latitude                     Float?
+  longitude                    Float?
+  serviceRadiusKm              Float    @default(8)
+  autoAcceptOrders             Boolean  @default(false)
+  allowPreOrders               Boolean  @default(false)
+  minOrderAmount               Float    @default(0)
+  avgPrepTimeMins              Int      @default(30)
+  createdAt                    DateTime @default(now())
+  updatedAt                    DateTime @updatedAt
+  closingMinutes               Int?
+  openingMinutes               Int?
+  autoAcceptThresholdPerHour   Int      @default(50)
+  enableLoyaltyProgram         Boolean  @default(false)
+  enabledPaymentMethods        Json     @default("[\"cash\", \"card\"]")
+  loyaltyMinOrderValue         Float    @default(800)
+  maxConcurrentOrders          Int      @default(10)
+  orderRejectionTimeoutMinutes Int      @default(15)
+  pointsPerRupee               Float    @default(0.04)
+  pointsRedemptionThreshold    Int      @default(500)
+  pointsRedemptionValue        Float    @default(150)
+  taxRate                      Float    @default(0)
+  deliveryFee                  Float    @default(50)
+  freeDeliveryMin              Float    @default(0)
+  shop                         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id          String     @id @default(uuid())
+  shopId      String
+  name        String
+  description String?
+  imageUrl    String?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  sortOrder   Int        @default(0)
+  shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  menuItems   MenuItem[]
+
+  @@unique([shopId, name])
+  @@index([shopId])
+  @@index([shopId, isActive])
+}
+
+model MenuItem {
+  id              String     @id @default(uuid())
+  shopId          String
+  categoryId      String
+  name            String
+  description     String?
+  imageUrl        String?
+  displayPrepTime Int        @default(20)
+  displayPriority Int        @default(0)
+  itemBadge       ItemBadge?
+  isActive        Boolean    @default(true)
+  hasVariants     Boolean    @default(false)
+  trackInventory  Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  originalPrice   Decimal?   @db.Decimal(12, 2)
+  sellingPrice    Decimal    @db.Decimal(12, 2)
+  category        Category   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  shop            Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  recipes         Recipe[]
+  variants        Variant[]
+  dealItems       DealItem[]
+
+  @@unique([shopId, categoryId, name])
+  @@index([shopId])
+  @@index([shopId, categoryId])
+  @@index([shopId, isActive])
+}
+
+model Variant {
+  id            String   @id @default(uuid())
+  menuItemId    String
+  shopId        String
+  sizeName      String
+  sellingPrice  Decimal  @db.Decimal(12, 2)
+  originalPrice Decimal? @db.Decimal(12, 2)
+  isAvailable   Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  recipe        Recipe?
+  menuItem      MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  dealItems     DealItem[]
+
+  @@unique([menuItemId, sizeName])
+  @@index([menuItemId])
+  @@index([shopId])
+}
+
+model InventoryItem {
+  id                String              @id @default(uuid())
+  shopId            String
+  name              String
+  sku               String
+  category          InventoryCategory
+  unit              InventoryUnit
+  currentStock      Decimal             @default(0) @db.Decimal(14, 4)
+  reorderPoint      Decimal             @default(0) @db.Decimal(14, 4)
+  parLevel          Decimal             @default(0) @db.Decimal(14, 4)
+  costPerUnit       Decimal             @default(0) @db.Decimal(14, 4)
+  isActive          Boolean             @default(true)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  reservedStock     Decimal             @default(0) @db.Decimal(14, 4)
+  shop              Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  movements         InventoryMovement[]
+  recipeIngredients RecipeIngredient[]
+
+  @@unique([shopId, sku])
+  @@index([shopId])
+  @@index([shopId, category])
+  @@index([shopId, isActive])
+}
+
+/// Immutable audit log of every stock change.
+/// createdById → User (admin or owner only — NEVER customer, enforced in service).
+model InventoryMovement {
+  id            String                @id @default(uuid())
+  shopId        String
+  itemId        String
+  type          InventoryMovementType
+  quantity      Decimal               @db.Decimal(14, 4)
+  unitCost      Decimal?              @db.Decimal(14, 4)
+  createdById   String
+  createdAt     DateTime              @default(now())
+  notes         String?
+  referenceId   String?
+  referenceType String?
+  createdBy     User                  @relation(fields: [createdById], references: [id])
+  item          InventoryItem         @relation(fields: [itemId], references: [id])
+  shop          Shop                  @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, itemId])
+  @@index([shopId, type])
+  @@index([shopId, referenceId])
+  @@index([createdById])
+}
+
+model Recipe {
+  id              String              @id @default(uuid())
+  shopId          String
+  menuItemId      String
+  yieldQuantity   Int                 @default(1)
+  isActive        Boolean             @default(true)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  instructions    String?
+  internalNotes   String?
+  prepTimeMinutes Int?
+  variantId       String?             @unique
+  modifiers       InventoryModifier[]
+  menuItem        MenuItem            @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  shop            Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  variant         Variant?            @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  ingredients     RecipeIngredient[]
+
+  @@unique([shopId, menuItemId, variantId])
+  @@index([shopId])
+  @@index([menuItemId])
+}
+
+model RecipeIngredient {
+  id              String        @id @default(uuid())
+  recipeId        String
+  inventoryItemId String
+  quantity        Decimal       @db.Decimal(12, 4)
+  unit            InventoryUnit
+  wastageFactor   Decimal       @default(1.0) @db.Decimal(4, 2)
+  isCritical      Boolean       @default(true)
+  sortOrder       Int           @default(0)
+  shopId          String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  recipe          Recipe        @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+  @@index([inventoryItemId])
+  @@index([shopId, inventoryItemId])
+}
+
+model InventoryModifier {
+  id                 String             @id @default(uuid())
+  shopId             String
+  recipeId           String?
+  name               String
+  type               RecipeModifierType
+  inventoryItemId    String?
+  oldInventoryItemId String?
+  newInventoryItemId String?
+  quantityDelta      Decimal            @db.Decimal(12, 4)
+  priceAdjustment    Decimal            @default(0) @db.Decimal(12, 2)
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  recipe             Recipe?            @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  shop               Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([recipeId])
+}
+
+model Cart {
+  id         String     @id @default(uuid())
+  customerId String     @unique
+  shopId     String
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shop       Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  items      CartItem[]
+
+  @@index([shopId])
+}
+
+/// CartItem stores snapshot prices so the displayed price stays stable
+/// while the customer is browsing — no FK on menuItemId / variantId.
+model CartItem {
+  id           String   @id @default(uuid())
+  cartId       String
+  menuItemId   String
+  variantId    String?
+  dealId       String?
+  name         String
+  sizeName     String?
+  unitPrice    Decimal  @db.Decimal(12, 2)
+  quantity     Int
+  notes        String?
+  dealSnapshot Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  cart         Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@index([cartId])
+  @@index([dealId])
+}
+
+model Order {
+  id            String           @id @default(uuid())
+  shopId        String
+  customerId    String?
+  status        OrderStatus      @default(new)
+  orderType     OrderType        @default(online)
+  totalAmount   Decimal          @default(0) @db.Decimal(12, 2)
+  paymentType   PaymentType?
+  notes         String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  tableNumber   String?
+  /// FK to ShopTable for dine-in orders (denormalized snapshot also stored in tableNumber).
+  tableId       String?
+  /// Delivery address chosen at checkout (null for dine-in / takeaway).
+  addressId     String?
+  groupOrderId  String?
+  groupOrder    GroupOrder?      @relation(fields: [groupOrderId], references: [id])
+  address       CustomerAddress? @relation(fields: [addressId], references: [id])
+  table         ShopTable?       @relation(fields: [tableId], references: [id])
+  customer      Customer?        @relation(fields: [customerId], references: [id])
+  shop          Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  taxAmount       Float     @default(0)
+  deliveryFee     Float     @default(0)
+  platformFee     Float     @default(0)
+  idempotencyKey  String?   @unique
+  items           OrderItem[]
+  paymentTransactions PaymentTransaction[]
+  reviews         Review[]
+
+  @@index([shopId])
+  @@index([customerId])
+  @@index([shopId, status])
+  @@index([shopId, createdAt])
+  @@index([groupOrderId])
+}
+
+model GroupOrder {
+  id          String           @id @default(uuid())
+  customerId  String
+  status      GroupOrderStatus @default(active)
+  totalAmount Float            @default(0)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  orders   Order[]
+
+  @@index([customerId])
+}
+
+enum GroupOrderStatus {
+  active
+  completed
+  cancelled
+}
+
+/// Immutable line-item. Name + price captured at checkout time.
+model OrderItem {
+  id                   String   @id @default(uuid())
+  orderId              String
+  menuItemId           String
+  quantity             Int
+  createdAt            DateTime @default(now())
+  notes                String?
+  variantId            String?
+  name                 String   @default("Unknown Item")
+  sizeName             String?
+  unitPrice            Decimal  @db.Decimal(12, 2)
+  subtotal             Decimal  @db.Decimal(12, 2)
+  baseUnitPrice        Decimal  @db.Decimal(12, 2)
+  unitCommissionAmount Decimal  @default(0) @db.Decimal(12, 2)
+  order                Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Notification {
+  id            String           @id @default(uuid())
+  shopId        String
+  customerId    String?
+  title         String
+  message       String
+  type          NotificationType @default(info)
+  imageUrl      String?
+  deepLink      String?
+  readAt        DateTime?
+  referenceId   String?
+  referenceType String?
+  createdAt     DateTime         @default(now())
+
+  shop          Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer      Customer?        @relation(fields: [customerId], references: [id])
+
+  @@index([shopId])
+  @@index([shopId, readAt])
+  @@index([customerId])
+  @@index([customerId, readAt])
+}
+
+/// FCM / Web Push device tokens for push notification delivery
+model DeviceToken {
+  id          String   @id @default(uuid())
+  customerId  String
+  token       String
+  platform    String   @default("web")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, token])
+  @@index([customerId])
+}
+
+model Banner {
+  id                 String             @id @default(uuid())
+  shopId             String
+  title              String
+  subtitle           String?
+  imageUrl           String
+  linkType           BannerLinkType     @default(none)
+  linkId             String?
+  externalUrl        String?
+  isActive           Boolean            @default(true)
+  priority           Int                @default(1)
+  targetDays         DayOfWeek[]        @default([])
+  targetWeather      WeatherCondition[] @default([])
+  targetCustomerType CustomerType[]     @default([])
+  startDate          DateTime?
+  endDate            DateTime?
+  hasCountdown       Boolean            @default(false)
+  countdownEnd       DateTime?
+  viewCount          Int                @default(0)
+  clickCount         Int                @default(0)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  shop               Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([shopId, isActive])
+  @@index([shopId, priority])
+  @@index([shopId, linkType])
+}
+
+/// A shop-level deal/combo — references existing MenuItems as atomic line items.
+model Deal {
+  id          String      @id @default(uuid())
+  shopId      String
+  title       String
+  description String?
+  imageUrl    String?
+  dealPrice   Decimal     @db.Decimal(12, 2)
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  items       DealItem[]
+  shop        Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([shopId, isActive])
+}
+
+/// Individual item inside a deal. `locked` means the customer cannot swap it.
+model DealItem {
+  id         String   @id @default(uuid())
+  dealId     String
+  menuItemId String
+  variantId  String?
+  locked     Boolean  @default(false)
+  quantity   Int      @default(1)
+  deal       Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  variant    Variant? @relation(fields: [variantId], references: [id])
+
+  @@unique([dealId, menuItemId, variantId])
+  @@index([dealId])
+}
+
+model AdminAlert {
+  id               String             @id
+  shopId           String
+  type             AdminAlertType
+  severity         AdminAlertSeverity
+  status           AdminAlertStatus   @default(open)
+  title            String
+  message          String
+  sourceRefId      String?
+  sourceRefType    String?
+  metadata         Json?
+  firstTriggeredAt DateTime           @default(now())
+  lastTriggeredAt  DateTime           @default(now())
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+  resolvedAt       DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime
+  User             User?              @relation(fields: [acknowledgedById], references: [id])
+  Shop             Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([sourceRefType, sourceRefId])
+  @@index([status, severity, lastTriggeredAt])
+  @@index([type, shopId])
+}
+
+model CustomerLoyaltyAccount {
+  id                 String               @id
+  customerId         String
+  shopId             String
+  pointsBalance      Int                  @default(0)
+  totalEarned        Int                  @default(0)
+  totalRedeemed      Int                  @default(0)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime
+  Customer           Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  Shop               Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  LoyaltyTransaction LoyaltyTransaction[]
+
+  @@unique([customerId, shopId])
+  @@index([shopId])
+}
+
+model LoyaltyTransaction {
+  id                     String                 @id
+  accountId              String
+  type                   LoyaltyTxType
+  points                 Int
+  orderId                String?
+  note                   String?
+  createdAt              DateTime               @default(now())
+  CustomerLoyaltyAccount CustomerLoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([orderId])
+}
+
+model PlanHistory {
+  id        String           @id
+  planId    String
+  shopId    String
+  fromTier  PlanTier?
+  toTier    PlanTier
+  reason    PlanChangeReason
+  changedBy String?
+  note      String?
+  snapshot  Json
+  createdAt DateTime         @default(now())
+  ShopPlan  ShopPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  Shop      Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, createdAt])
+}
+
+model ShopPlan {
+  id                  String        @id
+  shopId              String        @unique
+  tier                PlanTier      @default(basic)
+  maxBanners          Int           @default(3)
+  maxMenuItems        Int           @default(50)
+  maxCategories       Int           @default(5)
+  maxInventoryItems   Int           @default(30)
+  maxOrdersPerDay     Int           @default(50)
+  maxTeamMembers      Int           @default(2)
+  warningThresholdPct Int           @default(80)
+  gracePeriodUntil    DateTime?
+  trialEndsAt         DateTime?
+  isOnTrial           Boolean       @default(false)
+  externalPlanId      String?
+  billingCycleAnchor  DateTime?
+  assignedBy          String?
+  assignedAt          DateTime      @default(now())
+  note                String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime
+  PlanHistory         PlanHistory[]
+  Shop                Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([tier])
+}
+
+/// Encrypted payment gateway credentials per shop
+model PaymentGatewayConfig {
+  id        String                @id @default(uuid())
+  shopId    String                @unique
+  provider  PaymentGatewayProvider
+  /// Encrypted API credentials (AES-256-GCM)
+  encryptedApiKey    String?
+  encryptedSecretKey String?
+  encryptedMerchantId String?
+  /// Whether this gateway is active for the shop
+  isActive           Boolean      @default(false)
+  /// Webhook signing secrets (encrypted)
+  encryptedWebhookSecret String?
+  /// Environment mode
+  isTestMode         Boolean      @default(true)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  shop               Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, provider])
+  @@index([shopId])
+  @@index([provider])
+}
+
+/// Payment transactions
+model PaymentTransaction {
+  id                 String                   @id @default(uuid())
+  shopId             String
+  orderId            String?
+  customerId         String?
+  provider           PaymentGatewayProvider
+  transactionId      String?                  @unique /// Gateway-provided ID
+  amount             Decimal                  @db.Decimal(12, 2)
+  currency           String                   @default("PKR")
+  status             PaymentTransactionStatus @default(pending)
+  gatewayResponse    Json?                    /// Raw gateway response (sanitized)
+  errorMessage       String?
+  refundedAmount     Decimal?                 @default(0) @db.Decimal(12, 2)
+  metadata           Json?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  processedAt        DateTime?
+  shop               Shop                     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer           Customer?                @relation(fields: [customerId], references: [id])
+  order              Order?                   @relation(fields: [orderId], references: [id])
+
+  @@index([shopId])
+  @@index([orderId])
+  @@index([transactionId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+/// Payout requests from shops to their bank accounts
+model PayoutRequest {
+  id              String       @id @default(uuid())
+  shopId          String
+  amount          Decimal      @db.Decimal(12, 2)
+  bankAccountName String
+  bankName        String
+  bankAccountNumber String
+  bankCode        String?      /// IBAN or routing code
+  status          PayoutStatus @default(pending)
+  processorRef    String?      /// Gateway payout reference
+  processedAt     DateTime?
+  notes           String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  shop            Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([status])
+}
+
+/// Shop subscription billing
+model Subscription {
+  id                String          @id @default(uuid())
+  shopId            String          @unique
+  planTier          PlanTier        @default(basic)
+  provider          PaymentGatewayProvider?
+  providerSubId     String?         /// Gateway subscription ID
+  status            SubscriptionStatus @default(active)
+  currentPeriodStart DateTime?
+  currentPeriodEnd  DateTime?
+  billingInterval   BillingInterval @default(monthly)
+  amount            Decimal?        @db.Decimal(12, 2)
+  currency          String          @default("PKR")
+  cancelledAt       DateTime?
+  trialEndsAt       DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  shop              Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([status])
+  @@index([currentPeriodEnd])
+}
+
+/// Platform-level payment gateway settings
+model PlatformPaymentSettings {
+  id        String  @id @default(uuid())
+  /// JazzCash
+  jazzcashMerchantId   String?  /// Encrypted
+  jazzcashSecretKey    String?  /// Encrypted
+  jazzcashApiUrl       String?
+  /// EasyPaisa
+  easypaisaMerchantId  String?  /// Encrypted
+  easypaisaSecretKey   String?  /// Encrypted
+  easypaisaApiUrl      String?
+  /// Global settings
+  globalCommissionPct  Float    @default(2.2)
+  payoutThreshold      Float    @default(1000)
+  payoutSchedule       String   @default("weekly") /// weekly, biweekly, monthly
+  isLive               Boolean  @default(false)
+  updatedAt            DateTime @updatedAt
+  updatedBy            String?
+}
+
+/// Immutable audit log for admin and auth events
+model AuthAuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  userId    String?
+  shopId    String?
+  email     String?
+  ipAddress String?
+  userAgent String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([action])
+  @@index([userId])
+  @@index([shopId])
+  @@index([createdAt])
+}
+
+model Review {
+  id         String   @id @default(uuid())
+  orderId    String
+  shopId     String
+  customerId String
+  rating     Int      // 1-5 stars
+  comment    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  order    Order    @relation(fields: [orderId], references: [id])
+  shop     Shop     @relation(fields: [shopId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([orderId, customerId])
+  @@index([shopId])
+}
+
+/// Platform-wide admin settings (persisted, not in-memory)
+model PlatformSettings {
+  id                 String   @id @default(uuid())
+  commissionAmount   Float    @default(10)
+  emailNotifications Boolean  @default(true)
+  autoApproveShops   Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+  updatedBy          String?
+}
+
+enum SubscriptionStatus {
+  active
+  past_due
+  cancelled
+  expired
+  trialing
+}
+
+enum UserRole {
+  admin
+  owner
+  customer
+}
+
+enum LeadStatus {
+  pending
+  invited
+  converted
+  rejected
+}
+
+enum ShopStatus {
+  pending
+  active
+  suspended
+  closed
+}
+
+enum CustomerStatus {
+  unverified
+  active
+  banned
+}
+
+enum ItemBadge {
+  featured
+  bestseller
+  new
+}
+
+enum InventoryCategory {
+  dough_flour
+  dairy
+  protein
+  seafood
+  produce_vegetable
+  produce_fruit
+  sauce_condiment
+  oil_fat
+  spice_herb
+  dry_goods
+  bakery
+  frozen
+  beverage_soft
+  beverage_juice
+  beverage_water
+  beverage_hot
+  packaging
+  disposable
+  cleaning
+  equipment_supply
+  other
+}
+
+enum InventoryUnit {
+  kg
+  g
+  lb
+  oz
+  l
+  ml
+  pcs
+  dozen
+  box
+  bag
+  bottle
+  can
+  sachet
+  roll
+  sheet
+}
+
+enum InventoryMovementType {
+  purchase
+  consumption
+  waste
+  adjustment
+  return
+  transfer_in
+  transfer_out
+  reservation
+  reservation_release
+}
+
+enum RecipeModifierType {
+  add
+  remove
+  replace
+}
+
+enum OrderStatus {
+  new
+  accepted
+  preparing
+  ready
+  dispatched
+  delivered
+  cancelled
+}
+
+enum OrderType {
+  delivery
+  takeaway
+  dine_in
+  online
+}
+
+enum PaymentType {
+  cash
+  online
+  jazzcash
+  easypaisa
+}
+
+enum PaymentGatewayProvider {
+  jazzcash
+  easypaisa
+}
+
+enum PaymentTransactionStatus {
+  pending
+  processing
+  succeeded
+  failed
+  refunded
+  partially_refunded
+}
+
+enum PayoutStatus {
+  pending
+  processing
+  completed
+  failed
+  cancelled
+}
+
+enum BillingInterval {
+  monthly
+  yearly
+}
+
+enum NotificationType {
+  info
+  success
+  warning
+  error
+}
+
+enum BannerLinkType {
+  menu_item
+  category
+  external
+  none
+}
+
+enum DayOfWeek {
+  monday
+  tuesday
+  wednesday
+  thursday
+  friday
+  saturday
+  sunday
+}
+
+enum WeatherCondition {
+  rainy
+  sunny
+  hot
+  cold
+}
+
+enum CustomerType {
+  all
+  new
+  returning
+  vip
+}
+
+enum AdminAlertSeverity {
+  medium
+  high
+}
+
+enum AdminAlertStatus {
+  open
+  acknowledged
+  resolved
+}
+
+enum AdminAlertType {
+  stuck_order
+  low_stock
+  orders_paused
+}
+
+enum LoyaltyTxType {
+  earn
+  redeem
+  expire
+  adjust
+}
+
+enum PlanChangeReason {
+  admin_assigned
+  trial_started
+  trial_expired
+  upgrade
+  downgrade
+  grace_period
+  correction
+}
+
+enum PlanTier {
+  basic
+  pro
+  premium
+  custom
+}

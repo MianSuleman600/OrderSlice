@@ -1,0 +1,85 @@
+// server.ts
+//
+// Server entry point with graceful shutdown.
+//
+// Handles SIGINT (Ctrl+C) and SIGTERM (Docker/k8s stop) to:
+//   1. Stop accepting new connections
+//   2. Wait for in-flight requests to complete (30 s timeout)
+//   3. Close database connections
+//   4. Exit cleanly
+
+import "dotenv/config";
+import app, { initLoaders } from "./app.js";
+import { env } from "./src/config/env.js";
+import { prisma } from "./src/config/prisma.js";
+import { initSocketServer } from "./src/core/realtime/socketServer.js";
+
+const SHUTDOWN_TIMEOUT_MS = 30_000;
+
+async function start(): Promise<void> {
+  // Initialize all loaders (middleware, routes, DB test, cron)
+  await initLoaders(app);
+
+  const server = app.listen(env.port, () => {
+    console.info(`[Server] ✓ Listening on http://localhost:${env.port}`);
+    console.info(`[Server]   Environment: ${env.nodeEnv}`);
+    console.info(`[Server]   Health:      http://localhost:${env.port}/health`);
+    console.info(`[Server]   API Docs:    http://localhost:${env.port}/api-docs`);
+  });
+
+  initSocketServer(server);
+
+  // ── Graceful shutdown ──────────────────────────────────────────────────────
+
+  let isShuttingDown = false;
+
+  const shutdown = async (signal: string): Promise<void> => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
+    console.info(`\n[Server] ${signal} received — starting graceful shutdown...`);
+
+    // 1. Stop accepting new connections
+    server.close(() => {
+      console.info("[Server] ✓ HTTP server closed (no new connections)");
+    });
+
+    // 2. Give in-flight requests time to finish
+    const forceTimer = setTimeout(() => {
+      console.warn("[Server] ✗ Shutdown timeout — forcing exit");
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceTimer.unref();
+
+    try {
+      // 3. Close database connection pool
+      await prisma.$disconnect();
+      console.info("[Server] ✓ Database disconnected");
+    } catch (err) {
+      console.error("[Server] ✗ Error during shutdown:", err);
+    }
+
+    clearTimeout(forceTimer);
+    console.info("[Server] ✓ Graceful shutdown complete");
+    process.exit(0);
+  };
+
+  process.on("SIGINT",  () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+  // Catch unhandled rejections — log and exit (don't let the process limp along)
+  process.on("unhandledRejection", (reason) => {
+    console.error("[Server] Unhandled rejection:", reason);
+    shutdown("UNHANDLED_REJECTION");
+  });
+
+  process.on("uncaughtException", (err) => {
+    console.error("[Server] Uncaught exception:", err);
+    shutdown("UNCAUGHT_EXCEPTION");
+  });
+}
+
+start().catch((err) => {
+  console.error("[Server] ✗ Failed to start:", err);
+  process.exit(1);
+});

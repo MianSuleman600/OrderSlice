@@ -1,0 +1,177 @@
+import { AdminShopsRepository } from "./shops.repository.js";
+import { AppError } from "../../utils/AppError.js";
+import type { UpdateAdminShopSettingsDTO, UpdateShopStatusDTO, ShopsQueryDTO, BulkShopActionDTO } from "./shops.schema.js";
+import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
+
+function mapShop(shop: {
+  id: string;
+  status: string;
+  isAcceptingOrders: boolean;
+  ordersPausedAt: Date | null;
+  createdAt: Date;
+  profile: { shopName: string | null } | null;
+  owner: { fullName: string | null; user: { email: string } };
+}) {
+  return {
+    id: shop.id,
+    name: shop.profile?.shopName ?? "Unnamed shop",
+    status: shop.status,
+    isAcceptingOrders: shop.isAcceptingOrders,
+    ordersPausedAt: shop.ordersPausedAt?.toISOString() ?? null,
+    owner: {
+      fullName: shop.owner.fullName ?? "Unknown owner",
+      email: shop.owner.user.email,
+    },
+    createdAt: shop.createdAt.toISOString(),
+  };
+}
+
+class AdminShopsService {
+  async listShops(query: ShopsQueryDTO) {
+    const where: Prisma.ShopWhereInput = {};
+    if (query.status !== "all") {
+      where.status = query.status as any;
+    }
+    if (query.search) {
+      const search = query.search.toLowerCase();
+      where.OR = [
+        { profile: { shopName: { contains: search, mode: "insensitive" } } },
+        { owner: { fullName: { contains: search, mode: "insensitive" } } },
+        { owner: { user: { email: { contains: search, mode: "insensitive" } } } },
+      ];
+    }
+
+    const orderBy: Prisma.ShopOrderByWithRelationInput = {};
+    if (query.sortBy === "name") {
+      orderBy.profile = { shopName: query.sortOrder };
+    } else if (query.sortBy === "owner") {
+      orderBy.owner = { fullName: query.sortOrder };
+    } else {
+      orderBy[query.sortBy] = query.sortOrder;
+    }
+
+    const skip = (query.page - 1) * query.limit;
+    const { shops, total } = await AdminShopsRepository.findManyPaginated({
+      skip, take: query.limit, where, orderBy,
+    });
+
+    return {
+      shops: shops.map(mapShop),
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
+  }
+
+  async getShopById(shopId: string) {
+    const shop = await AdminShopsRepository.findByIdFull(shopId);
+    if (!shop) throw new AppError("Shop not found", 404);
+
+    return {
+      id: shop.id,
+      name: shop.profile?.shopName ?? "Unnamed shop",
+      status: shop.status,
+      isAcceptingOrders: shop.isAcceptingOrders,
+      ordersPausedAt: shop.ordersPausedAt?.toISOString() ?? null,
+      createdAt: shop.createdAt.toISOString(),
+      owner: {
+        fullName: shop.owner.fullName ?? "Unknown owner",
+        email: shop.owner.user.email,
+      },
+      profile: shop.profile ? {
+        shopName: shop.profile.shopName,
+        slug: shop.profile.slug,
+        logoUrl: shop.profile.logoUrl,
+        bannerUrl: shop.profile.bannerUrl,
+        city: shop.profile.city,
+        supportPhone: shop.profile.supportPhone,
+        supportEmail: shop.profile.supportEmail,
+        description: shop.profile.description,
+        cuisineType: shop.profile.cuisineType,
+        avgRating: shop.profile.avgRating,
+        totalReviews: shop.profile.totalReviews,
+      } : null,
+      settings: shop.settings ? {
+        timezone: shop.settings.timezone,
+        autoAcceptOrders: shop.settings.autoAcceptOrders,
+        avgPrepTimeMins: shop.settings.avgPrepTimeMins,
+        minOrderAmount: shop.settings.minOrderAmount,
+        maxConcurrentOrders: shop.settings.maxConcurrentOrders,
+      } : null,
+      plan: shop.ShopPlan ? {
+        tier: shop.ShopPlan.tier,
+        maxMenuItems: shop.ShopPlan.maxMenuItems,
+        maxOrdersPerDay: shop.ShopPlan.maxOrdersPerDay,
+        isOnTrial: shop.ShopPlan.isOnTrial,
+        gracePeriodUntil: shop.ShopPlan.gracePeriodUntil?.toISOString() ?? null,
+      } : null,
+      counts: shop._count,
+      planHistory: shop.PlanHistory.map((h: any) => ({
+        id: h.id,
+        fromTier: h.fromTier,
+        toTier: h.toTier,
+        reason: h.reason,
+        note: h.note,
+        createdAt: h.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async updateShopStatus(shopId: string, data: UpdateShopStatusDTO) {
+    const existing = await AdminShopsRepository.findById(shopId);
+    if (!existing) throw new AppError("Shop not found", 404);
+
+    const shop = await AdminShopsRepository.updateStatus(shopId, data.status);
+    return mapShop(shop);
+  }
+
+  async updateShopOrderIntake(shopId: string, data: UpdateAdminShopSettingsDTO) {
+    const existing = await AdminShopsRepository.findById(shopId);
+    if (!existing) throw new AppError("Shop not found", 404);
+
+    const shop = await AdminShopsRepository.updateOrderIntake(shopId, data.isAcceptingOrders);
+
+    await broadcastShopEvent(shopId, "shop:settings_changed", {
+      isAcceptingOrders: shop.isAcceptingOrders,
+      ordersPausedAt: shop.ordersPausedAt?.toISOString() ?? null,
+      source: "admin",
+    });
+
+    return mapShop(shop);
+  }
+
+  async bulkShopAction(data: BulkShopActionDTO) {
+    const { shopIds, action } = data;
+    let count = 0;
+
+    switch (action) {
+      case "activate":
+        count = (await AdminShopsRepository.bulkUpdateStatus(shopIds, "active")).count;
+        break;
+      case "suspend":
+        count = (await AdminShopsRepository.bulkUpdateStatus(shopIds, "suspended")).count;
+        break;
+      case "close":
+        count = (await AdminShopsRepository.bulkUpdateStatus(shopIds, "closed")).count;
+        break;
+      case "reopen_orders":
+        count = (await AdminShopsRepository.bulkUpdateOrderIntake(shopIds, true)).count;
+        break;
+      case "pause_orders":
+        count = (await AdminShopsRepository.bulkUpdateOrderIntake(shopIds, false)).count;
+        break;
+    }
+
+    for (const shopId of shopIds) {
+      broadcastShopEvent(shopId, "shop:bulk_update", { action, source: "admin" }).catch(() => {});
+    }
+
+    return { affectedCount: count, action };
+  }
+}
+
+export default new AdminShopsService();

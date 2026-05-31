@@ -1,0 +1,39 @@
+import { z } from "zod";
+
+const OrderType = z.enum(["delivery", "takeaway", "dine_in", "online"]);
+const PaymentType = z.enum(["cash", "online", "jazzcash", "easypaisa"]);
+
+export const placeOrderSchema = z
+  .object({
+    orderType:       OrderType,
+    addressId:       z.string().uuid("addressId must be a valid UUID").optional(),
+    paymentType:     PaymentType.optional(),
+    tableNumber:     z.string().max(50).optional(),
+    notes:           z.string().max(1000).optional(),
+    returnUrl:       z.string().url().optional(),
+    idempotencyKey:  z.string().uuid().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.orderType === "dine_in" && !data.tableNumber) {
+      ctx.addIssue({
+        code:    z.ZodIssueCode.custom,
+        path:    ["tableNumber"],
+        message: "tableNumber is required for dine-in orders",
+      });
+    }
+  });
+
+export const initiatePaymentSchema = z.object({
+  orderId:  z.string().uuid(),
+  provider: z.enum(["jazzcash", "easypaisa"]),
+  returnUrl: z.string().url(),
+});
+
+export const getOrdersQuerySchema = z.object({
+  limit:  z.coerce.number().int().min(1).max(50).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export const orderParamsSchema = z.object({
+  orderId: z.string().uuid("orderId must be a valid UUID"),
+});

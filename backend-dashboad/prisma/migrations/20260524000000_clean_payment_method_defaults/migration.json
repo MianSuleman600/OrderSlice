@@ -1,0 +1,16 @@
+{
+  "version": "5.19.0",
+  "steps": [
+    {
+      "tag": "AlterEnum",
+      "enum": "PaymentType",
+      "values": ["stripe", "jazzcash", "easypaisa"]
+    },
+    {
+      "tag": "AlterColumn",
+      "table": "ShopSettings",
+      "column": "enabledPaymentMethods",
+      "default": "[\"cash\"]"
+    }
+  ]
+}

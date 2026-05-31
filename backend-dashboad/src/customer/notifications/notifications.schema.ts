@@ -1,0 +1,24 @@
+// src/customer/notifications/notifications.schema.ts
+
+import { z } from "zod";
+
+export const registerTokenSchema = z.object({
+  token: z.string().min(1, "Token is required"),
+  platform: z.enum(["web", "android", "ios"]).default("web"),
+});
+
+export const unregisterTokenSchema = z.object({
+  token: z.string().min(1, "Token is required"),
+});
+
+export const listNotificationsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export const markNotificationReadParamsSchema = z.object({
+  id: z.string().uuid(),
+});
+
+export type RegisterTokenDTO = z.infer<typeof registerTokenSchema>;
+export type ListNotificationsQueryDTO = z.infer<typeof listNotificationsQuerySchema>;

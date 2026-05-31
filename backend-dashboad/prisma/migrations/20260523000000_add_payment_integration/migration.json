@@ -1,0 +1,55 @@
+{
+  "version": "5.19.0",
+  "steps": [
+    {
+      "tag": "AlterEnum",
+      "enum": "PaymentType",
+      "values": ["stripe", "jazzcash", "easypaisa"]
+    },
+    {
+      "tag": "CreateEnum",
+      "enum": "PaymentGatewayProvider",
+      "values": ["stripe", "jazzcash", "easypaisa"]
+    },
+    {
+      "tag": "CreateEnum",
+      "enum": "PaymentTransactionStatus",
+      "values": ["pending", "processing", "succeeded", "failed", "refunded", "partially_refunded"]
+    },
+    {
+      "tag": "CreateEnum",
+      "enum": "PayoutStatus",
+      "values": ["pending", "processing", "completed", "failed", "cancelled"]
+    },
+    {
+      "tag": "CreateEnum",
+      "enum": "BillingInterval",
+      "values": ["monthly", "yearly"]
+    },
+    {
+      "tag": "CreateEnum",
+      "enum": "SubscriptionStatus",
+      "values": ["active", "past_due", "cancelled", "expired", "trialing"]
+    },
+    {
+      "tag": "CreateTable",
+      "table": "PaymentGatewayConfig"
+    },
+    {
+      "tag": "CreateTable",
+      "table": "PaymentTransaction"
+    },
+    {
+      "tag": "CreateTable",
+      "table": "PayoutRequest"
+    },
+    {
+      "tag": "CreateTable",
+      "table": "Subscription"
+    },
+    {
+      "tag": "CreateTable",
+      "table": "PlatformPaymentSettings"
+    }
+  ]
+}
