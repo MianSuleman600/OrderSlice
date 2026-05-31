@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>OrderSlice - Home</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "inverse-on-surface": "#ffede8",
+                        "tertiary": "#73554c",
+                        "tertiary-container": "#8d6d64",
+                        "surface-bright": "#fff8f6",
+                        "primary-container": "#d83900",
+                        "on-surface": "#281713",
+                        "on-tertiary": "#ffffff",
+                        "error": "#ba1a1a",
+                        "primary-fixed": "#ffdbd1",
+                        "secondary-fixed": "#fcdbd4",
+                        "on-surface-variant": "#5c4038",
+                        "background": "#fff8f6",
+                        "on-secondary": "#ffffff",
+                        "on-primary-container": "#fffbff",
+                        "on-secondary-fixed-variant": "#57423d",
+                        "on-tertiary-fixed-variant": "#5c4038",
+                        "surface-container-high": "#ffe2db",
+                        "on-secondary-container": "#775f59",
+                        "on-tertiary-container": "#fffbff",
+                        "surface-container": "#ffe9e4",
+                        "tertiary-fixed-dim": "#e5beb3",
+                        "surface-container-highest": "#fbdcd4",
+                        "on-secondary-fixed": "#281713",
+                        "surface-dim": "#f2d3cb",
+                        "outline-variant": "#e5beb3",
+                        "surface-container-low": "#fff1ed",
+                        "secondary": "#715953",
+                        "on-error-container": "#93000a",
+                        "tertiary-fixed": "#ffdbd0",
+                        "surface-tint": "#b12d00",
+                        "error-container": "#ffdad6",
+                        "surface": "#fff8f6",
+                        "on-tertiary-fixed": "#2b160f",
+                        "surface-container-lowest": "#ffffff",
+                        "primary-fixed-dim": "#ffb5a0",
+                        "secondary-container": "#fcdbd4",
+                        "on-error": "#ffffff",
+                        "on-primary": "#ffffff",
+                        "surface-variant": "#fbdcd4",
+                        "inverse-surface": "#3f2c27",
+                        "secondary-fixed-dim": "#dfc0b9",
+                        "outline": "#916f67",
+                        "on-primary-fixed-variant": "#872000",
+                        "inverse-primary": "#ffb5a0",
+                        "primary": "#ad2c00",
+                        "on-background": "#281713",
+                        "on-primary-fixed": "#3b0900"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "lg": "24px",
+                        "margin-mobile": "16px",
+                        "gutter": "16px",
+                        "2xl": "48px",
+                        "sm": "8px",
+                        "xs": "4px",
+                        "md": "16px",
+                        "xl": "32px",
+                        "margin-desktop": "40px",
+                        "base": "4px"
+                    },
+                    "fontFamily": {
+                        "label-sm": ["Inter"],
+                        "label-md": ["Inter"],
+                        "headline-lg": ["Plus Jakarta Sans"],
+                        "body-sm": ["Inter"],
+                        "headline-xl": ["Plus Jakarta Sans"],
+                        "body-md": ["Inter"],
+                        "headline-lg-mobile": ["Plus Jakarta Sans"],
+                        "headline-md": ["Plus Jakarta Sans"],
+                        "body-lg": ["Inter"]
+                    },
+                    "fontSize": {
+                        "label-sm": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+                        "label-md": ["14px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+                        "body-sm": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "headline-xl": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "800" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "fontWeight": "700" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style type="text/tailwindcss">
+        @layer utilities {
+            .glassmorphism {
+                @apply bg-surface-container-lowest/80 backdrop-blur-[12px] border border-surface-container-highest;
+            }
+            .glassmorphism-dark {
+                @apply bg-on-surface/60 backdrop-blur-[12px] border border-outline-variant/20;
+            }
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="bg-surface/80 dark:bg-surface-dim/80 backdrop-blur-md text-primary dark:text-inverse-primary border-b border-outline-variant/50 shadow-sm sticky top-0 z-50 w-full hidden md:block">
+<div class="flex justify-between items-center w-full px-margin-mobile md:px-margin-desktop py-md max-w-7xl mx-auto">
+<!-- Brand & Nav Group -->
+<div class="flex items-center gap-xl">
+<div class="text-headline-md font-headline-md font-extrabold text-primary dark:text-primary-fixed-dim">
+                    OrderSlice
+                </div>
+<nav class="flex gap-lg">
+<a class="text-primary font-bold border-b-2 border-primary pb-1" href="#">
+<span class="text-label-md font-label-md">Home</span>
+</a>
+<a class="text-on-surface-variant dark:text-on-tertiary-fixed-variant hover:bg-primary/5 dark:hover:bg-primary-fixed/10 transition-colors px-2 py-1 rounded-DEFAULT pb-1 border-b-2 border-transparent" href="#">
+<span class="text-label-md font-label-md">Explore</span>
+</a>
+<a class="text-on-surface-variant dark:text-on-tertiary-fixed-variant hover:bg-primary/5 dark:hover:bg-primary-fixed/10 transition-colors px-2 py-1 rounded-DEFAULT pb-1 border-b-2 border-transparent" href="#">
+<span class="text-label-md font-label-md">Orders</span>
+</a>
+</nav>
+</div>
+<!-- Actions & Search -->
+<div class="flex items-center gap-lg">
+<!-- Search Bar -->
+<div class="relative hidden lg:block w-64">
+<span class="material-symbols-outlined absolute left-3 top-1/2 transform -translate-y-1/2 text-outline">search</span>
+<input class="w-full pl-10 pr-4 py-2 bg-surface-container-lowest border border-outline-variant rounded-full text-body-sm font-body-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-shadow" placeholder="Search OrderSlice" type="text"/>
+</div>
+<div class="flex items-center gap-sm">
+<button class="p-2 text-on-surface-variant dark:text-on-tertiary-fixed-variant hover:bg-primary/5 dark:hover:bg-primary-fixed/10 transition-colors rounded-full active:scale-95 duration-150 ease-in-out">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+<button class="p-2 text-on-surface-variant dark:text-on-tertiary-fixed-variant hover:bg-primary/5 dark:hover:bg-primary-fixed/10 transition-colors rounded-full active:scale-95 duration-150 ease-in-out">
+<span class="material-symbols-outlined">person</span>
+</button>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-grow">
+<!-- Hero Section -->
+<section class="relative bg-surface-container-lowest py-2xl md:py-32 px-margin-mobile md:px-margin-desktop overflow-hidden border-b border-outline-variant/30">
+<!-- Decorative Elements -->
+<div class="absolute top-0 right-0 -mt-20 -mr-20 w-96 h-96 bg-primary-fixed/20 rounded-full blur-3xl pointer-events-none"></div>
+<div class="absolute bottom-0 left-0 -mb-20 -ml-20 w-72 h-72 bg-secondary-fixed/30 rounded-full blur-3xl pointer-events-none"></div>
+<div class="max-w-4xl mx-auto text-center relative z-10">
+<h1 class="text-headline-xl font-headline-xl text-on-surface mb-lg">Hungry? We've got you.</h1>
+<p class="text-body-lg font-body-lg text-on-surface-variant mb-xl max-w-2xl mx-auto">Get your favorite meals delivered fast from the best local restaurants.</p>
+<!-- Location Input -->
+<div class="max-w-2xl mx-auto flex flex-col md:flex-row gap-sm bg-surface-container-lowest p-2 rounded-xl border border-outline-variant shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all">
+<div class="relative flex-grow flex items-center px-sm">
+<span class="material-symbols-outlined text-primary mr-sm">location_on</span>
+<input class="w-full border-none bg-transparent text-body-md font-body-md focus:ring-0 p-0 placeholder:text-outline" placeholder="Enter delivery address" type="text" value="San Francisco, CA"/>
+</div>
+<button class="bg-primary text-on-primary px-lg py-3 rounded-lg text-label-md font-label-md hover:scale-[0.98] transition-transform shadow-sm whitespace-nowrap">
+                        Find Food
+                    </button>
+</div>
+</div>
+</section>
+<!-- Categories Row -->
+<section class="py-xl px-margin-mobile md:px-margin-desktop max-w-7xl mx-auto border-b border-outline-variant/30">
+<div class="flex gap-lg overflow-x-auto pb-sm no-scrollbar snap-x">
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">local_pizza</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Pizza</span>
+</a>
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">lunch_dining</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Burgers</span>
+</a>
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">ramen_dining</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Asian</span>
+</a>
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">bakery_dining</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Bakery</span>
+</a>
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">local_cafe</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Coffee</span>
+</a>
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">icecream</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Dessert</span>
+</a>
+<a class="snap-start flex flex-col items-center gap-sm min-w-[80px] group" href="#">
+<div class="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center group-hover:bg-primary-fixed transition-colors shadow-sm">
+<span class="material-symbols-outlined text-3xl text-primary group-hover:scale-110 transition-transform">kebab_dining</span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Healthy</span>
+</a>
+</div>
+</section>
+<!-- Popular Near You -->
+<section class="py-xl px-margin-mobile md:px-margin-desktop max-w-7xl mx-auto">
+<div class="flex justify-between items-end mb-lg">
+<h2 class="text-headline-lg font-headline-lg text-on-surface">Popular Near You</h2>
+<a class="text-label-md font-label-md text-primary hover:underline hidden sm:block" href="#">View all</a>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg">
+<!-- Shop Card 1 -->
+<article class="bg-surface-container-lowest rounded-xl overflow-hidden shadow-[0_2px_8px_rgba(40,23,19,0.04)] border border-outline-variant/30 hover:shadow-md transition-shadow group cursor-pointer relative">
+<div class="relative h-48 w-full overflow-hidden">
+<img alt="Delicious pizza with vibrant toppings" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" data-alt="A close-up, high-quality photograph of a freshly baked artisanal pizza sitting on a rustic wooden board. The pizza features a perfectly blistered crust, melted fresh mozzarella, bright red tomato sauce, and vibrant green basil leaves. The lighting is warm, natural, and inviting, emphasizing the appetizing textures and colors of the ingredients. The setting implies a cozy, modern pizzeria environment. The overall aesthetic is appetizing, high-energy, and modern, aligning with the brand's premium food delivery marketplace feel." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCMYjGAAmlHRaGWaQtXDLGvNXCiTClOB93uTYsgJVPp2OuMQca2DhgFSeUhk6YQdYLqL6-V03VdVB33lSDZnCIXf4qJDGVBW3O2AoaN0EgzK_Oxu2H8KSfeuRH1pcrOpByrI3zz9c8KwZGFvftq74uhibDF1QZPZf-C4QTWe3LaF4acTC75f4Zw3GGwGd-7i2Ra7KBgfPzIAV_efFM4Fs1xQfKUnaFPU6xG_-KK8iMlVBshLAaWR3MEKDP2nmKVDHOgPzB-HYK0jZZA"/>
+<div class="absolute top-sm right-sm bg-surface-container-lowest/90 backdrop-blur-sm rounded-full p-1.5 shadow-sm">
+<span class="material-symbols-outlined text-on-surface hover:text-primary cursor-pointer text-xl" data-weight="fill">favorite</span>
+</div>
+<div class="absolute bottom-sm left-sm glassmorphism px-2 py-1 rounded-DEFAULT">
+<span class="text-label-sm font-label-sm text-on-surface flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-primary">timer</span> 20-30 min
+                            </span>
+</div>
+</div>
+<div class="p-md">
+<div class="flex justify-between items-start mb-xs">
+<h3 class="text-headline-md font-headline-md text-on-surface truncate">Luigi's Woodfire</h3>
+<div class="flex items-center gap-1 bg-surface-container px-1.5 py-0.5 rounded text-label-sm font-label-sm font-bold text-on-surface">
+                                4.8 <span class="material-symbols-outlined text-[14px] text-[#F59E0B]" data-weight="fill">star</span>
+</div>
+</div>
+<p class="text-body-sm font-body-sm text-on-surface-variant mb-sm truncate">Italian • Pizza • Comfort Food</p>
+<div class="flex items-center gap-sm">
+<span class="bg-surface-container-low px-2 py-1 rounded text-label-sm font-label-sm text-on-surface-variant">$2.99 Delivery</span>
+</div>
+</div>
+</article>
+<!-- Shop Card 2 -->
+<article class="bg-surface-container-lowest rounded-xl overflow-hidden shadow-[0_2px_8px_rgba(40,23,19,0.04)] border border-outline-variant/30 hover:shadow-md transition-shadow group cursor-pointer relative border-primary">
+<div class="relative h-48 w-full overflow-hidden">
+<img alt="Gourmet double cheeseburger" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" data-alt="A mouth-watering, high-resolution shot of a towering double cheeseburger on a toasted brioche bun. The burger is stacked with juicy beef patties, melting yellow cheese, crisp lettuce, and thick slices of tomato, presented on a clean, dark slate surface. The lighting is dramatic and directional, highlighting the glossiness of the bun and the juiciness of the meat, creating an irresistible, high-contrast look. The mood is indulgent and premium, fitting perfectly with a modern, high-energy food delivery interface." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAzq41I-FeJ-QzOoCHMt9u2FkX6_0dyujojm9ZrQM6f5QZBVtLPp_27oclssc9g0DXfZW-x3sgp74XrLsZRaQvGkhFioNopU0zoWnok21WOPDv7-86wPx2j9cqL6Spa_zEJeDLpO_tlG59rau8p-cBkStWGf1nADdKqQvtc3aa2ulbJxzzoocPdVkL8UgJCIQL3zry3u737AMl2tVSoSc5xO9AG4U0qmULZBX0b6KZdfAdBejBfB6UqkjimADBfLzUQDxQbDSd03ca2"/>
+<div class="absolute top-sm left-sm bg-primary text-on-primary px-2 py-1 rounded-DEFAULT text-label-sm font-label-sm font-bold shadow-sm">
+                            Featured
+                        </div>
+<div class="absolute top-sm right-sm bg-surface-container-lowest/90 backdrop-blur-sm rounded-full p-1.5 shadow-sm">
+<span class="material-symbols-outlined text-on-surface hover:text-primary cursor-pointer text-xl">favorite</span>
+</div>
+<div class="absolute bottom-sm left-sm glassmorphism px-2 py-1 rounded-DEFAULT">
+<span class="text-label-sm font-label-sm text-on-surface flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-primary">timer</span> 15-25 min
+                            </span>
+</div>
+</div>
+<div class="p-md">
+<div class="flex justify-between items-start mb-xs">
+<h3 class="text-headline-md font-headline-md text-on-surface truncate">Smash Bros Burgers</h3>
+<div class="flex items-center gap-1 bg-surface-container px-1.5 py-0.5 rounded text-label-sm font-label-sm font-bold text-on-surface">
+                                4.9 <span class="material-symbols-outlined text-[14px] text-[#F59E0B]" data-weight="fill">star</span>
+</div>
+</div>
+<p class="text-body-sm font-body-sm text-on-surface-variant mb-sm truncate">American • Burgers • Fast Food</p>
+<div class="flex items-center gap-sm">
+<span class="bg-primary-fixed/30 text-on-primary-fixed-variant px-2 py-1 rounded text-label-sm font-label-sm flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">local_offer</span> Free Delivery
+                            </span>
+</div>
+</div>
+</article>
+<!-- Shop Card 3 -->
+<article class="bg-surface-container-lowest rounded-xl overflow-hidden shadow-[0_2px_8px_rgba(40,23,19,0.04)] border border-outline-variant/30 hover:shadow-md transition-shadow group cursor-pointer relative hidden lg:block">
+<div class="relative h-48 w-full overflow-hidden">
+<img alt="Fresh sushi rolls platter" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" data-alt="An elegant, top-down photograph of a meticulously arranged sushi platter featuring various rolls, nigiri, and sashimi. The vibrant colors of fresh salmon, tuna, and avocado stand out against a clean, minimalist white ceramic plate. The lighting is soft and even, typical of high-end food photography, ensuring every grain of rice and slice of fish looks pristine and fresh. The aesthetic is clean, sophisticated, and appetizing, perfectly suited for a premium marketplace layout." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAKVivlLxgRKRW34zckP9dLW-AopwiNp8M1BmT11WfrU2PqSY1xkt2-8Dbo_gKPDM0AoPTFnTulOmGdr1UsGz8It5FvAFxLDUqSsuP6cjSojJ-hvBARgtEoMuRhyLYSQdXMHj1jp_M8EwkIUsNUC0PuDr1J1uTyFu2EX0TlQCo8n0n0i3bZN8vKnVgtsp4Ak1uWRfnV_HrZd-8hXR_hoHCGYTGCETocWh46_KD4vJkgXTF_HfJNWOlK2VnINQKTQP-kdnnvXUtqCDlc"/>
+<div class="absolute top-sm right-sm bg-surface-container-lowest/90 backdrop-blur-sm rounded-full p-1.5 shadow-sm">
+<span class="material-symbols-outlined text-on-surface hover:text-primary cursor-pointer text-xl">favorite</span>
+</div>
+<div class="absolute bottom-sm left-sm glassmorphism px-2 py-1 rounded-DEFAULT">
+<span class="text-label-sm font-label-sm text-on-surface flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-primary">timer</span> 35-45 min
+                            </span>
+</div>
+</div>
+<div class="p-md">
+<div class="flex justify-between items-start mb-xs">
+<h3 class="text-headline-md font-headline-md text-on-surface truncate">Ocean Catch Sushi</h3>
+<div class="flex items-center gap-1 bg-surface-container px-1.5 py-0.5 rounded text-label-sm font-label-sm font-bold text-on-surface">
+                                4.7 <span class="material-symbols-outlined text-[14px] text-[#F59E0B]" data-weight="fill">star</span>
+</div>
+</div>
+<p class="text-body-sm font-body-sm text-on-surface-variant mb-sm truncate">Japanese • Sushi • Healthy</p>
+<div class="flex items-center gap-sm">
+<span class="bg-surface-container-low px-2 py-1 rounded text-label-sm font-label-sm text-on-surface-variant">$4.99 Delivery</span>
+</div>
+</div>
+</article>
+</div>
+<div class="mt-lg text-center sm:hidden">
+<button class="w-full py-3 border border-outline-variant rounded-lg text-label-md font-label-md text-on-surface hover:bg-surface-container transition-colors">
+                     View all popular places
+                 </button>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="bg-surface-container-lowest dark:bg-surface-dim text-primary dark:text-inverse-primary border-t border-outline-variant full-width py-xl mt-2xl flat no shadows">
+<div class="grid grid-cols-1 md:grid-cols-4 gap-lg max-w-7xl mx-auto px-margin-desktop">
+<!-- Brand Column -->
+<div class="col-span-1 md:col-span-1">
+<div class="text-headline-sm font-headline-sm font-bold text-primary mb-sm">
+                    OrderSlice
+                </div>
+<p class="text-body-sm font-body-sm text-on-surface-variant mb-md">
+                    Bringing the best local flavors directly to your door, quickly and reliably.
+                </p>
+<div class="text-body-sm font-body-sm text-on-surface-variant">
+                    © 2024 OrderSlice Marketplace
+                </div>
+</div>
+<!-- Links Columns -->
+<div class="col-span-1 flex flex-col gap-sm">
+<h4 class="text-label-md font-label-md text-on-surface mb-xs">Company</h4>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">About Us</a>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Careers</a>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Blog</a>
+</div>
+<div class="col-span-1 flex flex-col gap-sm">
+<h4 class="text-label-md font-label-md text-on-surface mb-xs">Partners</h4>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Become a Partner</a>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Riders</a>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Corporate Accounts</a>
+</div>
+<div class="col-span-1 flex flex-col gap-sm">
+<h4 class="text-label-md font-label-md text-on-surface mb-xs">Legal &amp; Help</h4>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Support</a>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Privacy Policy</a>
+<a class="text-body-sm font-body-sm text-on-surface-variant hover:text-primary transition-colors" href="#">Terms of Service</a>
+</div>
+</div>
+</footer>
+<!-- BottomNavBar (Mobile Only) -->
+<nav class="fixed bottom-0 w-full z-50 rounded-t-xl bg-surface/90 dark:bg-surface-container-highest/90 backdrop-blur-xl border-t border-outline-variant/30 shadow-[0_-4px_12px_rgba(40,23,19,0.04)] md:hidden">
+<div class="flex justify-around items-center h-16 w-full px-4 pb-safe">
+<a class="flex flex-col items-center justify-center bg-secondary-container dark:bg-primary-container text-on-secondary-container dark:text-on-primary-container rounded-full px-4 py-1 scale-90 transition-transform duration-200" href="#">
+<span class="material-symbols-outlined" data-weight="fill">home</span>
+<span class="text-label-sm font-label-sm mt-1">Home</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline hover:bg-surface-variant/50 px-4 py-1 rounded-full transition-colors" href="#">
+<span class="material-symbols-outlined">search</span>
+<span class="text-label-sm font-label-sm mt-1">Explore</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline hover:bg-surface-variant/50 px-4 py-1 rounded-full transition-colors" href="#">
+<span class="material-symbols-outlined">receipt_long</span>
+<span class="text-label-sm font-label-sm mt-1">Orders</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline hover:bg-surface-variant/50 px-4 py-1 rounded-full transition-colors" href="#">
+<span class="material-symbols-outlined">person</span>
+<span class="text-label-sm font-label-sm mt-1">Profile</span>
+</a>
+</div>
+</nav>
+</body></html>

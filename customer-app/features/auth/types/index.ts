@@ -1,0 +1,64 @@
+// features/auth/types/index.ts
+
+export type LoyaltySummary = {
+  pointsBalance: number;
+  tier?: string | null;
+  shopId?: string | null;
+  shopName?: string | null;
+};
+
+export type AuthUser = {
+  id: string;
+  email: string | null;
+  role: 'admin' | 'owner' | 'customer';
+  fullName: string | null;
+  emailVerified: boolean;
+  customerId?: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  loyalty?: LoyaltySummary | null;
+
+  // Backward-compatible optional aliases if backend uses flat keys.
+  loyaltyPoints?: number;
+  pointsBalance?: number;
+  points?: number;
+};
+
+export type LoginPayload = {
+  email: string;
+  password: string;
+};
+
+export type RegisterPayload = {
+  email: string;
+  password: string;
+  fullName: string;
+  phone?: string;
+};
+
+export type VerifyOtpPayload = {
+  email: string;
+  otp: string;
+};
+
+export type ForgotPasswordPayload = {
+  email: string;
+};
+
+export type ResetPasswordPayload = {
+  accessToken: string;
+  newPassword: string;
+  confirmPassword?: string;
+};
+
+type LoginResponse = { success: true; message: string; data: { user: AuthUser } };
+type MeResponse = { success: true; data: { user: AuthUser } };
+type MessageResponse = { success: true; message: string };
+type RegisterResponse = { success: true; message: string; data: { id: string; email: string } };
+
+export type {
+  LoginResponse,
+  MeResponse,
+  MessageResponse,
+  RegisterResponse,
+};

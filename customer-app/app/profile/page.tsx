@@ -1,0 +1,334 @@
+'use client';
+
+import { useState, useRef } from 'react';
+import Link from 'next/link';
+import {
+  User, MapPin, Plus, Pencil, Trash2, X, Mail, Award, Receipt, AlertTriangle, Camera, Phone, Save,
+} from 'lucide-react';
+import { useCustomer } from '@/features/auth/hooks/useCustomer';
+import { useAuth } from '@/features/auth/hooks/useAuth';
+import {
+  useAddresses, useCreateAddress, useUpdateAddress, useDeleteAddress,
+} from '@/features/profile/hooks/useAddresses';
+import { useProfile } from '@/features/profile/hooks/useProfile';
+import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import RequireAuth from '@/src/components/RequireAuth';
+import { cn } from '@/lib/utils';
+
+type AddressFormData = {
+  label: string; addressLine1: string; addressLine2: string; city: string; isDefault: boolean;
+};
+
+const EMPTY_FORM: AddressFormData = { label: 'Home', addressLine1: '', addressLine2: '', city: '', isDefault: false };
+
+// ─── Confirm Modal ─────────────────────────────────────────────────────────────
+
+function ConfirmModal({ message, onConfirm, onCancel }: { message: string; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <>
+      <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" onClick={onCancel} />
+      <div className="fixed inset-x-4 top-1/2 z-50 mx-auto max-w-sm -translate-y-1/2 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-red-50">
+          <AlertTriangle className="h-6 w-6 text-red-500" />
+        </div>
+        <p className="text-sm font-semibold text-neutral-900">{message}</p>
+        <div className="mt-6 flex gap-3">
+          <button onClick={onCancel} className="flex-1 rounded-xl border border-neutral-200 bg-white py-2.5 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-50">Cancel</button>
+          <button onClick={onConfirm} className="flex-1 rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700">Delete</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ─── Address Form ──────────────────────────────────────────────────────────────
+
+function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
+  form: AddressFormData; setForm: (f: AddressFormData) => void; editId: string | null;
+  onSave: () => void; onClose: () => void; isSaving: boolean;
+}) {
+  return (
+    <>
+      <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-lg rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-xl">
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-neutral-200" />
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <p className="text-xs font-medium text-neutral-500">Address</p>
+            <h3 className="text-lg font-bold text-neutral-900">{editId ? 'Edit Address' : 'Add Address'}</h3>
+          </div>
+          <button onClick={onClose} className="rounded-full p-2 hover:bg-neutral-100"><X className="h-4 w-4 text-neutral-500" /></button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-medium text-neutral-500">Label</label>
+            <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Home / Work / Other"
+              className="mt-1 h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm outline-none transition focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-neutral-500">Address</label>
+            <input value={form.addressLine1} onChange={(e) => setForm({ ...form, addressLine1: e.target.value })} placeholder="Street address"
+              className="mt-1 h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm outline-none transition focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-medium text-neutral-500">Address Line 2</label>
+              <input value={form.addressLine2} onChange={(e) => setForm({ ...form, addressLine2: e.target.value })} placeholder="Apartment, landmark"
+                className="mt-1 h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm outline-none transition focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-neutral-500">City</label>
+              <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Lahore"
+                className="mt-1 h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm outline-none transition focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 hover:bg-neutral-100">
+            <input type="checkbox" checked={form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
+              className="h-4 w-4 rounded border-neutral-300 accent-orange-500" />
+            <span className="text-sm font-medium text-neutral-700">Set as default address</span>
+          </label>
+          <button onClick={onSave} disabled={isSaving}
+            className="w-full rounded-xl bg-orange-500 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600 disabled:opacity-60">
+            {isSaving ? 'Saving…' : editId ? 'Update Address' : 'Save Address'}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ─── Avatar Upload ─────────────────────────────────────────────────────────────
+
+function AvatarUpload({ currentUrl, fullName, onUpload }: {
+  currentUrl: string | null | undefined; fullName: string | null | undefined; onUpload: (file: File) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPreview(URL.createObjectURL(file));
+    onUpload(file);
+  };
+
+  const src = preview || currentUrl;
+  const initial = fullName?.charAt(0)?.toUpperCase() ?? '?';
+
+  return (
+    <div className="relative">
+      <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-orange-50 text-3xl font-bold text-orange-500">
+        {src ? (
+          <img src={src} alt={fullName ?? ''} className="h-full w-full object-cover" />
+        ) : (
+          initial
+        )}
+      </div>
+      <button onClick={() => inputRef.current?.click()}
+        className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white shadow-sm transition hover:bg-neutral-50">
+        <Camera className="h-4 w-4 text-neutral-500" />
+      </button>
+      <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+    </div>
+  );
+}
+
+// ─── Profile Content ───────────────────────────────────────────────────────────
+
+function ProfileContent() {
+  const { user, isLoading: authLoading, refetch } = useCustomer();
+  const { data: addresses, isLoading: addrLoading } = useAddresses();
+  const createAddress = useCreateAddress();
+  const updateAddress = useUpdateAddress();
+  const deleteAddress = useDeleteAddress();
+  const { updateProfile, isUpdating } = useProfile();
+
+  const [showForm, setShowForm] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState<AddressFormData>(EMPTY_FORM);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Profile edit state
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+
+  const startEditing = () => {
+    setEditName(user?.fullName ?? '');
+    setEditPhone(user?.phone ?? '');
+    setEditing(true);
+  };
+
+  const saveProfile = () => {
+    updateProfile.mutate({ fullName: editName.trim(), phone: editPhone.trim() || undefined }, {
+      onSuccess: () => { setEditing(false); refetch(); },
+    });
+  };
+
+  const handleAvatarUpload = (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    fetch('/api/v1/customer/users/profile/avatar', { method: 'POST', body: formData })
+      .then((r) => r.json())
+      .then(() => refetch())
+      .catch(() => {});
+  };
+
+  function openAddForm() { setEditId(null); setForm(EMPTY_FORM); setShowForm(true); }
+  function openEditForm(addr: NonNullable<typeof addresses>[number]) {
+    setEditId(addr.id); setForm({ label: addr.label, addressLine1: addr.addressLine1, addressLine2: addr.addressLine2 ?? '', city: addr.city, isDefault: addr.isDefault }); setShowForm(true);
+  }
+  function handleSave() {
+    if (!form.addressLine1.trim() || !form.city.trim()) return;
+    const payload = { label: form.label.trim() || 'Home', addressLine1: form.addressLine1.trim(), addressLine2: form.addressLine2.trim() || undefined, city: form.city.trim(), isDefault: form.isDefault };
+    if (editId) { updateAddress.mutate({ id: editId, data: payload }, { onSuccess: () => { setShowForm(false); setEditId(null); } }); return; }
+    createAddress.mutate(payload, { onSuccess: () => setShowForm(false) });
+  }
+  function handleDeleteConfirm() { if (!confirmDeleteId) return; deleteAddress.mutate(confirmDeleteId, { onSettled: () => setConfirmDeleteId(null) }); }
+
+  return (
+    <>
+      {confirmDeleteId && <ConfirmModal message="Delete this address? This action cannot be undone." onConfirm={handleDeleteConfirm} onCancel={() => setConfirmDeleteId(null)} />}
+      {showForm && <AddressForm form={form} setForm={setForm} editId={editId} onSave={handleSave} onClose={() => setShowForm(false)} isSaving={createAddress.isPending || updateAddress.isPending} />}
+
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-5 sm:px-6">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-neutral-900">Profile</h1>
+          <p className="mt-1 text-sm text-neutral-500">Manage your account details and addresses</p>
+        </div>
+
+        {authLoading ? (
+          <div className="space-y-4">
+            <div className="h-36 animate-pulse rounded-2xl bg-neutral-100" />
+            <div className="h-28 animate-pulse rounded-2xl bg-neutral-100" />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Profile Card with Avatar + Edit */}
+            <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
+              <div className="flex items-start gap-5">
+                <AvatarUpload currentUrl={user?.avatarUrl} fullName={user?.fullName} onUpload={handleAvatarUpload} />
+                <div className="min-w-0 flex-1">
+                  {editing ? (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="text-xs font-medium text-neutral-500">Full Name</label>
+                        <input value={editName} onChange={(e) => setEditName(e.target.value)}
+                          className="mt-1 h-10 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm outline-none focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-neutral-500">Phone</label>
+                        <input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="03XX-XXXXXXX"
+                          className="mt-1 h-10 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm outline-none focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={saveProfile} disabled={isUpdating}
+                          className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600 disabled:opacity-50">
+                          <Save className="h-3.5 w-3.5" /> {isUpdating ? 'Saving…' : 'Save'}
+                        </button>
+                        <button onClick={() => setEditing(false)} className="rounded-xl border border-neutral-200 px-4 py-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-50">Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-lg font-bold text-neutral-900">{user?.fullName ?? 'Customer'}</h2>
+                        <button onClick={startEditing} className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-100 hover:text-orange-500">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {user?.email && (
+                        <p className="mt-0.5 flex items-center gap-1.5 text-sm text-neutral-500">
+                          <Mail className="h-3.5 w-3.5" /> {user.email}
+                        </p>
+                      )}
+                      {user?.phone && (
+                        <p className="mt-0.5 flex items-center gap-1.5 text-sm text-neutral-500">
+                          <Phone className="h-3.5 w-3.5" /> {user.phone}
+                        </p>
+                      )}
+                      {user?.emailVerified && (
+                        <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-700">Verified</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="mt-4 flex gap-2 border-t border-neutral-100 pt-4">
+                <Link href="/orders" className="flex items-center gap-2 rounded-xl border border-neutral-200 px-4 py-2 text-xs font-semibold text-neutral-600 transition hover:border-orange-200 hover:text-orange-600">
+                  <Receipt className="h-3.5 w-3.5" /> My Orders
+                </Link>
+              </div>
+            </div>
+
+            {/* Stats */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
+                <p className="text-xs font-medium text-neutral-500">Verification</p>
+                <p className="mt-1 text-xl font-bold text-neutral-900">{user?.emailVerified ? 'Verified' : 'Pending'}</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
+                <p className="text-xs font-medium text-neutral-500">Loyalty Points</p>
+                <p className="mt-1 text-xl font-bold text-orange-600">{('loyalty' in (user ?? {}) ? ((user as Record<string, unknown>).loyalty as Record<string, unknown> | null)?.pointsBalance : 0) as number ?? 0} pts</p>
+              </div>
+            </div>
+
+            {/* Addresses */}
+            <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-neutral-900">Saved Addresses</h3>
+                  <p className="text-xs text-neutral-500">{addresses?.length ?? 0} address{(addresses?.length ?? 0) !== 1 ? 'es' : ''}</p>
+                </div>
+                <button onClick={openAddForm} className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-orange-600">
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </button>
+              </div>
+
+              {addrLoading ? (
+                <div className="space-y-2">{[1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-neutral-100" />)}</div>
+              ) : !addresses || addresses.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-neutral-200 px-4 py-8 text-center">
+                  <MapPin className="mx-auto mb-2 h-6 w-6 text-neutral-300" />
+                  <p className="text-sm text-neutral-500">No addresses saved yet.</p>
+                  <button onClick={openAddForm} className="mt-3 text-sm font-semibold text-orange-600 hover:underline">Add your first address</button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {addresses.map((addr) => (
+                    <div key={addr.id} className="flex items-start justify-between rounded-xl border border-neutral-100 bg-neutral-50 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold text-neutral-900">{addr.label}</p>
+                          {addr.isDefault && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-700">Default</span>}
+                        </div>
+                        <p className="mt-0.5 text-sm text-neutral-500">{addr.addressLine1}, {addr.city}</p>
+                      </div>
+                      <div className="ml-3 flex items-center gap-1">
+                        <button onClick={() => openEditForm(addr)} className="rounded-lg p-2 text-neutral-400 transition hover:bg-white hover:text-neutral-700"><Pencil className="h-3.5 w-3.5" /></button>
+                        <button onClick={() => setConfirmDeleteId(addr.id)} className="rounded-lg p-2 text-neutral-400 transition hover:bg-white hover:text-red-500"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <div className="min-h-screen bg-neutral-50 flex flex-col">
+      <CustomerNavbar />
+      <RequireAuth gateIcon={User} gateHeading="Sign in to view your profile" gateBody="Manage your account, saved addresses, and orders.">
+        <ProfileContent />
+      </RequireAuth>
+      <MobileBottomNav />
+    </div>
+  );
+}

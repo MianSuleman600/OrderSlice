@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+@source "../src/**/*.{js,ts,jsx,tsx}";
+@source "./app/**/*.{js,ts,jsx,tsx}";
+@source "../components/**/*.{js,ts,jsx,tsx}";
+
+@theme {
+  --font-sans: "Inter", var(--font-sans);
+  --font-display: "Plus Jakarta Sans", var(--font-display);
+  --color-background: hsl(13 100% 98%);
+  --color-foreground: hsl(11 35% 12%);
+  --color-primary: hsl(14 100% 55%);
+  --color-primary-foreground: hsl(0 0% 100%);
+  --color-secondary: hsl(0 0% 37%);
+  --color-secondary-foreground: hsl(0 0% 100%);
+  --color-tertiary: hsl(40 2% 36%);
+  --color-tertiary-foreground: hsl(0 0% 100%);
+  --color-card: hsl(13 100% 100%);
+  --color-card-foreground: hsl(11 35% 12%);
+  --color-border: hsl(13 36% 80%);
+  --color-muted: hsl(13 100% 95%);
+  --color-muted-foreground: hsl(12 20% 30%);
+  --color-destructive: hsl(0 75% 42%);
+  --color-destructive-foreground: hsl(0 0% 98%);
+  --color-popover: hsl(13 100% 100%);
+  --color-popover-foreground: hsl(11 35% 12%);
+  --color-accent: hsl(14 100% 55%);
+  --color-accent-foreground: hsl(0 0% 100%);
+  --color-input: hsl(13 36% 80%);
+  --color-ring: hsl(14 100% 55%);
+  --radius: 1rem;
+  --shadow-soft: 0 8px 24px -4px hsl(11 35% 12% / 0.04);
+  --shadow-lift: 0 18px 40px -16px hsl(11 35% 12% / 0.12);
+  --shadow-warm: 0 10px 30px -12px hsl(14 100% 55% / 0.25);
+}
+
+.dark {
+  --color-background: hsl(11 15% 10%);
+  --color-foreground: hsl(13 100% 98%);
+  --color-primary-foreground: hsl(11 15% 10%);
+  --color-secondary: hsl(0 0% 25%);
+  --color-secondary-foreground: hsl(13 100% 98%);
+  --color-tertiary: hsl(40 2% 25%);
+  --color-tertiary-foreground: hsl(13 100% 98%);
+  --color-card: hsl(11 15% 14%);
+  --color-card-foreground: hsl(13 100% 98%);
+  --color-border: hsl(11 15% 25%);
+  --color-muted: hsl(11 10% 20%);
+  --color-muted-foreground: hsl(13 20% 70%);
+  --color-popover: hsl(11 15% 14%);
+  --color-popover-foreground: hsl(13 100% 98%);
+  --color-accent: hsl(14 100% 45%);
+  --color-accent-foreground: hsl(0 0% 98%);
+  --color-input: hsl(11 15% 25%);
+  --color-ring: hsl(14 100% 55%);
+}
+
+@layer base {
+  html {
+    background:
+      radial-gradient(circle at top, hsl(13 100% 96%), transparent 34%),
+      linear-gradient(180deg, hsl(13 100% 98%), hsl(13 100% 95%));
+  }
+
+  body {
+    min-height: 100vh;
+    color: var(--color-foreground);
+    font-family: var(--font-sans), system-ui, sans-serif;
+    background:
+      radial-gradient(circle at top, hsl(13 100% 96%), transparent 32%),
+      linear-gradient(180deg, hsl(13 100% 98%), var(--color-background) 40%);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display), Georgia, serif;
+    letter-spacing: -0.01em;
+  }
+}
+
+@keyframes splash-load {
+  from { transform: scaleX(0.12); opacity: 0.65; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+/* ─── Scrollbar Utilities ──────────────────────────────────── */
+@layer utilities {
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: var(--color-border);
+    border-radius: 3px;
+  }
+
+  .font-display {
+    font-family: var(--font-display), Georgia, serif;
+  }
+
+  .bg-gradient-sunset {
+    background-image: linear-gradient(135deg, hsl(15 90% 55%) 0%, hsl(45 90% 60%) 100%);
+  }
+
+  .bg-gradient-cream {
+    background-image: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(35 30% 97%) 100%);
+  }
+
+  .bg-primary-soft {
+    background-color: hsl(15 90% 95%);
+  }
+
+  .shadow-soft {
+    box-shadow: var(--shadow-soft);
+  }
+
+  .shadow-lift {
+    box-shadow: var(--shadow-lift);
+  }
+
+  .shadow-warm {
+    box-shadow: var(--shadow-warm);
+  }
+}
+
+/* ─── PWA standalone mode ──────────────────────────────────── */
+@media all and (display-mode: standalone) {
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+/* ─── Custom spacing utilities (Tailwind v4 compat) ─── */
+.pt-14 { padding-top: calc(var(--spacing) * 2); }
+
+/* ─── Safe area padding for notched devices ─────────────── */
+@supports (padding-top: env(safe-area-inset-top)) {
+  .safe-top    { padding-top:    env(safe-area-inset-top); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+/* ─── Global link reset ─────────────────────────────── */
+a { text-decoration: none; }
+
+/* ─── Bounce animation ──────────────────────────────── */
+@keyframes bounce-gentle {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.15); }
+}
+.animate-bounce-gentle {
+  animation: bounce-gentle 0.3s ease-in-out;
+}

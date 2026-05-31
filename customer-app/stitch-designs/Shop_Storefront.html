@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Order Slice - Luigi's Trattoria</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "secondary-fixed-dim": "#c8c6c5",
+                    "on-surface": "#281713",
+                    "surface-tint": "#b12d00",
+                    "on-primary-fixed-variant": "#872000",
+                    "outline": "#916f67",
+                    "outline-variant": "#e5beb3",
+                    "secondary-fixed": "#e5e2e1",
+                    "tertiary": "#5d5c5a",
+                    "primary": "#ad2c00",
+                    "primary-fixed-dim": "#ffb5a0",
+                    "on-primary-fixed": "#3b0900",
+                    "primary-container": "#d83900",
+                    "surface-container-highest": "#fbdcd4",
+                    "primary-fixed": "#ffdbd1",
+                    "secondary-container": "#e2dfde",
+                    "tertiary-fixed-dim": "#c8c6c3",
+                    "surface-bright": "#fff8f6",
+                    "on-error-container": "#93000a",
+                    "error-container": "#ffdad6",
+                    "on-primary-container": "#fffbff",
+                    "surface": "#fff8f6",
+                    "on-secondary": "#ffffff",
+                    "on-secondary-container": "#636262",
+                    "background": "#fff8f6",
+                    "tertiary-fixed": "#e5e2df",
+                    "surface-dim": "#f2d3cb",
+                    "surface-container-lowest": "#ffffff",
+                    "on-tertiary-container": "#f9ffec",
+                    "on-secondary-fixed-variant": "#474746",
+                    "error": "#ba1a1a",
+                    "tertiary-container": "#757472",
+                    "surface-variant": "#fbdcd4",
+                    "on-background": "#281713",
+                    "secondary": "#5f5e5e",
+                    "inverse-primary": "#ffb5a0",
+                    "inverse-on-surface": "#ffede8",
+                    "surface-container": "#ffe9e4",
+                    "on-error": "#ffffff",
+                    "on-primary": "#ffffff",
+                    "on-tertiary-fixed-variant": "#474745",
+                    "surface-container-low": "#fff1ed",
+                    "on-secondary-fixed": "#1c1b1b",
+                    "inverse-surface": "#3f2c27",
+                    "surface-container-high": "#ffe2db",
+                    "on-tertiary": "#ffffff",
+                    "on-surface-variant": "#5c4038",
+                    "on-tertiary-fixed": "#1c1c1a"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.25rem",
+                    "lg": "0.5rem",
+                    "xl": "0.75rem",
+                    "full": "9999px"
+            },
+            "spacing": {
+                    "base": "8px",
+                    "section-gap": "48px",
+                    "gutter": "16px",
+                    "margin-desktop": "64px",
+                    "margin-mobile": "20px"
+            },
+            "fontFamily": {
+                    "body-lg": ["Inter"],
+                    "body-md": ["Inter"],
+                    "h2": ["Plus Jakarta Sans"],
+                    "h3": ["Plus Jakarta Sans"],
+                    "h1": ["Plus Jakarta Sans"],
+                    "label-sm": ["Inter"]
+            },
+            "fontSize": {
+                    "body-lg": ["18px", {"lineHeight": "1.6", "fontWeight": "400"}],
+                    "body-md": ["16px", {"lineHeight": "1.6", "fontWeight": "400"}],
+                    "h2": ["32px", {"lineHeight": "1.2", "letterSpacing": "-0.01em", "fontWeight": "700"}],
+                    "h3": ["24px", {"lineHeight": "1.3", "fontWeight": "600"}],
+                    "h1": ["40px", {"lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                    "label-sm": ["14px", {"lineHeight": "1.2", "letterSpacing": "0.05em", "fontWeight": "600"}]
+            }
+          }
+        }
+      }
+    </script>
+<style>
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .glass-panel {
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased pb-32 selection:bg-primary-container selection:text-on-primary-container">
+<!-- TopAppBar JSON Exact Execution -->
+<header class="sticky top-0 w-full z-40 flex justify-between items-center px-4 h-16 max-w-7xl mx-auto bg-white/80 backdrop-blur-md dark:bg-zinc-950/80 border-b border-zinc-200/50 dark:border-zinc-800/50 shadow-sm font-['Plus_Jakarta_Sans'] text-sm font-medium">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-zinc-900 dark:text-zinc-50 cursor-pointer">arrow_back</span>
+<div class="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">Order Slice</div>
+</div>
+<div class="flex gap-4">
+<button class="text-zinc-500 dark:text-zinc-400 hover:text-[#FF4F18] transition-colors flex items-center justify-center">
+<span class="material-symbols-outlined" data-icon="shopping_bag">shopping_bag</span>
+</button>
+<button class="text-zinc-500 dark:text-zinc-400 hover:text-[#FF4F18] transition-colors flex items-center justify-center">
+<span class="material-symbols-outlined" data-icon="person">person</span>
+</button>
+</div>
+</header>
+<main class="w-full">
+<!-- Hero Section -->
+<section class="relative w-full h-72 md:h-96">
+<img alt="Restaurant interior" class="w-full h-full object-cover" data-alt="warm inviting italian restaurant interior with exposed brick walls soft amber string lights and wooden tables set for dinner" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDoKhfpQqtlAClKaXDEflZlJWwOzCT2ygQruqjmC1oSZS5oRR4bberX-t8fXOe13bhKMgnbtAQ2bxM3_IOcg0GXPXtPANpyfSZjLPHWjLvNs7rZtoe7XSqIT6pibjWjGKOYUN0Lhiv0ED5d7p4DJaDkoq6J4XwLAzskUvgC0fCnTZ6YNphq2S-uxbDwt18V7m63KPQnJjoAIYigf43n9j22JPTklpG8k5Xzl5tO8M61fO0klMgJQi67U32QY9YMLLq_vL5CPPDYvSQo"/>
+<div class="absolute inset-0 bg-gradient-to-t from-inverse-surface/90 via-inverse-surface/30 to-transparent"></div>
+<div class="absolute bottom-0 left-0 w-full p-gutter md:px-margin-desktop md:pb-section-gap flex flex-col justify-end text-on-primary h-full max-w-7xl mx-auto">
+<div class="flex items-center gap-3 mb-2">
+<span class="bg-primary px-3 py-1 rounded-full font-label-sm text-label-sm text-[12px] uppercase tracking-wider text-on-primary">Open Now</span>
+<span class="flex items-center gap-1 font-label-sm text-label-sm"><span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">star</span> 4.8 (245 Reviews)</span>
+</div>
+<h1 class="font-h1 text-h1 text-on-primary mb-2 shadow-sm">Luigi's Trattoria</h1>
+<p class="font-body-lg text-body-lg text-primary-fixed opacity-90 max-w-2xl">Authentic Neapolitan wood-fired pizzas and handmade pastas crafted with love since 1998.</p>
+</div>
+</section>
+<!-- Shop Info Bar -->
+<div class="bg-surface-container-lowest border-b border-outline-variant/30 sticky top-16 z-20">
+<div class="max-w-7xl mx-auto px-gutter py-4 flex flex-wrap gap-x-6 gap-y-3 items-center">
+<div class="flex items-center gap-2 text-on-surface-variant font-body-md text-[14px]">
+<span class="material-symbols-outlined text-[20px] text-primary">schedule</span>
+<span>25–35 min</span>
+</div>
+<div class="flex items-center gap-2 text-on-surface-variant font-body-md text-[14px]">
+<span class="material-symbols-outlined text-[20px] text-primary">shopping_basket</span>
+<span>$15.00 min. order</span>
+</div>
+<div class="flex items-center gap-2 text-on-surface-variant font-body-md text-[14px]">
+<span class="material-symbols-outlined text-[20px] text-primary">location_on</span>
+<span>1.2 mi • 123 Pasta Lane</span>
+</div>
+<button class="ml-auto font-label-sm text-label-sm text-primary flex items-center hover:text-primary-container transition-colors">
+                    More Info <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+</button>
+</div>
+</div>
+<!-- Promos Carousel -->
+<section class="max-w-7xl mx-auto pt-6 pb-2 px-gutter overflow-hidden">
+<div class="flex overflow-x-auto gap-4 hide-scrollbar snap-x pb-4">
+<div class="snap-start shrink-0 w-[280px] md:w-[320px] bg-surface-container h-24 rounded-xl flex items-center relative overflow-hidden group cursor-pointer border border-outline-variant/20 shadow-sm">
+<div class="absolute -right-6 -top-6 w-32 h-32 bg-primary/10 rounded-full blur-2xl group-hover:bg-primary/20 transition-all"></div>
+<div class="w-1/3 h-full bg-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-primary text-[32px]">percent</span>
+</div>
+<div class="p-4 relative z-10">
+<h3 class="font-label-sm text-label-sm text-on-surface mb-0.5">20% Off First Order</h3>
+<p class="font-body-md text-[12px] text-on-surface-variant">Use code WELCOME20</p>
+</div>
+</div>
+<div class="snap-start shrink-0 w-[280px] md:w-[320px] bg-surface-container h-24 rounded-xl flex items-center relative overflow-hidden group cursor-pointer border border-outline-variant/20 shadow-sm">
+<div class="absolute -right-6 -top-6 w-32 h-32 bg-secondary/10 rounded-full blur-2xl group-hover:bg-secondary/20 transition-all"></div>
+<div class="w-1/3 h-full bg-secondary-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-secondary-container text-[32px]">directions_bike</span>
+</div>
+<div class="p-4 relative z-10">
+<h3 class="font-label-sm text-label-sm text-on-surface mb-0.5">Free Delivery</h3>
+<p class="font-body-md text-[12px] text-on-surface-variant">On orders over $35</p>
+</div>
+</div>
+</div>
+</section>
+<!-- Sticky Category Tabs -->
+<div class="sticky top-[132px] z-30 bg-background/80 glass-panel border-b border-outline-variant/30 py-3 shadow-sm">
+<div class="max-w-7xl mx-auto px-gutter">
+<div class="flex overflow-x-auto gap-2 hide-scrollbar">
+<button class="px-5 py-2 bg-on-surface text-background rounded-full font-label-sm text-label-sm shrink-0 shadow-sm transition-transform hover:scale-[1.02]">Popular</button>
+<button class="px-5 py-2 bg-surface-container-highest text-on-surface hover:bg-surface-variant rounded-full font-label-sm text-label-sm shrink-0 transition-colors">Main Dishes</button>
+<button class="px-5 py-2 bg-surface-container-highest text-on-surface hover:bg-surface-variant rounded-full font-label-sm text-label-sm shrink-0 transition-colors">Sides</button>
+<button class="px-5 py-2 bg-surface-container-highest text-on-surface hover:bg-surface-variant rounded-full font-label-sm text-label-sm shrink-0 transition-colors">Drinks</button>
+</div>
+</div>
+</div>
+<!-- Menu Content -->
+<div class="max-w-7xl mx-auto px-gutter py-8 space-y-section-gap">
+<!-- Popular Section (Bento style grid) -->
+<section id="popular">
+<h2 class="font-h2 text-h2 text-on-background mb-6 flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[28px]" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+                    Popular Items
+                </h2>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+<!-- Item 1 -->
+<div class="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-[0_8px_24px_-8px_rgba(0,0,0,0.06)] border border-outline-variant/40 flex flex-row md:flex-col group cursor-pointer hover:border-primary-container/30 transition-colors h-36 md:h-auto">
+<div class="w-2/5 md:w-full h-full md:h-48 shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" data-alt="close up overhead shot of classic margherita pizza with blistered crust fresh mozzarella and vibrant green basil leaves on a rustic wooden board" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAQrT4iQYQmA9DBQhTjd4L7p6cDDPC7BR2Ig0rXXTlYjfq-ipoiMgGRW5F-snzXTw2lcNFuzOKmVoFoWtAZOcJkFMxu59Bj08xHX9YB8LDJK0k3l-zIgVekUoNNrKI3jMTNhVIW-UusN0pzXeZWj5zaXqF5cOWYMYRKNiBAmYdW_l9qEvklBHkrWox5nFnfVKhmtifWe0DT021ia6WUCrI1iarxdbHLU0niWwOEz94bnJ7OqvC85UdunBxo57I2-fIeEvRJ9f5uXyRS"/>
+</div>
+<div class="p-4 flex flex-col justify-between flex-grow">
+<div>
+<h3 class="font-h3 text-h3 text-on-surface text-[18px] mb-1">Classic Margherita</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2 md:line-clamp-3 text-[14px]">San Marzano tomato sauce, fresh mozzarella di bufala, basil, and a drizzle of extra virgin olive oil.</p>
+</div>
+<div class="mt-3 flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface text-[16px]">$18.00</span>
+<button class="w-8 h-8 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center hover:bg-primary hover:text-on-primary transition-colors shadow-sm">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Item 2 -->
+<div class="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-[0_8px_24px_-8px_rgba(0,0,0,0.06)] border border-outline-variant/40 flex flex-row md:flex-col group cursor-pointer hover:border-primary-container/30 transition-colors h-36 md:h-auto lg:col-span-2 lg:flex-row">
+<div class="w-2/5 md:w-full lg:w-1/2 h-full md:h-48 lg:h-auto shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" data-alt="elegant plate of creamy truffle mushroom pappardelle pasta garnished with fresh parsley and shaved parmesan cheese on dark table" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA7BpmzRaN4nIGnNwKiEcseI2lN8SZbS2JevG0E0IOyXFm7s4mGZOJDADjInYRnwJ0n3pg3FdyPqKw_Xk6lclSOcaXHuLwE2aZ0bBIhO5F_-wci8W_4XOdOVicZvgI5C0PnvR6Xqsvhlv8n6MRxhogynUdTTeItK2FKGP3Xw6IzxfzFsG6_XHSJdwgj4VTrZgi32hB3G_jRm341rf-0O7wOo8y40V-SjhnmGOnWd4oMud9cULUl1lKa9hZCeKVnEZoVkb9KfrZekdiB"/>
+<div class="absolute top-3 left-3 bg-tertiary-container text-on-tertiary-container px-2 py-1 rounded-md font-label-sm text-label-sm text-[11px] backdrop-blur-md">Chef's Special</div>
+</div>
+<div class="p-4 md:p-5 flex flex-col justify-between flex-grow lg:w-1/2">
+<div>
+<h3 class="font-h3 text-h3 text-on-surface text-[18px] lg:text-[22px] mb-2">Truffle Mushroom Pappardelle</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-3 text-[14px]">Handmade wide ribbon pasta tossed in a rich, creamy wild mushroom sauce, finished with white truffle oil and aged Parmigiano-Reggiano.</p>
+</div>
+<div class="mt-4 flex items-center justify-between lg:mt-auto">
+<span class="font-label-sm text-label-sm text-on-surface text-[16px]">$24.00</span>
+<button class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-container transition-colors shadow-md">
+<span class="material-symbols-outlined">add</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Main Dishes Section -->
+<section class="pt-4 border-t border-outline-variant/20" id="mains">
+<h2 class="font-h2 text-h2 text-on-background mb-6">Main Dishes</h2>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+<!-- Item 3 -->
+<div class="bg-surface-container-lowest rounded-2xl overflow-hidden border border-outline-variant/20 flex flex-row md:flex-col group cursor-pointer hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.06)] transition-all h-32 md:h-auto">
+<div class="w-32 md:w-full h-full md:h-40 shrink-0 overflow-hidden bg-surface-variant/50">
+<img class="w-full h-full object-cover" data-alt="crispy golden chicken parmesan topped with melted provolone and rich red marinara sauce resting on a bed of spaghetti" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDIbo2m5CLBiiRIsHxrD02XKkCU4Wwb29RANqpv5G3N_CDUwIpGK2d6zW6H9C7L92oyTi4mzv-KMUv7VqOZJwXJq9Dy6S-Eg7q-e5HczvQnDUdiXYsux-kFOOQEMZLXVTITEaQND4rJFG23XfNfGe96HU4u0R4HAgFur7_iZPqJGWi8OOChI7R_r_a_22G8R6CT0aL19x5onY-V_V7saQhZtXf799qA2f99L8rXL5BTB8-haMMSyXDlay9ZiqStGVw99U8H3QkzSBsQ"/>
+</div>
+<div class="p-4 flex flex-col justify-between flex-grow">
+<div>
+<h3 class="font-h3 text-h3 text-on-surface text-[16px] mb-1">Chicken Parmigiana</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2 text-[13px]">Breaded chicken breast topped with marinara and melted mozzarella, served with spaghetti.</p>
+</div>
+<div class="mt-2 flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface text-[15px]">$22.00</span>
+<button class="w-7 h-7 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center hover:bg-primary hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[18px]">add</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Item 4 -->
+<div class="bg-surface-container-lowest rounded-2xl overflow-hidden border border-outline-variant/20 flex flex-row md:flex-col group cursor-pointer hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.06)] transition-all h-32 md:h-auto">
+<div class="w-32 md:w-full h-full md:h-40 shrink-0 overflow-hidden bg-surface-variant/50">
+<img class="w-full h-full object-cover" data-alt="spicy diavola pizza with vibrant red pepperoni slices hot chili flakes and melted cheese on a thin crust" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDXRcVR44s1GIoT6EmCzCiTURivshVb_PotOWt5Kj8taOgBXzoS3QjiKI7DzCF06eYaR6vwDnCQkVmfzVNYel-GYha7PCkBV5S93eA7gZuAlu4pKscF8U8wQv_2fsHqeq4LlgMau3Z__fPs9WSmPien9-kNfE1O89yol0P0RB7dyaopZwrvc1OMcT1ueMwDhRwBV2MPzTsokLnQMEwtiQXlN0eGYf-Ue3jgOwA3WXh7eKvEbocP3ks0TsijLGN422ytuklX72k_G1J_"/>
+</div>
+<div class="p-4 flex flex-col justify-between flex-grow">
+<div>
+<h3 class="font-h3 text-h3 text-on-surface text-[16px] mb-1 flex items-center gap-1">
+                                    Pizza Diavola <span class="material-symbols-outlined text-error text-[16px]">local_fire_department</span>
+</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2 text-[13px]">Spicy salami, tomato sauce, mozzarella, and Calabrian chili oil.</p>
+</div>
+<div class="mt-2 flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface text-[15px]">$20.00</span>
+<button class="w-7 h-7 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center hover:bg-primary hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[18px]">add</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+<!-- Floating Sticky Cart Summary (Suppresses standard BottomNavBar for focused checkout flow) -->
+<div class="fixed bottom-margin-mobile left-margin-mobile right-margin-mobile z-50 md:left-auto md:right-margin-desktop md:w-96 flex justify-center pointer-events-none">
+<div class="w-full max-w-md bg-inverse-surface/95 text-inverse-on-surface rounded-2xl p-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.2)] glass-panel flex items-center justify-between pointer-events-auto cursor-pointer hover:-translate-y-1 transition-transform duration-300 border border-outline-variant/10">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 bg-primary text-on-primary rounded-xl flex items-center justify-center font-label-sm text-label-sm shadow-inner">
+                    2
+                </div>
+<div class="flex flex-col">
+<span class="font-label-sm text-label-sm text-[15px] font-bold">View Cart</span>
+<span class="font-body-md text-body-md text-[12px] opacity-80">Luigi's Trattoria</span>
+</div>
+</div>
+<div class="flex items-center gap-3 bg-inverse-on-surface/10 rounded-xl px-4 py-3">
+<span class="font-h3 text-h3 text-[18px] text-inverse-primary">$42.00</span>
+<span class="material-symbols-outlined text-inverse-primary">arrow_forward</span>
+</div>
+</div>
+</div>
+</body></html>

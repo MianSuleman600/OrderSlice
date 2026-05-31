@@ -1,0 +1,65 @@
+import apiClient from '@/lib/apiClient';
+import type { PaymentGatewayInfo, PaymentTransaction, PaymentSummary, PayoutRecord, PlanConfig, SubscriptionInfo } from '@/src/features/payments/types';
+
+const unwrapData = <T,>(response: unknown): T => {
+  if (response && typeof response === 'object' && 'data' in (response as Record<string, unknown>) && (response as Record<string, unknown>).data !== null) {
+    const d = (response as { data: unknown }).data;
+    if (d && typeof d === 'object' && 'data' in (d as Record<string, unknown>)) {
+      return (d as { data: T }).data;
+    }
+    return d as T;
+  }
+  return response as T;
+};
+
+export const paymentService = {
+  async getGatewayConfigs(): Promise<PaymentGatewayInfo[]> {
+    const response = await apiClient.get('/owner/payments/gateway/configs');
+    return unwrapData<PaymentGatewayInfo[]>(response);
+  },
+
+  async saveGatewayConfig(provider: string, data: { apiKey?: string; secretKey?: string; merchantId?: string; isTestMode?: boolean }): Promise<PaymentGatewayInfo> {
+    const response = await apiClient.post('/owner/payments/gateway/config', { provider, ...data });
+    return unwrapData<PaymentGatewayInfo>(response);
+  },
+
+  async getPaymentSummary(): Promise<PaymentSummary> {
+    const response = await apiClient.get('/owner/payments/summary');
+    return unwrapData<PaymentSummary>(response);
+  },
+
+  async listTransactions(): Promise<PaymentTransaction[]> {
+    const response = await apiClient.get('/owner/payments/transactions');
+    return unwrapData<PaymentTransaction[]>(response);
+  },
+
+  async listPayouts(): Promise<PayoutRecord[]> {
+    const response = await apiClient.get('/owner/payments/payouts');
+    return unwrapData<PayoutRecord[]>(response);
+  },
+
+  async requestPayout(data: { amount: number }): Promise<PayoutRecord> {
+    const response = await apiClient.post('/owner/payments/payouts', data);
+    return unwrapData<PayoutRecord>(response);
+  },
+
+  async getPlans(): Promise<PlanConfig[]> {
+    const response = await apiClient.get('/admin/plans/tiers');
+    return unwrapData<PlanConfig[]>(response);
+  },
+
+  async getSubscription(): Promise<SubscriptionInfo | null> {
+    const response = await apiClient.get('/owner/subscription');
+    return unwrapData<SubscriptionInfo>(response);
+  },
+
+  async getDashboardAnalytics(days = 30): Promise<{
+    summary: { totalOrders: number; totalRevenue: number; avgOrderValue: number };
+    revenueTrend: Array<{ date: string; revenue: number; orders: number }>;
+    topItems: Array<{ name: string; quantity: number; revenue: number }>;
+    peakHours: Array<{ day: string; hour: number; count: number }>;
+  }> {
+    const response = await apiClient.get(`/owner/payments/analytics?days=${days}`);
+    return unwrapData(response);
+  },
+};

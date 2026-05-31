@@ -1,0 +1,213 @@
+'use client';
+
+import Link from 'next/link';
+import { useOrders } from '@/features/orders/hooks/useOrders';
+import { ClipboardList, ChevronRight, ShoppingBag, Package, Clock, XCircle } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { ORDER_STATUS_LABELS } from '@/features/orders/types';
+import type { OrderStatus } from '@/features/orders/types';
+import EmptyState from '@/src/components/EmptyState';
+
+import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import RequireAuth from '@/src/components/RequireAuth';
+
+const PAYMENT_TYPE_LABELS: Record<string, string> = {
+  cash: 'COD',
+  jazzcash: 'JazzCash',
+  easypaisa: 'EasyPaisa',
+};
+
+const STATUS_STYLES: Record<OrderStatus, { bg: string; dot: string }> = {
+  new:        { bg: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
+  accepted:   { bg: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500' },
+  preparing:  { bg: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+  ready:      { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
+  dispatched: { bg: 'bg-violet-50 text-violet-700 border-violet-200', dot: 'bg-violet-500' },
+  delivered:  { bg: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-500' },
+  cancelled:  { bg: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
+};
+
+function formatDate(dateStr: string) {
+  const d = new Date(dateStr);
+  const now = new Date();
+  const diff = now.getTime() - d.getTime();
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function formatTime(dateStr: string) {
+  return new Date(dateStr).toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' });
+}
+
+function StatusBadge({ status }: { status: OrderStatus }) {
+  const style = STATUS_STYLES[status];
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold', style.bg)}>
+      <span className={cn('h-1.5 w-1.5 rounded-full', style.dot)} />
+      {ORDER_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+export default function OrdersPage() {
+  const { data, isLoading } = useOrders();
+
+  const orders = data?.orders ?? [];
+  const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status));
+  const pastOrders = orders.filter((o) => ['delivered', 'cancelled'].includes(o.status));
+
+  return (
+    <div className="min-h-screen bg-neutral-50 flex flex-col">
+      <CustomerNavbar />
+      <RequireAuth
+        gateIcon={ClipboardList}
+        gateHeading="Sign in to view your orders"
+        gateBody="Track your orders and reorder your favourites."
+      >
+        <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-5 sm:px-6">
+          {/* Header */}
+          <div className="mb-6">
+            <h1 className="text-2xl font-bold text-neutral-900">My Orders</h1>
+            <p className="mt-1 text-sm text-neutral-500">
+              {orders.length > 0
+                ? `${orders.length} order${orders.length !== 1 ? 's' : ''} total`
+                : 'Track and manage your orders'}
+            </p>
+          </div>
+
+          {isLoading ? (
+            <div className="space-y-3" role="status" aria-label="Loading orders">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="animate-pulse rounded-2xl border border-neutral-100 bg-white p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <div className="h-4 w-32 rounded bg-neutral-200" />
+                        <div className="h-5 w-16 rounded-full bg-neutral-200" />
+                      </div>
+                      <div className="h-3 w-40 rounded bg-neutral-100" />
+                      <div className="h-3 w-56 rounded bg-neutral-100" />
+                    </div>
+                    <div className="flex flex-col items-end gap-2">
+                      <div className="h-4 w-16 rounded bg-neutral-200" />
+                      <div className="h-4 w-4 rounded bg-neutral-100" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : orders.length === 0 ? (
+            <EmptyState
+              icon={<Package size={48} />}
+              title="No orders yet"
+              description="Your order history will appear here once you place your first order."
+              action={
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-2 rounded-full bg-orange-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600"
+                >
+                  Browse Shops
+                </Link>
+              }
+            />
+          ) : (
+            <div className="space-y-8">
+              {/* Active Orders */}
+              {activeOrders.length > 0 && (
+                <section>
+                  <h2 className="mb-3 text-sm font-semibold text-neutral-500">
+                    Active Orders ({activeOrders.length})
+                  </h2>
+                  <div className="space-y-3">
+                    {activeOrders.map((order) => (
+                      <OrderCard key={order.id} order={order} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Past Orders */}
+              {pastOrders.length > 0 && (
+                <section>
+                  <h2 className="mb-3 text-sm font-semibold text-neutral-500">
+                    Past Orders ({pastOrders.length})
+                  </h2>
+                  <div className="space-y-3">
+                    {pastOrders.map((order) => (
+                      <OrderCard key={order.id} order={order} />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+        </main>
+      </RequireAuth>
+      <MobileBottomNav />
+    </div>
+  );
+}
+
+function OrderCard({ order }: {
+  order: {
+    id: string;
+    status: OrderStatus;
+    totalAmount: string;
+    createdAt: string;
+    paymentType?: string | null;
+    paymentTransactions?: { status: string; provider: string }[];
+    items: { name: string }[];
+    shop?: { profile?: { shopName?: string | null } | null } | null;
+  }
+}) {
+  const latestTxn = order?.paymentTransactions?.[0];
+  const isGatewayPayment = order.paymentType === 'jazzcash' || order.paymentType === 'easypaisa';
+  const isPaid = isGatewayPayment && (latestTxn?.status === 'succeeded' || latestTxn?.status === 'completed' || latestTxn?.status === 'confirmed');
+
+  return (
+    <Link
+      href={`/orders/${order.id}`}
+      className="group block rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm transition hover:border-orange-200 hover:shadow-md"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-[15px] font-bold text-neutral-900">
+              {order.shop?.profile?.shopName ?? 'Shop'}
+            </p>
+            <StatusBadge status={order.status} />
+          </div>
+          <p className="mt-1.5 text-sm text-neutral-500">
+            {formatDate(order.createdAt)} at {formatTime(order.createdAt)}
+          </p>
+          <p className="mt-1 truncate text-sm text-neutral-400">
+            {order.items.map((i) => i.name).join(', ')}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-semibold text-neutral-400">
+              {PAYMENT_TYPE_LABELS[order.paymentType ?? ''] ?? order.paymentType}
+            </span>
+            {isGatewayPayment && (
+              <span className={cn(
+                'rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase',
+                isPaid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+              )}>
+                {isPaid ? 'Paid' : 'Pending'}
+              </span>
+            )}
+          </div>
+          <p className="text-sm font-bold text-orange-600">
+            Rs. {Number(order.totalAmount).toLocaleString()}
+          </p>
+          <ChevronRight className="h-4 w-4 text-neutral-300 transition group-hover:translate-x-0.5 group-hover:text-orange-400" />
+        </div>
+      </div>
+    </Link>
+  );
+}

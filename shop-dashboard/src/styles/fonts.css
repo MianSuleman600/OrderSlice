@@ -1,0 +1,57 @@
+
+/* ==========================
+   INTER VARIABLE FONT (English UI)
+   ========================== */
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-VariableFont_opsz,wght.ttf') format('truetype');
+  font-weight: 100 900; /* all weights */
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-Italic-VariableFont_opsz,wght.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* ==========================
+   NOTO NASTALIQ URDU VARIABLE FONT (Urdu UI)
+   ========================== */
+@font-face {
+  font-family: 'Noto Nastaliq Urdu';
+  src: url('/fonts/NotoNastaliqUrdu-VariableFont_wght.ttf') format('truetype');
+  font-weight: 400 700; /* normal & bold */
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ==========================
+   FONT VARIABLES
+   ========================== */
+:root {
+  --font-ui-en: 'Inter', system-ui, sans-serif;
+  --font-ui-ur: 'Noto Nastaliq Urdu', serif;
+}
+
+/* ==========================
+   LANGUAGE SWITCHING
+   ========================== */
+html[lang="en"] body {
+  font-family: var(--font-ui-en);
+  direction: ltr;
+}
+
+html[lang="ur"] body {
+  font-family: var(--font-ui-ur);
+  direction: rtl;
+}
+
+/* ==========================
+   OPTIONAL CLASS-BASED SWITCH
+   ========================== */
+.font-en { font-family: var(--font-ui-en); direction: ltr; }
+.font-ur { font-family: var(--font-ui-ur); direction: rtl; }

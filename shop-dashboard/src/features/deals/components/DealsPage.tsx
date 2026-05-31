@@ -1,0 +1,187 @@
+'use client';
+
+import { useState } from 'react';
+import { useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal } from '@/src/features/deals/hooks/useDeals';
+import { useShop } from '@/src/features/auth/hooks/useShop';
+import { useMenuItems } from '@/src/features/menu/hooks/useMenuItems';
+import { Plus, Percent, Tag, Archive, Pencil, Trash2, GripVertical, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { LoadingState } from '@/components/ui/loading';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import DealFormDialog from '@/src/features/deals/components/DealFormDialog';
+import type { Deal, CreateDealData, UpdateDealData } from '@/src/features/deals/types';
+
+export default function DealsPage() {
+  const { shop } = useShop();
+  const { data: deals, isLoading } = useDeals();
+  const { items: menuItems, isLoading: isMenuLoading } = useMenuItems();
+  const createDeal = useCreateDeal();
+  const updateDeal = useUpdateDeal();
+  const deleteDeal = useDeleteDeal();
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
+  const [deletingDealId, setDeletingDealId] = useState<string | null>(null);
+
+  const activeDeals = deals?.filter((d) => d.isActive) ?? [];
+  const inactiveDeals = deals?.filter((d) => !d.isActive) ?? [];
+
+  const totalItemsInDeals = deals?.reduce((sum, d) => sum + d.items.length, 0) ?? 0;
+
+  const handleCreate = (data: CreateDealData) => {
+    createDeal.mutate(data, { onSuccess: () => setFormOpen(false) });
+  };
+
+  const handleUpdate = (data: CreateDealData | UpdateDealData) => {
+    if (!editingDeal) return;
+    updateDeal.mutate({ dealId: editingDeal.id, data }, { onSuccess: () => { setEditingDeal(null); setFormOpen(false); } });
+  };
+
+  const handleDelete = () => {
+    if (!deletingDealId) return;
+    deleteDeal.mutate(deletingDealId, { onSuccess: () => setDeletingDealId(null) });
+  };
+
+  const openEdit = (deal: Deal) => {
+    setEditingDeal(deal);
+    setFormOpen(true);
+  };
+
+  const openCreate = () => {
+    setEditingDeal(null);
+    setFormOpen(true);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Deals & Combos</h1>
+          <p className="text-sm text-muted-foreground">Create bundled deals from your menu items</p>
+        </div>
+        <Button onClick={openCreate} disabled={!menuItems?.length}>
+          <Plus className="h-4 w-4 mr-1" /> New Deal
+        </Button>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="pt-4 pb-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center"><Percent className="w-5 h-5" /></div>
+            <div><p className="text-xs text-muted-foreground">Total Deals</p><p className="text-xl font-bold">{deals?.length ?? 0}</p></div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-4 pb-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><Tag className="w-5 h-5" /></div>
+            <div><p className="text-xs text-muted-foreground">Active</p><p className="text-xl font-bold">{activeDeals.length}</p></div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-4 pb-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-muted text-muted-foreground flex items-center justify-center"><Archive className="w-5 h-5" /></div>
+            <div><p className="text-xs text-muted-foreground">Inactive</p><p className="text-xl font-bold">{inactiveDeals.length}</p></div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Deals list */}
+      {isLoading ? (
+        <LoadingState label="Loading deals..." />
+      ) : !deals?.length ? (
+        <Card>
+          <CardContent className="py-16 text-center">
+            <Percent className="w-12 h-12 mx-auto text-muted-foreground/40 mb-4" />
+            <p className="text-lg font-medium text-muted-foreground">No deals yet</p>
+            <p className="text-sm text-muted-foreground/60 mt-1">Create your first combo deal from menu items</p>
+            <Button className="mt-4" onClick={openCreate} disabled={!menuItems?.length}>
+              <Plus className="h-4 w-4 mr-1" /> Create Deal
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {deals.map((deal) => {
+            const retailTotal = deal.items.reduce((sum, item) => {
+              const price = item.variant ? Number(item.variant.sellingPrice) : Number(item.menuItem.sellingPrice);
+              return sum + price * item.quantity;
+            }, 0);
+            const savings = retailTotal - Number(deal.dealPrice);
+
+            return (
+              <Card key={deal.id} className={`relative group ${!deal.isActive ? 'opacity-60' : ''}`}>
+                <CardContent className="pt-4 pb-4">
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold truncate">{deal.title}</h3>
+                        {deal.isActive ? <Badge variant="default" className="text-[10px]">Active</Badge> : <Badge variant="secondary" className="text-[10px]">Inactive</Badge>}
+                      </div>
+                      {deal.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{deal.description}</p>}
+                    </div>
+                  </div>
+
+                  <div className="flex items-baseline gap-2 mb-3">
+                    <span className="text-xl font-bold">Rs. {Number(deal.dealPrice).toLocaleString()}</span>
+                    <span className="text-sm text-muted-foreground line-through">Rs. {retailTotal.toLocaleString()}</span>
+                    {savings > 0 && <Badge variant="outline" className="text-emerald-600 border-emerald-200 bg-emerald-50">Save Rs. {savings.toLocaleString()}</Badge>}
+                  </div>
+
+                  <div className="space-y-1.5 mb-3">
+                    <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Includes</p>
+                    {deal.items.map((item) => (
+                      <div key={item.id} className="flex items-center gap-2 text-xs">
+                        <GripVertical className="w-3 h-3 text-muted-foreground/40 shrink-0" />
+                        <span className="truncate">{item.quantity}x {item.menuItem.name}</span>
+                        {item.variant && <span className="text-muted-foreground shrink-0">({item.variant.sizeName})</span>}
+                        {item.locked && <Badge variant="outline" className="text-[9px] h-4 px-1">Locked</Badge>}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2 pt-2 border-t">
+                    <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(deal)}>
+                      <Pencil className="h-3 w-3 mr-1" /> Edit
+                    </Button>
+                    <Button variant="destructive" size="sm" className="flex-1" onClick={() => setDeletingDealId(deal.id)}>
+                      <Trash2 className="h-3 w-3 mr-1" /> Delete
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Create/Edit Dialog */}
+      <DealFormDialog
+        open={formOpen}
+        onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingDeal(null); }}
+        onSubmit={(data) => editingDeal ? handleUpdate(data) : handleCreate(data as CreateDealData)}
+        deal={editingDeal}
+        menuItems={menuItems ?? []}
+        isPending={createDeal.isPending || updateDeal.isPending}
+      />
+
+      {/* Delete Confirmation */}
+      <AlertDialog open={!!deletingDealId} onOpenChange={(open) => !open && setDeletingDealId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Deal</AlertDialogTitle>
+            <AlertDialogDescription>Are you sure you want to delete this deal? This action cannot be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} disabled={deleteDeal.isPending} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              {deleteDeal.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null} Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

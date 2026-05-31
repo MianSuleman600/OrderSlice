@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Margherita Classico - Artisan Crust</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container": "#ffe9e4",
+                        "on-error": "#ffffff",
+                        "on-tertiary-container": "#fffbff",
+                        "on-tertiary-fixed-variant": "#5c4038",
+                        "on-tertiary-fixed": "#2b160f",
+                        "on-surface-variant": "#5c4038",
+                        "on-primary-container": "#fffbff",
+                        "on-error-container": "#93000a",
+                        "surface-tint": "#b12d00",
+                        "error-container": "#ffdad6",
+                        "surface-dim": "#f2d3cb",
+                        "on-secondary": "#ffffff",
+                        "on-background": "#281713",
+                        "primary-container": "#d83900",
+                        "surface-container-lowest": "#ffffff",
+                        "tertiary-fixed-dim": "#e5beb3",
+                        "inverse-primary": "#ffb5a0",
+                        "primary-fixed-dim": "#ffb5a0",
+                        "outline-variant": "#e5beb3",
+                        "background": "#fff8f6",
+                        "secondary-fixed": "#fcdbd4",
+                        "secondary": "#715953",
+                        "surface": "#fff8f6",
+                        "on-secondary-fixed": "#281713",
+                        "error": "#ba1a1a",
+                        "secondary-fixed-dim": "#dfc0b9",
+                        "tertiary": "#73554c",
+                        "on-surface": "#281713",
+                        "surface-container-highest": "#fbdcd4",
+                        "on-primary-fixed": "#3b0900",
+                        "on-primary": "#ffffff",
+                        "surface-container-high": "#ffe2db",
+                        "on-secondary-fixed-variant": "#57423d",
+                        "inverse-surface": "#3f2c27",
+                        "on-secondary-container": "#775f59",
+                        "tertiary-container": "#8d6d64",
+                        "surface-container-low": "#fff1ed",
+                        "tertiary-fixed": "#ffdbd0",
+                        "surface-variant": "#fbdcd4",
+                        "inverse-on-surface": "#ffede8",
+                        "primary-fixed": "#ffdbd1",
+                        "secondary-container": "#fcdbd4",
+                        "outline": "#916f67",
+                        "primary": "#ad2c00",
+                        "surface-bright": "#fff8f6",
+                        "on-primary-fixed-variant": "#872000",
+                        "on-tertiary": "#ffffff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "2xl": "48px",
+                        "xs": "4px",
+                        "margin-desktop": "40px",
+                        "xl": "32px",
+                        "sm": "8px",
+                        "gutter": "16px",
+                        "base": "4px",
+                        "md": "16px",
+                        "margin-mobile": "16px",
+                        "lg": "24px"
+                    },
+                    "fontFamily": {
+                        "headline-xl": ["Plus Jakarta Sans"],
+                        "label-md": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-lg-mobile": ["Plus Jakarta Sans"],
+                        "headline-lg": ["Plus Jakarta Sans"],
+                        "headline-md": ["Plus Jakarta Sans"],
+                        "body-md": ["Inter"],
+                        "body-sm": ["Inter"],
+                        "body-lg": ["Inter"]
+                    },
+                    "fontSize": {
+                        "headline-xl": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "800"}],
+                        "label-md": ["14px", {"lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600"}],
+                        "label-sm": ["12px", {"lineHeight": "16px", "fontWeight": "500"}],
+                        "headline-lg-mobile": ["24px", {"lineHeight": "32px", "fontWeight": "700"}],
+                        "headline-lg": ["32px", {"lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "700"}],
+                        "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                        "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                        "body-sm": ["14px", {"lineHeight": "20px", "fontWeight": "400"}],
+                        "body-lg": ["18px", {"lineHeight": "28px", "fontWeight": "400"}]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .material-symbols-outlined.fill {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        
+        /* Level 1 Shadow */
+        .shadow-level-1 {
+            box-shadow: 0 2px 8px rgba(40, 23, 19, 0.04);
+        }
+        
+        /* Level 2 Glassmorphism */
+        .glass-level-2 {
+            background-color: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        input[type="radio"]:checked {
+            background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3ccircle cx='8' cy='8' r='3'/%3e%3c/svg%3e");
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased pt-16">
+<!-- TopNavBar -->
+<header class="fixed top-0 w-full z-50 bg-surface/80 backdrop-blur-md border-b border-outline-variant/50 shadow-sm">
+<div class="flex justify-between items-center h-16 px-4 md:px-margin-desktop max-w-7xl mx-auto">
+<div class="flex items-center gap-sm">
+<span class="font-headline-md text-headline-md font-extrabold text-primary tracking-tight">Artisan Crust</span>
+</div>
+<div class="flex items-center gap-lg">
+<!-- Loyalty Points Badge -->
+<div class="hidden md:flex items-center gap-xs bg-surface-container-high px-sm py-xs rounded-full">
+<span class="material-symbols-outlined fill text-primary text-sm">loyalty</span>
+<span class="font-label-md text-label-md text-on-surface">450 pts</span>
+</div>
+<div class="flex items-center gap-md text-on-surface-variant">
+<button aria-label="loyalty" class="hover:bg-surface-container-low transition-all p-sm rounded-full active:scale-95 duration-200">
+<span class="material-symbols-outlined">loyalty</span>
+</button>
+<button aria-label="shopping_cart" class="hover:bg-surface-container-low transition-all p-sm rounded-full active:scale-95 duration-200 relative">
+<span class="material-symbols-outlined">shopping_cart</span>
+<span class="absolute top-1 right-1 w-2 h-2 bg-error rounded-full"></span>
+</button>
+<button aria-label="account_circle" class="hover:bg-surface-container-low transition-all p-sm rounded-full active:scale-95 duration-200">
+<span class="material-symbols-outlined">account_circle</span>
+</button>
+</div>
+</div>
+</div>
+</header>
+<main class="max-w-7xl mx-auto px-margin-mobile md:px-margin-desktop py-xl">
+<div class="grid grid-cols-1 md:grid-cols-12 gap-lg">
+<!-- Left Column: Product Info & Hero Image -->
+<div class="md:col-span-7 lg:col-span-8 flex flex-col gap-lg">
+<div class="w-full aspect-[4/3] md:aspect-[16/9] rounded-xl overflow-hidden shadow-level-1 relative">
+<img alt="Margherita Classico Pizza" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida/ADBb0ugRZiyHi53_Zevjmqo046zkRgEJzdHf4GNR6nlLCtK1QNJWc6esDOJ9mgig4Ox362P1QcCheQuwiXIsVn1qVxtIGEB-Yp_jyDk_6P8krp241cHLHXPYoCVOOfUZ0B83GwdvvQtN_n7RZBhCni4EDliXOhjGN6k9wMDHVubYn4T02Gf6n-E-1Uvh9Bd0WwTUYfnAkbzRitFPVKXwgfItQlj6evd2YLiuaUiTNizRHCjIbaUlLGb_4dqq0-Q"/>
+<!-- Glassmorphism Floating Tag -->
+<div class="absolute top-md left-md glass-level-2 px-sm py-xs rounded-full flex items-center gap-xs shadow-sm">
+<span class="material-symbols-outlined fill text-primary text-sm">local_fire_department</span>
+<span class="font-label-md text-label-md text-on-surface">Wood-Fired</span>
+</div>
+</div>
+<div class="flex flex-col gap-sm">
+<div class="flex flex-wrap gap-xs mb-xs">
+<span class="bg-surface-container-high text-on-surface px-sm py-xs rounded-md font-label-sm text-label-sm">Vegetarian</span>
+<span class="bg-primary-container text-on-primary-container px-sm py-xs rounded-md font-label-sm text-label-sm font-semibold">Best Seller</span>
+<span class="border border-outline-variant text-on-surface-variant px-sm py-xs rounded-md font-label-sm text-label-sm">Approx. 800 kcal</span>
+</div>
+<h1 class="font-headline-xl text-headline-xl text-on-surface">Margherita Classico</h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant mt-sm max-w-2xl">
+                        San Marzano tomato sauce, fresh mozzarella di bufala, basil, and extra virgin olive oil. Hand-stretched and wood-fired to perfection.
+                    </p>
+</div>
+<hr class="border-outline-variant/30 my-md"/>
+<!-- Expanded Info Section (Example) -->
+<div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-md">Sourcing &amp; Craft</h3>
+<p class="font-body-md text-body-md text-on-surface-variant">Our Margherita is an homage to Naples. We import certified San Marzano tomatoes and use locally sourced buffalo mozzarella delivered fresh daily. The dough undergoes a 48-hour cold fermentation process, resulting in a complex, airy crust with signature char spots.</p>
+</div>
+</div>
+<!-- Right Column: Sticky Configuration Sidebar -->
+<div class="md:col-span-5 lg:col-span-4 relative">
+<div class="sticky top-[88px] bg-surface-container-lowest shadow-level-1 rounded-xl p-lg border border-outline-variant/20 flex flex-col gap-lg">
+<div class="flex justify-between items-end border-b border-outline-variant/30 pb-md">
+<span class="font-headline-lg text-headline-lg text-on-surface">$18.00</span>
+<span class="font-label-md text-label-md text-on-surface-variant mb-1">Base Price</span>
+</div>
+<!-- Configuration Form -->
+<form class="flex flex-col gap-lg">
+<!-- Size Selection -->
+<fieldset>
+<legend class="font-headline-md text-headline-md text-on-surface mb-sm">Size</legend>
+<div class="flex flex-col gap-sm">
+<label class="flex items-center justify-between cursor-pointer group">
+<div class="flex items-center gap-sm">
+<input class="w-5 h-5 text-primary bg-surface border-outline-variant focus:ring-primary focus:ring-offset-surface" name="size" type="radio" value="10"/>
+<span class="font-body-md text-body-md text-on-surface group-hover:text-primary transition-colors">10" (Personal)</span>
+</div>
+</label>
+<label class="flex items-center justify-between cursor-pointer group">
+<div class="flex items-center gap-sm">
+<input checked="" class="w-5 h-5 text-primary bg-surface border-outline-variant focus:ring-primary focus:ring-offset-surface" name="size" type="radio" value="12"/>
+<span class="font-body-md text-body-md text-on-surface group-hover:text-primary transition-colors">12" (Standard)</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface-variant">+$4.00</span>
+</label>
+<label class="flex items-center justify-between cursor-pointer group">
+<div class="flex items-center gap-sm">
+<input class="w-5 h-5 text-primary bg-surface border-outline-variant focus:ring-primary focus:ring-offset-surface" name="size" type="radio" value="14"/>
+<span class="font-body-md text-body-md text-on-surface group-hover:text-primary transition-colors">14" (Large)</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface-variant">+$7.00</span>
+</label>
+</div>
+</fieldset>
+<hr class="border-outline-variant/30"/>
+<!-- Crust Selection -->
+<fieldset>
+<legend class="font-headline-md text-headline-md text-on-surface mb-sm">Crust</legend>
+<div class="grid grid-cols-2 gap-sm">
+<label class="cursor-pointer">
+<input checked="" class="peer sr-only" name="crust" type="radio" value="thin"/>
+<div class="border border-outline-variant rounded-lg p-sm text-center peer-checked:border-primary peer-checked:bg-surface-container-low peer-checked:text-primary transition-all font-body-md text-body-md hover:border-primary/50">
+                                        Classic Thin
+                                    </div>
+</label>
+<label class="cursor-pointer">
+<input class="peer sr-only" name="crust" type="radio" value="thick"/>
+<div class="border border-outline-variant rounded-lg p-sm text-center peer-checked:border-primary peer-checked:bg-surface-container-low peer-checked:text-primary transition-all font-body-md text-body-md hover:border-primary/50">
+                                        Thick Crust
+                                    </div>
+</label>
+<label class="cursor-pointer col-span-2">
+<input class="peer sr-only" name="crust" type="radio" value="gf"/>
+<div class="border border-outline-variant rounded-lg p-sm flex justify-between items-center peer-checked:border-primary peer-checked:bg-surface-container-low peer-checked:text-primary transition-all font-body-md text-body-md hover:border-primary/50">
+<span>Gluten-free</span>
+<span class="font-label-sm text-label-sm opacity-70">+$3.00</span>
+</div>
+</label>
+</div>
+</fieldset>
+<hr class="border-outline-variant/30"/>
+<!-- Extra Toppings -->
+<fieldset>
+<legend class="font-headline-md text-headline-md text-on-surface mb-sm">Extra Toppings</legend>
+<div class="flex flex-col gap-sm">
+<label class="flex items-center justify-between cursor-pointer group">
+<div class="flex items-center gap-sm">
+<input class="w-5 h-5 text-primary bg-surface border-outline-variant rounded focus:ring-primary focus:ring-offset-surface" name="topping_pepperoni" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">Pepperoni</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface-variant">+$2.50</span>
+</label>
+<label class="flex items-center justify-between cursor-pointer group">
+<div class="flex items-center gap-sm">
+<input class="w-5 h-5 text-primary bg-surface border-outline-variant rounded focus:ring-primary focus:ring-offset-surface" name="topping_mushrooms" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">Mushrooms</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface-variant">+$1.50</span>
+</label>
+<label class="flex items-center justify-between cursor-pointer group">
+<div class="flex items-center gap-sm">
+<input class="w-5 h-5 text-primary bg-surface border-outline-variant rounded focus:ring-primary focus:ring-offset-surface" name="topping_cheese" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">Extra Cheese</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface-variant">+$2.00</span>
+</label>
+</div>
+</fieldset>
+<hr class="border-outline-variant/30"/>
+<!-- Special Instructions -->
+<div>
+<label class="font-headline-md text-headline-md text-on-surface block mb-sm" for="instructions">Special Instructions</label>
+<textarea class="w-full bg-surface border border-outline-variant rounded-lg p-sm font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:ring-1 focus:ring-primary transition-colors resize-none" id="instructions" name="instructions" placeholder="Add a note (e.g., cut into 8 slices)" rows="2"></textarea>
+</div>
+</form>
+<!-- Add to Order Action -->
+<div class="mt-md pt-md border-t border-outline-variant/30 flex flex-col gap-md">
+<div class="flex items-center justify-between border border-outline-variant rounded-lg p-xs">
+<button class="p-xs text-on-surface-variant hover:text-primary transition-colors rounded-md hover:bg-surface-container-low flex items-center justify-center">
+<span class="material-symbols-outlined">remove</span>
+</button>
+<span class="font-headline-md text-headline-md text-on-surface w-8 text-center">1</span>
+<button class="p-xs text-on-surface-variant hover:text-primary transition-colors rounded-md hover:bg-surface-container-low flex items-center justify-center">
+<span class="material-symbols-outlined">add</span>
+</button>
+</div>
+<button class="w-full bg-primary text-on-primary py-sm px-md rounded-lg font-label-md text-label-md flex justify-between items-center hover:bg-primary-container hover:text-on-primary-container active:scale-[0.98] transition-all shadow-sm">
+<span>Add to Order</span>
+<span>$22.00</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Cross-sell Section -->
+<section class="mt-2xl pt-xl border-t border-outline-variant/30">
+<h2 class="font-headline-lg text-headline-lg text-on-surface mb-lg">Frequently Bought Together</h2>
+<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-md">
+<!-- Cross-sell Item 1 -->
+<div class="bg-surface-container-lowest rounded-xl shadow-level-1 overflow-hidden border border-outline-variant/10 group cursor-pointer hover:border-primary/50 transition-colors flex">
+<div class="w-1/3 bg-surface-container-high h-full min-h-[100px]">
+<img alt="Garlic Bread" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" data-alt="A warm, golden-brown loaf of garlic bread sliced and resting on a rustic wooden board. The surface of the bread is glistening with melted garlic butter and sprinkled with fresh parsley. Soft, warm directional sunlight highlights the crispy crust and soft interior. The scene is shot from a high angle, maintaining a clean, modern aesthetic with warm, appetizing tones appropriate for a premium artisan food marketplace." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAi2pq-IV5G-hjr3_HjH2gNoYsntVidHfrojhFIFappPlhJh38PfSdg0TRTt1F_H-k-rCBKC3fcW3mAFR-gzdt016_Y-POUJIzYzxxNV0URLd9WohClM-wuKsarKawizgZHGRRzI3ieoLM0KWqMd-xAV8xCF9OpM2OtwUA7D_uEZNI70ObcBA31n5e9bHy3Dpyg-Qz0IQOJTvgyMe6ys33eYV0EXAnc_pSkB6Ci6WoIW3WcinJQVuVGxcNMQpMFC4qPqCHVNRWGe_Ig"/>
+</div>
+<div class="w-2/3 p-sm flex flex-col justify-between">
+<div>
+<h4 class="font-label-md text-label-md text-on-surface group-hover:text-primary transition-colors">Garlic Bread</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-xs line-clamp-2">House-made ciabatta, roasted garlic butter, parsley.</p>
+</div>
+<div class="flex justify-between items-center mt-sm">
+<span class="font-label-md text-label-md text-on-surface">$6.50</span>
+<button class="text-primary p-xs rounded-full hover:bg-primary/10 transition-colors">
+<span class="material-symbols-outlined text-sm">add_circle</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Cross-sell Item 2 -->
+<div class="bg-surface-container-lowest rounded-xl shadow-level-1 overflow-hidden border border-outline-variant/10 group cursor-pointer hover:border-primary/50 transition-colors flex">
+<div class="w-1/3 bg-surface-container-high h-full min-h-[100px]">
+<img alt="Italian Chopped Salad" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" data-alt="A vibrant Italian chopped salad served in a clean white bowl resting on a light wood surface. The salad features a colorful mix of crisp iceberg lettuce, radicchio, cherry tomatoes, black olives, and thinly sliced red onions, lightly tossed in vinaigrette. High-key natural lighting emphasizes the freshness and bright colors of the vegetables against the white bowl. The composition is bright and appetizing, fitting a modern, premium food delivery interface." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAdg1TyiRUOkkKELKKcbuihLQorVEJEb-04TSB-5kOr7PQ1mcdv9vWxS10G5PmnSXtxzQBxPCuLchduDz_FDzaeEMR0yQQHLrW1BtJ2jR7shpMgpgrGoDXX2rYKQkLKS9IJKfPXEbitWGFnXBd1F2pvYej4pJpOjxHH8EVzFO4r7noefD5a-wqA5QvP7CVNMG9Hgrz6FZBunn2H07YZY95fz8_rB_l5QOBxdNzQiqHP03V-dMAz0zK1GXzNodr6PiamRkccUVwNBqVb"/>
+</div>
+<div class="w-2/3 p-sm flex flex-col justify-between">
+<div>
+<h4 class="font-label-md text-label-md text-on-surface group-hover:text-primary transition-colors">Italian Chopped Salad</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-xs line-clamp-2">Romaine, radicchio, provolone, salami, chickpeas.</p>
+</div>
+<div class="flex justify-between items-center mt-sm">
+<span class="font-label-md text-label-md text-on-surface">$11.00</span>
+<button class="text-primary p-xs rounded-full hover:bg-primary/10 transition-colors">
+<span class="material-symbols-outlined text-sm">add_circle</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Cross-sell Item 3 -->
+<div class="bg-surface-container-lowest rounded-xl shadow-level-1 overflow-hidden border border-outline-variant/10 group cursor-pointer hover:border-primary/50 transition-colors flex">
+<div class="w-1/3 bg-surface-container-high h-full min-h-[100px] flex items-center justify-center">
+<img alt="San Pellegrino" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" data-alt="A chilled, green glass bottle of San Pellegrino sparkling mineral water standing upright. The bottle has condensation droplets on its surface, indicating it is ice cold. It sits on a minimalist, pale background with soft, diffused lighting that creates a refreshing, premium feel. The iconic blue and white label is clearly visible and sharp." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCJy2KdvxPYi3f9nXw1ogJkh-EGBC5vlbzT_tDDoLjffBDMmayCSoHZcEhENEYJ1vhsTmRJpVDEykyoI3xQAmDkmTqZquuKQbRGmz-CU3-BXgBE2hrcG82bS7vOdZIQzP4plpMA9oS-LFrazEtZE-wb4np-NtfxrFNU3EJrPiyXh1kJWMje9UJ6L75XByOsCj5K4gu2tFz3ZA6MsMwAmF4uTkjC5ogxacm6rtRcro2H261jsuERwPNtSfWLNqT8pX6MJWOM-OwuInRK"/>
+</div>
+<div class="w-2/3 p-sm flex flex-col justify-between">
+<div>
+<h4 class="font-label-md text-label-md text-on-surface group-hover:text-primary transition-colors">San Pellegrino</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-xs line-clamp-2">Sparkling natural mineral water. 500ml.</p>
+</div>
+<div class="flex justify-between items-center mt-sm">
+<span class="font-label-md text-label-md text-on-surface">$3.50</span>
+<button class="text-primary p-xs rounded-full hover:bg-primary/10 transition-colors">
+<span class="material-symbols-outlined text-sm">add_circle</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="w-full bg-surface-container-lowest border-t border-outline-variant/30 mt-2xl">
+<div class="grid grid-cols-2 md:grid-cols-4 gap-lg px-margin-mobile md:px-margin-desktop py-xl max-w-7xl mx-auto">
+<div class="col-span-2 md:col-span-1 flex flex-col gap-sm">
+<span class="font-headline-sm text-headline-sm font-bold text-on-surface">Artisan Crust</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-sm">
+                    © 2024 Artisan Crust Marketplace. All rights reserved.
+                </p>
+</div>
+<div class="flex flex-col gap-sm">
+<a class="font-body-sm text-body-sm text-on-surface-variant hover:text-primary underline decoration-2 underline-offset-4 transition-colors duration-200" href="#">About Us</a>
+<a class="font-body-sm text-body-sm text-on-surface-variant hover:text-primary underline decoration-2 underline-offset-4 transition-colors duration-200" href="#">Delivery Areas</a>
+</div>
+<div class="flex flex-col gap-sm">
+<a class="font-body-sm text-body-sm text-on-surface-variant hover:text-primary underline decoration-2 underline-offset-4 transition-colors duration-200" href="#">Privacy Policy</a>
+<a class="font-body-sm text-body-sm text-on-surface-variant hover:text-primary underline decoration-2 underline-offset-4 transition-colors duration-200" href="#">Terms of Service</a>
+</div>
+<div class="flex flex-col gap-sm">
+<a class="font-body-sm text-body-sm text-on-surface-variant hover:text-primary underline decoration-2 underline-offset-4 transition-colors duration-200" href="#">Partner with Us</a>
+<a class="font-body-sm text-body-sm text-on-surface-variant hover:text-primary underline decoration-2 underline-offset-4 transition-colors duration-200" href="#">Support</a>
+</div>
+</div>
+</footer>
+</body></html>

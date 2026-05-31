@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- Pizza slice base -->
+  <path d="M256 60 L440 400 L72 400 Z" fill="#FF4F18"/>
+  <!-- Crust -->
+  <path d="M256 60 L440 400 L72 400 Z" fill="url(#grad)" opacity="0.15"/>
+  <path d="M256 60 L440 400 L400 400 L256 100 Z" fill="#E63E00" opacity="0.3"/>
+  <!-- Cheese drip left -->
+  <path d="M256 60 Q240 120 200 180 Q180 220 190 260 Q195 280 210 270 Q230 250 240 200 Q248 160 256 60Z" fill="#FFD700" opacity="0.7"/>
+  <!-- Cheese drip right -->
+  <path d="M256 60 Q270 110 300 160 Q320 200 310 240 Q305 260 290 250 Q275 230 268 180 Q262 140 256 60Z" fill="#FFD700" opacity="0.5"/>
+  <!-- Pepperoni -->
+  <circle cx="290" cy="280" r="18" fill="#CC0000" opacity="0.8"/>
+  <circle cx="210" cy="320" r="15" fill="#CC0000" opacity="0.8"/>
+  <circle cx="340" cy="340" r="14" fill="#CC0000" opacity="0.7"/>
+  <!-- Bite mark -->
+  <path d="M256 60 Q280 80 300 70 Q310 65 305 55 Q295 40 280 45 Q265 50 256 60Z" fill="#fff" opacity="0.95"/>
+  <defs>
+    <linearGradient id="grad" x1="256" y1="60" x2="256" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B35"/>
+      <stop offset="100%" stop-color="#CC3D00"/>
+    </linearGradient>
+  </defs>
+</svg>

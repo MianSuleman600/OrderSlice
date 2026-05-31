@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Order Slice - Login</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=Inter:wght@400;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "on-surface": "#281713",
+                        "surface-tint": "#b12d00",
+                        "on-primary-fixed-variant": "#872000",
+                        "outline": "#916f67",
+                        "outline-variant": "#e5beb3",
+                        "secondary-fixed": "#e5e2e1",
+                        "tertiary": "#5d5c5a",
+                        "primary": "#ad2c00",
+                        "primary-fixed-dim": "#ffb5a0",
+                        "on-primary-fixed": "#3b0900",
+                        "primary-container": "#d83900",
+                        "surface-container-highest": "#fbdcd4",
+                        "primary-fixed": "#ffdbd1",
+                        "secondary-container": "#e2dfde",
+                        "tertiary-fixed-dim": "#c8c6c3",
+                        "surface-bright": "#fff8f6",
+                        "on-error-container": "#93000a",
+                        "error-container": "#ffdad6",
+                        "on-primary-container": "#fffbff",
+                        "surface": "#fff8f6",
+                        "on-secondary": "#ffffff",
+                        "on-secondary-container": "#636262",
+                        "background": "#fff8f6",
+                        "tertiary-fixed": "#e5e2df",
+                        "surface-dim": "#f2d3cb",
+                        "surface-container-lowest": "#ffffff",
+                        "on-tertiary-container": "#f9ffec",
+                        "on-secondary-fixed-variant": "#474746",
+                        "error": "#ba1a1a",
+                        "tertiary-container": "#757472",
+                        "surface-variant": "#fbdcd4",
+                        "on-background": "#281713",
+                        "secondary": "#5f5e5e",
+                        "inverse-primary": "#ffb5a0",
+                        "inverse-on-surface": "#ffede8",
+                        "surface-container": "#ffe9e4",
+                        "on-error": "#ffffff",
+                        "on-primary": "#ffffff",
+                        "on-tertiary-fixed-variant": "#474745",
+                        "surface-container-low": "#fff1ed",
+                        "on-secondary-fixed": "#1c1b1b",
+                        "inverse-surface": "#3f2c27",
+                        "surface-container-high": "#ffe2db",
+                        "on-tertiary": "#ffffff",
+                        "on-surface-variant": "#5c4038",
+                        "on-tertiary-fixed": "#1c1c1a"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "base": "8px",
+                        "section-gap": "48px",
+                        "gutter": "16px",
+                        "margin-desktop": "64px",
+                        "margin-mobile": "20px"
+                    },
+                    "fontFamily": {
+                        "body-lg": ["Inter"],
+                        "body-md": ["Inter"],
+                        "h2": ["Plus Jakarta Sans"],
+                        "h3": ["Plus Jakarta Sans"],
+                        "h1": ["Plus Jakarta Sans"],
+                        "label-sm": ["Inter"]
+                    },
+                    "fontSize": {
+                        "body-lg": ["18px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "h2": ["32px", { "lineHeight": "1.2", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+                        "h3": ["24px", { "lineHeight": "1.3", "fontWeight": "600" }],
+                        "h1": ["40px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "label-sm": ["14px", { "lineHeight": "1.2", "letterSpacing": "0.05em", "fontWeight": "600" }]
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-background text-on-background h-full flex flex-col font-body-md antialiased">
+<!-- Main Content Area - Split Layout -->
+<main class="flex-grow flex flex-col md:flex-row h-full">
+<!-- Left Side: Image / Brand Panel (Hidden on small screens) -->
+<div class="hidden md:flex md:w-1/2 bg-surface-container-high relative overflow-hidden flex-col justify-between p-12">
+<!-- Background Image -->
+<div class="absolute inset-0 z-0">
+<img alt="Artisan Pizza" class="w-full h-full object-cover" data-alt="high quality top down view of a delicious artisan pizza with fresh basil and mozzarella on a rustic wooden table with dramatic warm lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAQvfZXWCh78-g4nv5CVGbrS3sYICG3Fz9mkM57rJnIOBctYjVjeoa7LlQMShJdJmGXc3ymK1RbyWhcYmBqAHqDFXXpz1H80gnmx8E1ntcjrhODlhZzz7DvY3ZgWyesyB2RsD1s786pVPUXBoM-MYzfv4m0caBNk-4k0VgMG0-5BAiQsCfFpmSLEmQz0mrZvFz-o5PWeyF3iyh5ndZX65LQWwRZ3xVWoDzg6SrKL_YrOZQBy5PHDtOLh-hKU8rriD80cSAUvFAbB4jO"/>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent"></div>
+</div>
+<!-- Brand Element -->
+<div class="relative z-10">
+<h2 class="font-h2 text-h2 text-white">Order Slice</h2>
+</div>
+<!-- Value Proposition -->
+<div class="relative z-10 max-w-md">
+<p class="font-h3 text-h3 text-white mb-4">Your favorite local flavors, delivered.</p>
+<p class="font-body-lg text-body-lg text-white/80">Experience the best culinary delights from your neighborhood, straight to your door.</p>
+</div>
+</div>
+<!-- Right Side: Login Form -->
+<div class="flex-1 flex items-center justify-center p-6 md:p-12 relative">
+<!-- Mobile Brand Header (Visible only on small screens) -->
+<div class="absolute top-8 left-6 md:hidden">
+<h1 class="font-h3 text-h3 text-primary">Order Slice</h1>
+</div>
+<div class="w-full max-w-md space-y-8 mt-12 md:mt-0">
+<!-- Heading -->
+<div class="text-center md:text-left">
+<h1 class="font-h1 text-h1 text-on-background mb-2">Welcome Back</h1>
+<p class="font-body-md text-body-md text-on-surface-variant">Please enter your details to sign in.</p>
+</div>
+<!-- Form -->
+<form action="#" class="space-y-6" method="POST">
+<!-- Email Field -->
+<div>
+<label class="block font-label-sm text-label-sm text-on-surface mb-2" for="email">Email</label>
+<div class="relative">
+<div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+<span class="material-symbols-outlined text-outline">mail</span>
+</div>
+<input class="block w-full pl-10 pr-3 py-3 border border-outline rounded-lg bg-surface-container-lowest text-on-surface focus:ring-primary focus:border-primary sm:text-sm transition-colors duration-200" id="email" name="email" placeholder="you@example.com" required="" type="email"/>
+</div>
+</div>
+<!-- Password Field -->
+<div>
+<div class="flex items-center justify-between mb-2">
+<label class="block font-label-sm text-label-sm text-on-surface" for="password">Password</label>
+<a class="font-label-sm text-label-sm text-primary hover:text-primary-container transition-colors" href="#">Forgot Password?</a>
+</div>
+<div class="relative">
+<div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+<span class="material-symbols-outlined text-outline">lock</span>
+</div>
+<input class="block w-full pl-10 pr-10 py-3 border border-outline rounded-lg bg-surface-container-lowest text-on-surface focus:ring-primary focus:border-primary sm:text-sm transition-colors duration-200" id="password" name="password" placeholder="••••••••" required="" type="password"/>
+<button class="absolute inset-y-0 right-0 pr-3 flex items-center text-outline hover:text-on-surface focus:outline-none" type="button">
+<span class="material-symbols-outlined">visibility_off</span>
+</button>
+</div>
+</div>
+<!-- Remember Me (Optional feature often found on logins) -->
+<div class="flex items-center">
+<input class="h-4 w-4 text-primary focus:ring-primary border-outline rounded cursor-pointer" id="remember-me" name="remember-me" type="checkbox"/>
+<label class="ml-2 block font-body-md text-body-md text-on-surface-variant cursor-pointer" for="remember-me">
+                            Remember me
+                        </label>
+</div>
+<!-- Submit Button -->
+<div>
+<button class="w-full flex justify-center py-3 px-4 border border-transparent rounded-full shadow-sm font-label-sm text-label-sm text-on-primary bg-primary hover:bg-primary-container focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]" type="submit">
+                            Login
+                        </button>
+</div>
+</form>
+<!-- Divider -->
+<div class="mt-6">
+<div class="relative">
+<div class="absolute inset-0 flex items-center">
+<div class="w-full border-t border-outline-variant"></div>
+</div>
+<div class="relative flex justify-center text-sm">
+<span class="px-2 bg-background font-body-md text-body-md text-on-surface-variant">Or continue with</span>
+</div>
+</div>
+<div class="mt-6 grid grid-cols-2 gap-3">
+<div>
+<a class="w-full inline-flex justify-center py-2 px-4 border border-outline rounded-lg shadow-sm bg-surface-container-lowest font-label-sm text-label-sm text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="sr-only">Sign in with Google</span>
+<!-- Simple Google Icon Placeholder -->
+<svg class="w-5 h-5" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12.545,10.239v3.821h5.445c-0.712,2.315-2.647,3.972-5.445,3.972c-3.332,0-6.033-2.701-6.033-6.032s2.701-6.032,6.033-6.032c1.498,0,2.866,0.549,3.921,1.453l2.814-2.814C17.503,2.988,15.139,2,12.545,2C7.021,2,2.543,6.477,2.543,12s4.478,10,10.002,10c8.396,0,10.249-7.85,9.426-11.748L12.545,10.239z"></path>
+</svg>
+</a>
+</div>
+<div>
+<a class="w-full inline-flex justify-center py-2 px-4 border border-outline rounded-lg shadow-sm bg-surface-container-lowest font-label-sm text-label-sm text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="sr-only">Sign in with Apple</span>
+<!-- Simple Apple Icon Placeholder -->
+<svg class="w-5 h-5" fill="currentColor" viewbox="0 0 24 24">
+<path d="M16.365,7.149c0.88-1.066,1.472-2.54,1.312-4.015c-1.267,0.051-2.8,0.843-3.708,1.909c-0.816,0.957-1.52,2.463-1.332,3.905C14.053,9.053,15.485,8.214,16.365,7.149z M16.73,12.433c-0.038-2.64,2.158-3.923,2.257-3.985c-1.229-1.796-3.136-2.039-3.821-2.07c-1.605-0.162-3.133,0.945-3.952,0.945c-0.818,0-2.072-0.923-3.411-0.897c-1.734,0.025-3.333,1.008-4.221,2.551c-1.796,3.111-0.459,7.711,1.293,10.237c0.857,1.238,1.874,2.628,3.203,2.576c1.282-0.051,1.768-0.83,3.23-0.83c1.463,0,1.905,0.83,3.256,0.804c1.378-0.026,2.242-1.264,3.096-2.524c0.988-1.442,1.393-2.842,1.413-2.915C19.043,16.311,16.772,15.446,16.73,12.433z"></path>
+</svg>
+</a>
+</div>
+</div>
+</div>
+<!-- Secondary Action -->
+<p class="mt-8 text-center font-body-md text-body-md text-on-surface-variant">
+                    Don't have an account?
+                    <a class="font-label-sm text-label-sm text-primary hover:text-primary-container transition-colors" href="#">Create an account</a>
+</p>
+</div>
+</div>
+</main>
+</body></html>

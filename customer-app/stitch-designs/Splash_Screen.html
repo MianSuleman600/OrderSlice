@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>Order Slice</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "on-surface": "#281713",
+                        "surface-tint": "#b12d00",
+                        "on-primary-fixed-variant": "#872000",
+                        "outline": "#916f67",
+                        "outline-variant": "#e5beb3",
+                        "secondary-fixed": "#e5e2e1",
+                        "tertiary": "#5d5c5a",
+                        "primary": "#ad2c00",
+                        "primary-fixed-dim": "#ffb5a0",
+                        "on-primary-fixed": "#3b0900",
+                        "primary-container": "#d83900",
+                        "surface-container-highest": "#fbdcd4",
+                        "primary-fixed": "#ffdbd1",
+                        "secondary-container": "#e2dfde",
+                        "tertiary-fixed-dim": "#c8c6c3",
+                        "surface-bright": "#fff8f6",
+                        "on-error-container": "#93000a",
+                        "error-container": "#ffdad6",
+                        "on-primary-container": "#fffbff",
+                        "surface": "#fff8f6",
+                        "on-secondary": "#ffffff",
+                        "on-secondary-container": "#636262",
+                        "background": "#fff8f6",
+                        "tertiary-fixed": "#e5e2df",
+                        "surface-dim": "#f2d3cb",
+                        "surface-container-lowest": "#ffffff",
+                        "on-tertiary-container": "#f9ffec",
+                        "on-secondary-fixed-variant": "#474746",
+                        "error": "#ba1a1a",
+                        "tertiary-container": "#757472",
+                        "surface-variant": "#fbdcd4",
+                        "on-background": "#281713",
+                        "secondary": "#5f5e5e",
+                        "inverse-primary": "#ffb5a0",
+                        "inverse-on-surface": "#ffede8",
+                        "surface-container": "#ffe9e4",
+                        "on-error": "#ffffff",
+                        "on-primary": "#ffffff",
+                        "on-tertiary-fixed-variant": "#474745",
+                        "surface-container-low": "#fff1ed",
+                        "on-secondary-fixed": "#1c1b1b",
+                        "inverse-surface": "#3f2c27",
+                        "surface-container-high": "#ffe2db",
+                        "on-tertiary": "#ffffff",
+                        "on-surface-variant": "#5c4038",
+                        "on-tertiary-fixed": "#1c1c1a"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "base": "8px",
+                        "section-gap": "48px",
+                        "gutter": "16px",
+                        "margin-desktop": "64px",
+                        "margin-mobile": "20px"
+                    },
+                    "fontFamily": {
+                        "body-lg": ["Inter"],
+                        "body-md": ["Inter"],
+                        "h2": ["Plus Jakarta Sans"],
+                        "h3": ["Plus Jakarta Sans"],
+                        "h1": ["Plus Jakarta Sans"],
+                        "label-sm": ["Inter"]
+                    },
+                    "fontSize": {
+                        "body-lg": ["18px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "h2": ["32px", { "lineHeight": "1.2", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+                        "h3": ["24px", { "lineHeight": "1.3", "fontWeight": "600" }],
+                        "h1": ["40px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "label-sm": ["14px", { "lineHeight": "1.2", "letterSpacing": "0.05em", "fontWeight": "600" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .glass-panel {
+            background: rgba(255, 248, 246, 0.6); /* background color with opacity */
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+        }
+        
+        /* Loading Bar Animation Setup */
+        @keyframes loading-progress {
+            0% { width: 0%; }
+            50% { width: 60%; }
+            100% { width: 100%; }
+        }
+        .animate-progress {
+            animation: loading-progress 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md h-screen w-screen overflow-hidden relative">
+<!-- Background Image with Overlay -->
+<div class="absolute inset-0 z-0">
+<img alt="Background texture" class="w-full h-full object-cover object-center" data-alt="abstract close up of french fries with dramatic studio lighting and warm tones, highly detailed food photography" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDQw7v0fLqctHI5q1BulrGtf-DXewRqGQnYyFA0lkczJjZ8pzxjY6LepnjwP7d9XZuOGJQ01HILjdJVLqXWPCCQ3AfyiX8vT7AJrHpF5sh7pw9UwygYDE5imTuaBZrnmLGJcrtAnt9OFmhQPU0dFRHNJpOCNySdE2scIe_eTpaNVmeG8FHPe7KobBn-UEASnos8u81gm-0CmIQpN8G3aS4qf6vMdbrXdFc1EovmxTEcp-ZUopjm46LzC3PU8mrYTRII5ztl7ZLXaYJa"/>
+<!-- Gradient Overlay to ensure text readability and brand color integration -->
+<div class="absolute inset-0 bg-gradient-to-t from-surface-tint/90 via-surface-tint/60 to-background/30"></div>
+</div>
+<!-- Main Content Canvas -->
+<main class="relative z-10 h-full flex flex-col items-center justify-center px-margin-mobile">
+<!-- Glassmorphic Container for Logo -->
+<div class="glass-panel rounded-full w-48 h-48 flex items-center justify-center shadow-[0_8px_32px_rgba(177,45,0,0.25)] mb-12">
+<!-- Brand Logo Mark (Abstract Slice/Pizza icon) -->
+<span class="material-symbols-outlined text-primary text-[80px]" style="font-variation-settings: 'FILL' 1;">
+                local_pizza
+            </span>
+</div>
+<!-- Typography -->
+<div class="text-center space-y-4 max-w-sm w-full">
+<h1 class="font-h1 text-h1 text-surface-bright drop-shadow-md">
+                Order Slice
+            </h1>
+<p class="font-body-lg text-body-lg text-surface-bright/90">
+                Curated local flavors.
+            </p>
+</div>
+<!-- Loading Indicator Area -->
+<div class="absolute bottom-20 w-full max-w-xs px-margin-mobile flex flex-col items-center gap-base">
+<span class="font-label-sm text-label-sm text-surface-bright/80 uppercase tracking-widest">
+                Preparing Kitchen
+            </span>
+<!-- Progress Bar Track -->
+<div class="w-full h-1.5 bg-surface-bright/20 rounded-full overflow-hidden">
+<!-- Progress Bar Fill -->
+<div class="h-full bg-surface-bright rounded-full animate-progress origin-left"></div>
+</div>
+</div>
+</main>
+</body></html>

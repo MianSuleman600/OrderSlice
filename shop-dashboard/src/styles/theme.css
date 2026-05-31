@@ -1,0 +1,34 @@
+
+:root {
+  /* ===== BRAND ===== */
+  --primary: #F97316;
+  --primary-hover: #EA580C;
+
+  /* ===== BACKGROUND ===== */
+  --bg-app: #F8FAFC;
+  --bg-card: #FFFFFF;
+  --bg-sidebar: #111827;
+  --bg-sidebar-hover: #1F2933;
+
+  /* ===== TEXT ===== */
+  --text-main: #111827;
+  --text-secondary: #6B7280;
+  --text-muted: #9CA3AF;
+  --text-inverse: #E5E7EB;
+
+  /* ===== BORDER ===== */
+  --border: #E5E7EB;
+
+  /* ===== STATUS ===== */
+  --success: #16A34A;
+  --danger: #DC2626;
+  --warning: #F59E0B;
+  --info: #2563EB;
+
+  /* ===== ORDER STATES ===== */
+  --open: #16A34A;
+  --closed: #DC2626;
+  --busy: #FACC15;
+  --preparing: #2563EB;
+  --ready: #059669;
+}

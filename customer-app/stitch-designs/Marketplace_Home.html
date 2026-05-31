@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Order Slice - Marketplace Home</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "secondary-fixed-dim": "#c8c6c5",
+                      "on-surface": "#281713",
+                      "surface-tint": "#b12d00",
+                      "on-primary-fixed-variant": "#872000",
+                      "outline": "#916f67",
+                      "outline-variant": "#e5beb3",
+                      "secondary-fixed": "#e5e2e1",
+                      "tertiary": "#5d5c5a",
+                      "primary": "#ad2c00",
+                      "primary-fixed-dim": "#ffb5a0",
+                      "on-primary-fixed": "#3b0900",
+                      "primary-container": "#d83900",
+                      "surface-container-highest": "#fbdcd4",
+                      "primary-fixed": "#ffdbd1",
+                      "secondary-container": "#e2dfde",
+                      "tertiary-fixed-dim": "#c8c6c3",
+                      "surface-bright": "#fff8f6",
+                      "on-error-container": "#93000a",
+                      "error-container": "#ffdad6",
+                      "on-primary-container": "#fffbff",
+                      "surface": "#fff8f6",
+                      "on-secondary": "#ffffff",
+                      "on-secondary-container": "#636262",
+                      "background": "#fff8f6",
+                      "tertiary-fixed": "#e5e2df",
+                      "surface-dim": "#f2d3cb",
+                      "surface-container-lowest": "#ffffff",
+                      "on-tertiary-container": "#f9ffec",
+                      "on-secondary-fixed-variant": "#474746",
+                      "error": "#ba1a1a",
+                      "tertiary-container": "#757472",
+                      "surface-variant": "#fbdcd4",
+                      "on-background": "#281713",
+                      "secondary": "#5f5e5e",
+                      "inverse-primary": "#ffb5a0",
+                      "inverse-on-surface": "#ffede8",
+                      "surface-container": "#ffe9e4",
+                      "on-error": "#ffffff",
+                      "on-primary": "#ffffff",
+                      "on-tertiary-fixed-variant": "#474745",
+                      "surface-container-low": "#fff1ed",
+                      "on-secondary-fixed": "#1c1b1b",
+                      "inverse-surface": "#3f2c27",
+                      "surface-container-high": "#ffe2db",
+                      "on-tertiary": "#ffffff",
+                      "on-surface-variant": "#5c4038",
+                      "on-tertiary-fixed": "#1c1c1a"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "base": "8px",
+                      "section-gap": "48px",
+                      "gutter": "16px",
+                      "margin-desktop": "64px",
+                      "margin-mobile": "20px"
+              },
+              "fontFamily": {
+                      "body-lg": ["Inter"],
+                      "body-md": ["Inter"],
+                      "h2": ["Plus Jakarta Sans"],
+                      "h3": ["Plus Jakarta Sans"],
+                      "h1": ["Plus Jakarta Sans"],
+                      "label-sm": ["Inter"]
+              },
+              "fontSize": {
+                      "body-lg": ["18px", {"lineHeight": "1.6", "fontWeight": "400"}],
+                      "body-md": ["16px", {"lineHeight": "1.6", "fontWeight": "400"}],
+                      "h2": ["32px", {"lineHeight": "1.2", "letterSpacing": "-0.01em", "fontWeight": "700"}],
+                      "h3": ["24px", {"lineHeight": "1.3", "fontWeight": "600"}],
+                      "h1": ["40px", {"lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                      "label-sm": ["14px", {"lineHeight": "1.2", "letterSpacing": "0.05em", "fontWeight": "600"}]
+              }
+            }
+          }
+        }
+    </script>
+<style>
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Glassmorphism utility */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background antialiased min-h-screen pb-24 md:pb-0">
+<!-- TopAppBar (Web Nav + Mobile Header) -->
+<header class="bg-white/80 backdrop-blur-md dark:bg-zinc-950/80 sticky top-0 w-full z-40 flex justify-between items-center px-4 h-16 max-w-7xl mx-auto docked full-width border-b border-zinc-200/50 dark:border-zinc-800/50 shadow-sm">
+<div class="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 font-['Plus_Jakarta_Sans'] text-sm font-medium">
+            Order Slice
+        </div>
+<!-- Web Navigation Cluster (Hidden on Mobile) -->
+<nav class="hidden md:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
+<a class="text-[#FF4F18] font-bold border-b-2 border-[#FF4F18] pb-1 font-label-sm text-label-sm" href="#">Home</a>
+<a class="text-zinc-500 dark:text-zinc-400 hover:text-[#FF4F18] transition-colors pb-1 font-label-sm text-label-sm" href="#">Explore</a>
+<a class="text-zinc-500 dark:text-zinc-400 hover:text-[#FF4F18] transition-colors pb-1 font-label-sm text-label-sm" href="#">Orders</a>
+</nav>
+<div class="flex items-center gap-4 text-[#FF4F18]">
+<button class="flex items-center justify-center w-10 h-10 rounded-full hover:bg-surface-variant transition-colors group">
+<span class="material-symbols-outlined hover:text-[#FF4F18] transition-colors text-on-surface group-hover:text-primary">shopping_bag</span>
+</button>
+<button class="flex items-center justify-center w-10 h-10 rounded-full hover:bg-surface-variant transition-colors group">
+<span class="material-symbols-outlined hover:text-[#FF4F18] transition-colors text-on-surface group-hover:text-primary">person</span>
+</button>
+</div>
+</header>
+<main class="w-full max-w-7xl mx-auto md:px-margin-desktop">
+<!-- Search Hero Section -->
+<section class="px-4 py-8 md:py-12 w-full flex flex-col items-center">
+<div class="relative w-full max-w-2xl group">
+<div class="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
+<span class="material-symbols-outlined text-tertiary">search</span>
+</div>
+<input class="block w-full pl-14 pr-4 py-4 rounded-full border border-secondary-container bg-surface-container-lowest text-on-surface placeholder:text-tertiary font-body-md text-body-md focus:ring-2 focus:ring-primary focus:border-primary shadow-[0_8px_24px_-8px_rgba(0,0,0,0.04)] transition-all duration-300 focus:shadow-[0_8px_24px_-8px_rgba(173,44,0,0.15)] outline-none" placeholder="Search for shops or cuisines" type="text"/>
+</div>
+</section>
+<!-- Filter Row -->
+<section class="w-full px-4 mb-8 overflow-x-auto no-scrollbar">
+<div class="flex gap-3 min-w-max pb-2 px-1">
+<button class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-label-sm text-label-sm shadow-[0_4px_12px_rgba(173,44,0,0.25)] transition-transform hover:-translate-y-0.5 active:scale-95">
+                    All
+                </button>
+<button class="px-6 py-2.5 rounded-full bg-surface-container-lowest border border-outline-variant text-on-surface font-label-sm text-label-sm hover:bg-surface-variant transition-colors">
+                    Pizza
+                </button>
+<button class="px-6 py-2.5 rounded-full bg-surface-container-lowest border border-outline-variant text-on-surface font-label-sm text-label-sm hover:bg-surface-variant transition-colors">
+                    Burgers
+                </button>
+<button class="px-6 py-2.5 rounded-full bg-surface-container-lowest border border-outline-variant text-on-surface font-label-sm text-label-sm hover:bg-surface-variant transition-colors">
+                    Local Favorites
+                </button>
+<button class="px-6 py-2.5 rounded-full bg-surface-container-lowest border border-outline-variant text-on-surface font-label-sm text-label-sm hover:bg-surface-variant transition-colors flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">near_me</span> Nearby
+                </button>
+</div>
+</section>
+<!-- Shop Cards Grid -->
+<section class="px-4 pb-12 w-full">
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-10">
+<!-- Shop Card 1 -->
+<article class="group relative flex flex-col bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.08)] transition-all duration-300 overflow-visible cursor-pointer">
+<!-- Hero Image -->
+<div class="relative h-56 w-full rounded-t-2xl overflow-hidden z-0">
+<img alt="Pizza Hero" class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700 ease-out" data-alt="close-up of rustic wood-fired margherita pizza with blistered crust, fresh basil leaves, and melting mozzarella on a dark slate table" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDwWKPeUPEE7CtCQqAGtEjKexeNPA-ulQS_HCa6GvfH48WAjdfOpIaXt8XZ5cFxpaqmIVjhRwbuiD3LAQnmsS5Gps4apsKJXIFi3_8gBcsXFgFQOKUUkzF5bKCam7OhPhSAEyFss2ektps98kb2Hs66zVWzi_XYSpCYsL7jsHoY_vbh_5qriDIlTOEasHIDIaSPqEmZ6ymhdXc0G_lnCGVlDFwcJYIoZ_gTS-JoWVTfGCMVfzJYNXPFKyvdLPjCVNPxPLHmdcF7wIYS"/>
+<!-- Gradient Overlay -->
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<!-- Status Badge -->
+<div class="absolute top-4 right-4 px-3 py-1 bg-surface-container-lowest/90 backdrop-blur-md rounded-full font-label-sm text-label-sm text-primary shadow-sm border border-white/20">
+                            Open
+                        </div>
+<!-- Info Pills -->
+<div class="absolute bottom-4 right-4 flex gap-2">
+<div class="glass-panel px-2.5 py-1 rounded-md flex items-center gap-1 font-label-sm text-label-sm text-white">
+<span class="material-symbols-outlined text-[14px] text-[#FFB5A0]" style="font-variation-settings: 'FILL' 1;">star</span>
+                                4.8
+                            </div>
+<div class="glass-panel px-2.5 py-1 rounded-md flex items-center font-label-sm text-label-sm text-white">
+                                20-30 min
+                            </div>
+</div>
+</div>
+<!-- Content -->
+<div class="px-5 pt-8 pb-6 relative z-10 bg-surface-container-lowest rounded-b-2xl">
+<!-- Logo Overlay -->
+<div class="absolute -top-8 left-5 w-16 h-16 rounded-xl bg-white border border-outline-variant shadow-md p-1.5 overflow-hidden flex items-center justify-center">
+<img alt="Luigi's Logo" class="w-full h-full object-contain rounded-lg" data-alt="minimalist logo design with a stylized red pizza slice icon on a clean white background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAEfbIf_PnwmK9taZfqvgzAIpv7CrJxmYD1fwqXwO0fAs-cBBYZHoA3aJ5I2_cXbYf9KJ2VlwPEQ4aZqYmkOj3Al3WzTiR_8_wQTzKymzqWLiJEw-xvIeqvUxbogzLcEN55DRWzn6OWC2GdPwmZ9GY9oEua_2hxtk51DF9gZ7T0_1z4dEJ8C4ogMU4y5hStIG4HH2EPUEQ7RcgYilyKuCFdyxFSdaLfVyX0eU8Vdy-BPRT0J99IKDO7HpQCoA5L0AHWiv0LYVtNzmnR"/>
+</div>
+<h3 class="font-h3 text-h3 text-on-surface mb-1 group-hover:text-primary transition-colors">Luigi's Artisanal Pizza</h3>
+<p class="font-body-md text-body-md text-tertiary">Italian • Green Valley</p>
+</div>
+</article>
+<!-- Shop Card 2 -->
+<article class="group relative flex flex-col bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.08)] transition-all duration-300 overflow-visible cursor-pointer">
+<div class="relative h-56 w-full rounded-t-2xl overflow-hidden z-0">
+<img alt="Burger Hero" class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700 ease-out" data-alt="gourmet double cheeseburger with thick bacon, crisp lettuce, and special sauce on a toasted brioche bun, dramatic side lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD3Z2hckK3sblU3D9LtJFeQKq0oQhwVys72YPD8ywcAEZmvptqal_OuuYldqLs8CE2HjRDd9k40EhmJaMtk0djcNJMxJErDYQ5o_gdhqNJOcepje57R2NS0OBXWlLSX5vT0IWIg9ihXwsS4JqQrH6gucQipCghVeU8Pbr_LUzDeKlX9IkVx2a8wM8UeKvXd08xw3y_cfyuXLJLnn7EEhFFouE673mMPS2IKaAxGjMeIJFKeWQsLkNMB9v90W2D85pedwUxHg5YG3aWm"/>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-4 right-4 px-3 py-1 bg-surface-container-lowest/90 backdrop-blur-md rounded-full font-label-sm text-label-sm text-primary shadow-sm border border-white/20">
+                            Accepting Orders
+                        </div>
+<div class="absolute bottom-4 right-4 flex gap-2">
+<div class="glass-panel px-2.5 py-1 rounded-md flex items-center gap-1 font-label-sm text-label-sm text-white">
+<span class="material-symbols-outlined text-[14px] text-[#FFB5A0]" style="font-variation-settings: 'FILL' 1;">star</span>
+                                4.9
+                            </div>
+<div class="glass-panel px-2.5 py-1 rounded-md flex items-center font-label-sm text-label-sm text-white">
+                                15-25 min
+                            </div>
+</div>
+</div>
+<div class="px-5 pt-8 pb-6 relative z-10 bg-surface-container-lowest rounded-b-2xl">
+<div class="absolute -top-8 left-5 w-16 h-16 rounded-xl bg-white border border-outline-variant shadow-md p-1.5 overflow-hidden flex items-center justify-center">
+<img alt="Smash Bros Logo" class="w-full h-full object-contain rounded-lg" data-alt="retro typography logo for a burger joint with bold black lettering on a warm off-white background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAlh3DRjmbxImzKJqcZu7l0ncIfaXzpRO45GbIobSDwkezZOrtS4xLMzYXC-PKpK5V-dbCLRmTJnHIn8Y5Ie7aJid4sorejPgEEO1PuXDhBVJT9m-lp0x8pSMsaxiC3kvMEIYgOKxTDV00GWL_v2f7Kms3c84e6YeVBBrLrC17t0-oxWbOiXz4A6RkbrkrkaEcdfEg-FFtf7JZCf_uNKwUUbxMbEEQbDgYWef939jebfNz8sLgETMjiEZL2DSPvKMmARx82eLAQeNDT"/>
+</div>
+<h3 class="font-h3 text-h3 text-on-surface mb-1 group-hover:text-primary transition-colors">Smash Bros Burgers</h3>
+<p class="font-body-md text-body-md text-tertiary">American • Downtown</p>
+</div>
+</article>
+<!-- Shop Card 3 -->
+<article class="group relative flex flex-col bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.08)] transition-all duration-300 overflow-visible cursor-pointer">
+<div class="relative h-56 w-full rounded-t-2xl overflow-hidden z-0">
+<img alt="Sushi Hero" class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700 ease-out" data-alt="vibrant overhead shot of assorted fresh sushi rolls and nigiri on a minimalist ceramic plate with soft natural lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD3SlBtFnZIviAxELacusPsBS7qJRjVCK9cBynbDy2P2EA8L07bri1e4JaQfyLA26_MHpCP99Mt4XFld1DBgVFTjpkUDx0PJovQqozjNrpwS8eljZgPXKntxhoXqTyIyVROuejap4DtdqQMZkV-J0ED8v_D3BMXveKkFtFrpkd5cVFOiiNRZbqpTw6lEbwv099Lh0RNPOLnM-GS3NlULeiIWNSZ5-avEW2-dRJT99fQpmi_NMr_QP6WadtesRb1yEacNnhJqMo4TquP"/>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-4 right-4 px-3 py-1 bg-surface-container-lowest/90 backdrop-blur-md rounded-full font-label-sm text-label-sm text-primary shadow-sm border border-white/20">
+                            Open
+                        </div>
+<div class="absolute bottom-4 right-4 flex gap-2">
+<div class="glass-panel px-2.5 py-1 rounded-md flex items-center gap-1 font-label-sm text-label-sm text-white">
+<span class="material-symbols-outlined text-[14px] text-[#FFB5A0]" style="font-variation-settings: 'FILL' 1;">star</span>
+                                4.7
+                            </div>
+<div class="glass-panel px-2.5 py-1 rounded-md flex items-center font-label-sm text-label-sm text-white">
+                                35-45 min
+                            </div>
+</div>
+</div>
+<div class="px-5 pt-8 pb-6 relative z-10 bg-surface-container-lowest rounded-b-2xl">
+<div class="absolute -top-8 left-5 w-16 h-16 rounded-xl bg-white border border-outline-variant shadow-md p-1.5 overflow-hidden flex items-center justify-center">
+<img alt="Sakura Logo" class="w-full h-full object-contain rounded-lg" data-alt="elegant minimalist Japanese logo featuring a brushstroke circle in deep charcoal on a clean white background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAN5b5Ml_K949ymIvTVTyU7BklK4awng9aS8UvGXapVhquXUUSxEYKfGqq_vOiY4XlzzChCbgc89pWzFJuCvZUmGZhon8sUpPlhh9IRR4keDwT0dD-EgIhT6TKu597F3KDWeP6GOSGZlVDPKooILGTZ7gIcqPSwwbkX4iLVRIxbdUnI7j0GPEdXDr1VnESYMsLC0Lca_EJgABN8Efu5nemS4rFvb1a6koxIO43Q2bXLILcsbqHrj1-VJr_6QsVAVdIimW6_EXc1TmBp"/>
+</div>
+<h3 class="font-h3 text-h3 text-on-surface mb-1 group-hover:text-primary transition-colors">Sakura Sushi House</h3>
+<p class="font-body-md text-body-md text-tertiary">Japanese • Westside</p>
+</div>
+</article>
+</div>
+</section>
+</main>
+<!-- BottomNavBar (Mobile Only) -->
+<nav class="md:hidden bg-white/90 backdrop-blur-xl dark:bg-zinc-950/90 fixed bottom-0 w-full border-t border-zinc-200/50 dark:border-zinc-800/50 rounded-t-2xl shadow-[0_-4px_12px_rgba(0,0,0,0.05)] fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-safe pt-2 h-20">
+<!-- Active Tab: Home -->
+<button class="flex flex-col items-center justify-center text-[#FF4F18] bg-orange-50 dark:bg-orange-950/30 rounded-xl px-3 py-1 Active: scale-90 transition-transform duration-200 w-16">
+<span class="material-symbols-outlined text-[24px] mb-1" style="font-variation-settings: 'FILL' 1;">home</span>
+<span class="font-['Plus_Jakarta_Sans'] text-[11px] font-semibold">Home</span>
+</button>
+<!-- Inactive Tab: Explore -->
+<button class="flex flex-col items-center justify-center text-zinc-400 dark:text-zinc-500 hover:text-[#FF4F18] transition-colors w-16 group">
+<span class="material-symbols-outlined text-[24px] mb-1 group-hover:text-[#FF4F18]">search</span>
+<span class="font-['Plus_Jakarta_Sans'] text-[11px] font-semibold group-hover:text-[#FF4F18]">Explore</span>
+</button>
+<!-- Inactive Tab: Orders -->
+<button class="flex flex-col items-center justify-center text-zinc-400 dark:text-zinc-500 hover:text-[#FF4F18] transition-colors w-16 group">
+<span class="material-symbols-outlined text-[24px] mb-1 group-hover:text-[#FF4F18]">receipt_long</span>
+<span class="font-['Plus_Jakarta_Sans'] text-[11px] font-semibold group-hover:text-[#FF4F18]">Orders</span>
+</button>
+<!-- Inactive Tab: Profile -->
+<button class="flex flex-col items-center justify-center text-zinc-400 dark:text-zinc-500 hover:text-[#FF4F18] transition-colors w-16 group">
+<span class="material-symbols-outlined text-[24px] mb-1 group-hover:text-[#FF4F18]">person</span>
+<span class="font-['Plus_Jakarta_Sans'] text-[11px] font-semibold group-hover:text-[#FF4F18]">Profile</span>
+</button>
+</nav>
+</body></html>
