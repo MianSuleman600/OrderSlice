@@ -5,7 +5,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DIRECT_URL")
 }
 
 /// Core identity. Internal UUID — never mirrors provider IDs.

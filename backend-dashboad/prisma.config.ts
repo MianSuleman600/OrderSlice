@@ -7,4 +7,7 @@ export default defineConfig({
     path: "prisma/migrations",
     seed: "npx tsx prisma/seed.ts",
   },
+  datasource: {
+    url: process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? "postgresql://dummy:dummy@localhost:5432/dummy",
+  },
 });
