@@ -12,7 +12,7 @@ import type {
 
 const tableInclude = {
   _count: { select: { orders: { where: { status: { notIn: ["delivered", "cancelled"] } } } } },
-} as const;
+} satisfies Prisma.ShopTableInclude;
 
 export class TablesService {
   async listTables(shopId: string, query: ListTablesQueryDTO) {

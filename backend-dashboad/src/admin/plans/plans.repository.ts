@@ -57,7 +57,7 @@ export const PlansRepository = {
       where: { id: shopId },
       include: {
         profile: { select: { shopName: true } },
-        plan: true,
+        ShopPlan: true,
       },
     });
   },
@@ -67,7 +67,7 @@ export const PlansRepository = {
       include: {
         profile: { select: { shopName: true } },
         owner:   { select: { fullName: true, user: { select: { email: true } } } },
-        plan:    true,
+        ShopPlan: true,
       },
       orderBy: { createdAt: "desc" },
     });

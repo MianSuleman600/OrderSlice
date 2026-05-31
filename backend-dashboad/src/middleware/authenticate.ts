@@ -29,18 +29,17 @@ export const authenticate = async (
                 shops: {
                     where: { status: "active" },
                     select: { id: true },
-                    take: 1,
                 },
             },
         });
 
-        if (!profile || profile.shops.length === 0) {
+        if (!profile || !profile.shops) {
             return next(
                 new AppError("No active shop linked to this account", 403)
             );
         }
 
-        const shopId = profile.shops[0]?.id;
+        const shopId = profile.shops.id;
         if (!shopId) {
             return next(new AppError("No active shop linked to this account", 403));
         }

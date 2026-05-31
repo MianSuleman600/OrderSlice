@@ -28,7 +28,7 @@ export async function createOrderPayment(req: Request, res: Response) {
 }
 
 export async function confirmPayment(req: Request, res: Response) {
-  const { transactionId } = req.params;
+  const transactionId = req.params.transactionId as string;
   const providerData = req.body;
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 
@@ -37,7 +37,7 @@ export async function confirmPayment(req: Request, res: Response) {
 }
 
 export async function refundPayment(req: Request, res: Response) {
-  const { transactionId } = req.params;
+  const transactionId = req.params.transactionId as string;
   const { amount } = req.body;
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 
@@ -46,7 +46,7 @@ export async function refundPayment(req: Request, res: Response) {
 }
 
 export async function getTransaction(req: Request, res: Response) {
-  const { transactionId } = req.params;
+  const transactionId = req.params.transactionId as string;
   const transaction = await PaymentRepository.getTransaction(transactionId);
   if (!transaction) throw new AppError("Transaction not found", 404);
   res.status(200).json({ success: true, data: transaction });
@@ -54,12 +54,13 @@ export async function getTransaction(req: Request, res: Response) {
 
 export async function listTransactions(req: Request, res: Response) {
   const shopId = req.shopId;
-  const { status, limit } = req.query;
+  const status = req.query.status as string | undefined;
+  const limit = req.query.limit as string | undefined;
   if (!shopId) throw new AppError("Missing shop context", 400);
 
   const transactions = await paymentService.getTransactionHistory(shopId, {
-    status: status as string,
-    limit: limit ? parseInt(limit as string) : undefined,
+    status,
+    limit: limit ? parseInt(limit) : undefined,
   });
   res.status(200).json({ success: true, data: transactions });
 }
@@ -164,7 +165,8 @@ export async function getPaymentSummary(req: Request, res: Response) {
 }
 
 export async function getAllTransactionsAdmin(req: Request, res: Response) {
-  const { status, limit } = req.query;
+  const status = req.query.status as string | undefined;
+  const limit = req.query.limit as string | undefined;
   const transactions = await paymentService.getAllTransactions({
     status: status as string,
     limit: limit ? parseInt(limit as string) : undefined,
@@ -173,13 +175,13 @@ export async function getAllTransactionsAdmin(req: Request, res: Response) {
 }
 
 export async function getAllPayoutsAdmin(req: Request, res: Response) {
-  const { status } = req.query;
+  const status = req.query.status as string | undefined;
   const payouts = await PaymentRepository.listPayouts(undefined, { status: status as string });
   res.status(200).json({ success: true, data: payouts });
 }
 
 export async function processPayoutAdmin(req: Request, res: Response) {
-  const { payoutId } = req.params;
+  const payoutId = req.params.payoutId as string;
   if (!payoutId) throw new AppError("Payout ID required", 400);
 
   const result = await paymentService.processPayout(payoutId);

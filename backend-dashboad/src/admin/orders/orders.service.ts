@@ -28,7 +28,7 @@ class AdminOrdersService {
         "completed": ["delivered"],
         "cancelled": ["cancelled"],
       };
-      where.status = { in: statusMap[query.status] ?? [query.status] };
+      where.status = { in: (statusMap[query.status] ?? [query.status]) as any };
     }
 
     if (query.shopId) {

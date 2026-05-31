@@ -220,10 +220,10 @@ class CustomerNotificationsService {
   ) {
     // Get all shop owner profiles and their device tokens
     const owners = await prisma.profile.findMany({
-      where: { role: "owner" },
+      where: { user: { role: "owner" } },
       select: {
         id: true,
-        shop: { select: { id: true } },
+        shops: { select: { id: true } },
       },
     });
 
@@ -231,10 +231,10 @@ class CustomerNotificationsService {
 
     // Create a notification per shop (owner-side notifications use shopId)
     for (const owner of owners) {
-      if (!owner.shop) continue;
+      if (!owner.shops) continue;
       await prisma.notification.create({
         data: {
-          shopId: owner.shop.id,
+          shopId: owner.shops.id,
           title,
           message,
           type: "info",

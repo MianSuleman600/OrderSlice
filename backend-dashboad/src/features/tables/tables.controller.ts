@@ -63,7 +63,7 @@ export const deleteTable = async (req: Request, res: Response) => {
 };
 
 export const getAvailableTables = async (req: Request, res: Response) => {
-  const shopId = req.params.shopId;
+  const shopId = req.params.shopId as string;
   if (!shopId) throw new AppError("Shop ID required", 400);
   const query = customerTablesQuerySchema.parse(req.query);
   const data = await tablesService.getAvailableTables(shopId, query);

@@ -34,7 +34,8 @@ export type AuditAction =
   | "auth.access.denied"
   | "auth.role.mismatch"
   | "shop.order_intake.updated"
-  | "admin.shop.order_intake.override";
+  | "admin.shop.order_intake.override"
+  | "admin.shop.bulk_action";
 
 // =============================================================================
 // CONTEXT

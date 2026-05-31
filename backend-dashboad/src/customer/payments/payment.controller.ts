@@ -6,7 +6,7 @@ import paymentService from "../../features/payments/payment.service.js";
 import { prisma } from "../../config/prisma.js";
 
 export async function confirmOrderPayment(req: Request, res: Response) {
-  const { transactionId } = req.params;
+  const transactionId = req.params.transactionId as string;
   const providerData = req.body;
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 

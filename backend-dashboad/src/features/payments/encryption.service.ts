@@ -24,7 +24,7 @@ export function decrypt(encryptedText: string): string {
   const key = deriveKey();
   const parts = encryptedText.split(":");
   if (parts.length !== 3) throw new Error("Invalid encrypted payload format");
-  const [ivHex, tagHex, data] = parts;
+  const [ivHex, tagHex, data] = parts as [string, string, string];
   const iv = Buffer.from(ivHex, "hex");
   const authTag = Buffer.from(tagHex, "hex");
   const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);

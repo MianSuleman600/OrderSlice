@@ -36,7 +36,7 @@ type AlertRow = {
   acknowledgedAt: Date | null;
   resolvedAt: Date | null;
   shopId: string;
-  shop: { profile: { shopName: string | null } | null };
+  Shop: { profile: { shopName: string | null } | null };
 };
 
 function buildAlertKey(alert: Pick<AlertSeed, "type" | "shopId" | "sourceRefType" | "sourceRefId">) {
@@ -128,7 +128,9 @@ class AdminAlertsService {
       if (!existing) {
         operations.push(
           AdminAlertsRepository.createAlert({
-            shop: { connect: { id: seed.shopId } },
+            id: crypto.randomUUID(),
+            updatedAt: now,
+            Shop: { connect: { id: seed.shopId } },
             type: seed.type,
             severity: seed.severity,
             title: seed.title,
@@ -194,7 +196,7 @@ class AdminAlertsService {
     )) as AlertRow[];
 
     return alerts.map((alert) => {
-      const shopName = alert.shop.profile?.shopName ?? "Unnamed shop";
+      const shopName = alert.Shop.profile?.shopName ?? "Unnamed shop";
       return {
         id: alert.id,
         shopId: alert.shopId,

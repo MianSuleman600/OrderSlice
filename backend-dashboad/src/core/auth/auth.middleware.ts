@@ -173,14 +173,13 @@ export async function authenticate(
             shops: {
               where: { status: "active" },
               select: { id: true, profile: { select: { shopName: true } } },
-              take: 1,
             },
           },
         });
 
-        if (ownerProfile?.shops.length) {
-          shopId = ownerProfile.shops[0]?.id;
-          shopName = ownerProfile.shops[0]?.profile?.shopName ?? shopName;
+        if (ownerProfile?.shops) {
+          shopId = ownerProfile.shops.id;
+          shopName = ownerProfile.shops.profile?.shopName ?? shopName;
         }
       }
 

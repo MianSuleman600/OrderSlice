@@ -95,7 +95,7 @@ export const AdminAlertsRepository = {
         acknowledgedAt: true,
         resolvedAt: true,
         shopId: true,
-        shop: {
+        Shop: {
           select: {
             profile: { select: { shopName: true } },
           },

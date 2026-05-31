@@ -126,7 +126,7 @@ class OwnerReportsService {
       "orderId,customer,paymentType,status,grossAmount,processingFee,netAmount,createdAt",
       ...orders.map((order) => {
         const grossAmount = toNumber(order.totalAmount);
-        const processingFee = order.paymentType === "card" ? grossAmount * 0.022 : order.paymentType === "online" ? grossAmount * 0.015 : 0;
+        const processingFee = String(order.paymentType) === "card" ? grossAmount * 0.022 : order.paymentType === "online" ? grossAmount * 0.015 : 0;
         const netAmount = order.status === "cancelled" ? 0 : grossAmount - processingFee;
         return [
           order.id,

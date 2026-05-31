@@ -350,7 +350,7 @@ class OrdersService {
           tableNumber: data.tableNumber ?? null,
           status:      OrderStatus.new,
           orderType:   data.orderType,
-          paymentType: data.paymentType ?? null,
+          paymentType: data.paymentType as any,
           notes:       data.notes       ?? null,
           totalAmount,
           taxAmount,
@@ -359,7 +359,7 @@ class OrdersService {
           items: { create: itemSnapshots },
         },
         include: orderInclude,
-      });
+      }) as OrderWithRelations;
 
       // ── Occupy table for dine-in orders ──────────────────────────────────
       if (data.orderType === OrderType.dine_in && data.tableNumber) {

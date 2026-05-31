@@ -55,7 +55,7 @@ export async function sendPushNotification(
       resp.error?.code === "messaging/invalid-registration-token" ||
       resp.error?.code === "messaging/registration-token-not-registered"
     ) {
-      invalidTokens.push(tokens[idx]);
+      if (tokens[idx]) invalidTokens.push(tokens[idx]);
     }
   });
 

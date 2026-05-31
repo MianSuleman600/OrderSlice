@@ -1,4 +1,4 @@
-import type { Prisma } from "../../../generated/prisma/client/index.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/prisma.js";
 
 const dealInclude = {
@@ -33,7 +33,7 @@ export const DealsRepository = {
     });
   },
 
-  async create(shopId: string, data: Prisma.DealCreateInput) {
+  async create(shopId: string, data: Omit<Prisma.DealCreateInput, 'shop'>) {
     return prisma.deal.create({
       data: { ...data, shop: { connect: { id: shopId } } },
       include: dealInclude,

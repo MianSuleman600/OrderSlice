@@ -70,7 +70,9 @@ export const PLAN_DEFAULTS: Record<string, QuotaLimits> = {
   },
 };
 
-export const PLAN_PRICING: Record<string, PlanConfig> = {
+type PlanPricingEntry = Omit<PlanConfig, keyof QuotaLimits>;
+
+export const PLAN_PRICING: Record<string, PlanPricingEntry> = {
   basic: {
     id: "basic",
     name: "Starter",
@@ -188,5 +190,7 @@ export const planRank = (tier: string): number =>
   ({ basic: 0, pro: 1, custom: 1.5, premium: 2 })[tier] ?? 0;
 
 export function getPlanPricing(tier: string): PlanConfig {
-  return PLAN_PRICING[tier] ?? PLAN_PRICING.basic;
+  const entry = PLAN_PRICING[tier] ?? PLAN_PRICING.basic;
+  const limits = PLAN_DEFAULTS[tier] ?? PLAN_DEFAULTS.basic;
+  return { ...limits, ...entry } as PlanConfig;
 }

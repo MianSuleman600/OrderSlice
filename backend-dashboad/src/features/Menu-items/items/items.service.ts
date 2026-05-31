@@ -253,7 +253,7 @@ export async function updateVariant(
   variantId: string,
   data: VariantUpdateDTO,
 ) {
-  const vairant = await MenuItemsRepository.findVariantByShop(shopId, menuItemId, variantId);
+  const variant = await MenuItemsRepository.findVariantByShop(shopId, menuItemId, variantId);
   if (!variant) throw new AppError("Variant not found", 404);
 
   if (data.sizeName && data.sizeName !== variant.sizeName) {
@@ -261,7 +261,7 @@ export async function updateVariant(
     if (conflict) throw new AppError("A variant with this size name already exists", 409);
   }
 
-  const updatedVarient = await MenuItemsRepository.updateVariant(variantId, {
+  const updatedVariant = await MenuItemsRepository.updateVariant(variantId, {
     ...(data.sizeName      !== undefined && { sizeName: data.sizeName }),
     ...(data.sellingPrice  !== undefined && { sellingPrice: new Decimal(data.sellingPrice) }),
     ...(data.originalPrice !== undefined && { originalPrice: toDecimal(data.originalPrice) }),

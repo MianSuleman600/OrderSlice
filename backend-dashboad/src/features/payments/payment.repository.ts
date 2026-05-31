@@ -1,5 +1,6 @@
 import { prisma } from "../../config/prisma.js";
-import type { PaymentGatewayProvider, PaymentTransactionStatus } from "@prisma/client";
+import type { PaymentGatewayProvider, PaymentTransactionStatus } from "../../../generated/prisma/client.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
 
 export const PaymentRepository = {
   async upsertGatewayConfig(shopId: string, data: {
@@ -44,7 +45,7 @@ export const PaymentRepository = {
     amount: number;
     currency?: string;
     status?: PaymentTransactionStatus;
-    metadata?: Record<string, unknown>;
+    metadata?: Prisma.InputJsonValue;
   }) {
     return prisma.paymentTransaction.create({
       data: {
@@ -56,7 +57,7 @@ export const PaymentRepository = {
         amount: data.amount,
         currency: data.currency ?? "PKR",
         status: data.status ?? "pending",
-        metadata: data.metadata ?? {},
+        metadata: (data.metadata ?? {}) as Prisma.InputJsonValue,
       },
     });
   },
@@ -64,11 +65,11 @@ export const PaymentRepository = {
   async updateTransaction(id: string, data: {
     status?: PaymentTransactionStatus;
     transactionId?: string;
-    gatewayResponse?: Record<string, unknown>;
+    gatewayResponse?: Prisma.InputJsonValue;
     errorMessage?: string;
     refundedAmount?: number;
     processedAt?: Date;
-    metadata?: Record<string, unknown>;
+    metadata?: Prisma.InputJsonValue;
   }) {
     return prisma.paymentTransaction.update({
       where: { id },
@@ -81,7 +82,7 @@ export const PaymentRepository = {
 
   async updateTransactionByGatewayTxnId(transactionId: string, data: {
     status?: PaymentTransactionStatus;
-    gatewayResponse?: Record<string, unknown>;
+    gatewayResponse?: Prisma.InputJsonValue;
     errorMessage?: string;
     processedAt?: Date;
   }) {
@@ -142,7 +143,7 @@ export const PaymentRepository = {
   },
 
   async updatePayout(id: string, data: { status?: string; processorRef?: string; processedAt?: Date; notes?: string }) {
-    return prisma.payoutRequest.update({ where: { id }, data: { ...data, updatedAt: new Date() } });
+    return prisma.payoutRequest.update({ where: { id }, data: { ...data as any, updatedAt: new Date() } });
   },
 
   async getPlatformSettings() {
@@ -168,6 +169,7 @@ export const PaymentRepository = {
     billingInterval?: string;
     amount?: number;
     trialEndsAt?: Date;
+    cancelledAt?: Date;
   }) {
     return prisma.subscription.upsert({
       where: { shopId },
