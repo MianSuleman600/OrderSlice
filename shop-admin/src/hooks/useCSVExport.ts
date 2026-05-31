@@ -1,6 +1,5 @@
 'use client';
 
-import axios from 'axios';
 import { adminApi, extractApiError } from '@/lib/api';
 import toast from 'react-hot-toast';
 

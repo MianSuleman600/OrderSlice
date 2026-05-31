@@ -1,7 +1,7 @@
 'use client';
 
 import { format } from 'date-fns';
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { CheckCircle, AlertTriangle, PlayCircle, Trash2, ArrowUpDown, ArrowUp, ArrowDown, Download, ChevronLeft, ChevronRight, X } from 'lucide-react';
@@ -29,12 +29,6 @@ import type { Shop } from '@/types/shops';
 
 type SortableColumn = 'name' | 'status' | 'createdAt' | 'owner.fullName';
 
-const columnSortKeys: Record<string, SortableColumn> = {
-  'Shop Name': 'name',
-  'Owner': 'owner.fullName',
-  'Status': 'status',
-  'Created At': 'createdAt',
-};
 
 export default function ShopsTable() {
   const [page, setPage] = useState(1);
@@ -59,7 +53,7 @@ export default function ShopsTable() {
   const bulkActionMutation = useBulkShopAction();
   const { exportCSV } = useCSVExport();
 
-  const shops = data?.shops ?? [];
+  const shops = useMemo(() => data?.shops ?? [], [data?.shops]);
   const pagination = data?.pagination;
 
   const toggleSort = useCallback((column: SortableColumn) => {

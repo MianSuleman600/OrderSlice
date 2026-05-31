@@ -1,10 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Check, X, Loader2, Crown, Star } from 'lucide-react';
+import { Loader2, Crown } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { apiGet } from '@/lib/api';
 import { formatCurrencyPKR } from '@/lib/formatters';
 
@@ -117,7 +116,7 @@ export default function PlansPage() {
 
                   <div className="space-y-2 border-t pt-4">
                     {FEATURES.map((feature) => {
-                      const value = (tier.limits as any)?.[feature.key];
+                      const value = tier.limits?.[feature.key as keyof typeof tier.limits];
                       return (
                         <div key={feature.key} className="flex items-center justify-between text-sm">
                           <span className="text-muted-foreground">{feature.label}</span>
@@ -151,7 +150,7 @@ export default function PlansPage() {
                       <tr key={feature.key}>
                         <td className="py-3 pr-4 text-sm font-medium">{feature.label}</td>
                         {sortedTiers.map((tier) => {
-                          const value = (tier.limits as any)?.[feature.key];
+                          const value = tier.limits?.[feature.key as keyof typeof tier.limits];
                           return (
                             <td key={tier.tier} className="py-3 px-4 text-center text-sm">
                               {value !== undefined ? value : '-'}

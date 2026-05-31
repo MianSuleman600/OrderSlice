@@ -1,12 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CreditCard, HandCoins, ReceiptText, RotateCcw, Check, X, Clock3, Loader2, TriangleAlert } from 'lucide-react';
+import { RotateCcw, Check, X, Clock3, Loader2, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import PageHeader from '@/components/admin/PageHeader';
-import MetricCard from '@/components/admin/MetricCard';
 import { apiGet, apiPost, extractApiError } from '@/lib/api';
 import { formatCurrencyPKR } from '@/lib/formatters';
 import { toast } from 'sonner';

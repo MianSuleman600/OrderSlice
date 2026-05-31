@@ -14,13 +14,20 @@ type SearchResult = {
   href: string;
 };
 
+type OrdersResponse = { orders?: { id: string; shopName?: string }[] };
+type ShopsResponse = { shops?: { id: string; name: string; owner?: { email?: string } }[] };
+type LeadsResponse = { id: string; name: string; shopName?: string }[];
+type TicketsResponse = { tickets?: { id: string; subject: string; shopName?: string }[] };
+type TransactionsResponse = { id: string; shop?: { profile?: { shopName?: string } }; amount?: string }[];
+type AuditLogsResponse = { data?: { id: string; action: string; adminEmail?: string }[] };
+
 type PageSearchConfig = {
   pathPattern: string;
   endpoint: string;
   placeholder: string;
   emptyHint: string;
   icon: React.ReactNode;
-  extractResults: (data: any) => SearchResult[];
+  extractResults: (data: unknown) => SearchResult[];
 };
 
 const PAGE_CONFIGS: PageSearchConfig[] = [
@@ -30,7 +37,7 @@ const PAGE_CONFIGS: PageSearchConfig[] = [
     placeholder: 'Search orders...',
     emptyHint: 'Search orders by ID, shop, or customer',
     icon: <ShoppingCart className="h-4 w-4" />,
-    extractResults: (data) => (data?.orders ?? []).map((o: any) => ({
+    extractResults: (data) => ((data as OrdersResponse)?.orders ?? []).map((o) => ({
       id: o.id,
       label: `Order #${o.id.slice(0, 8)}`,
       sublabel: o.shopName ?? '',
@@ -43,7 +50,7 @@ const PAGE_CONFIGS: PageSearchConfig[] = [
     placeholder: 'Search shops...',
     emptyHint: 'Search shops by name, owner, or email',
     icon: <Building2 className="h-4 w-4" />,
-    extractResults: (data) => (data?.shops ?? []).map((s: any) => ({
+    extractResults: (data) => ((data as ShopsResponse)?.shops ?? []).map((s) => ({
       id: s.id,
       label: s.name,
       sublabel: s.owner?.email ?? '',
@@ -56,7 +63,7 @@ const PAGE_CONFIGS: PageSearchConfig[] = [
     placeholder: 'Search leads...',
     emptyHint: 'Search leads by name, shop, or email',
     icon: <Users className="h-4 w-4" />,
-    extractResults: (data) => (Array.isArray(data) ? data : []).map((l: any) => ({
+    extractResults: (data) => ((data as LeadsResponse) ?? []).map((l) => ({
       id: l.id,
       label: l.name,
       sublabel: l.shopName ?? '',
@@ -69,7 +76,7 @@ const PAGE_CONFIGS: PageSearchConfig[] = [
     placeholder: 'Search support tickets...',
     emptyHint: 'Search tickets by subject or shop',
     icon: <LifeBuoy className="h-4 w-4" />,
-    extractResults: (data) => (data?.tickets ?? []).map((t: any) => ({
+    extractResults: (data) => ((data as TicketsResponse)?.tickets ?? []).map((t) => ({
       id: t.id,
       label: t.subject,
       sublabel: t.shopName ?? '',
@@ -82,7 +89,7 @@ const PAGE_CONFIGS: PageSearchConfig[] = [
     placeholder: 'Search transactions...',
     emptyHint: 'Search transactions by ID or order',
     icon: <CreditCard className="h-4 w-4" />,
-    extractResults: (data) => (Array.isArray(data) ? data : []).map((t: any) => ({
+    extractResults: (data) => ((data as TransactionsResponse) ?? []).map((t) => ({
       id: t.id,
       label: `${t.id.slice(0, 8)}...`,
       sublabel: `${t.shop?.profile?.shopName ?? ''} - ${t.amount ?? ''}`,
@@ -95,7 +102,7 @@ const PAGE_CONFIGS: PageSearchConfig[] = [
     placeholder: 'Search audit logs...',
     emptyHint: 'Search audit logs by action or admin',
     icon: <ClipboardList className="h-4 w-4" />,
-    extractResults: (data) => (data?.data ?? []).map((l: any) => ({
+    extractResults: (data) => ((data as AuditLogsResponse)?.data ?? []).map((l) => ({
       id: l.id,
       label: l.action,
       sublabel: l.adminEmail ?? '',
@@ -128,27 +135,27 @@ export default function GlobalSearch() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        setOpen((prev) => !prev);
+        setOpen((prev) => {
+          const next = !prev;
+          if (prev && !next) {
+            setTimeout(() => { setQuery(''); setResults([]); }, 0);
+          }
+          return next;
+        });
       }
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setTimeout(() => { setQuery(''); setResults([]); }, 0);
+        setOpen(false);
+      }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 50);
-    } else {
-      setQuery('');
-      setResults([]);
-    }
-  }, [open]);
-
-  useEffect(() => {
     if (!pageConfig || !query.trim()) {
-      setResults([]);
-      return;
+      const id = setTimeout(() => setResults([]), 0);
+      return () => clearTimeout(id);
     }
 
     const timer = setTimeout(async () => {

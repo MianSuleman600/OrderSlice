@@ -1,32 +1,23 @@
-version: '3.8'
+# ── OrderSlice — Production Docker Compose ──────────────────────────────────────
+#
+# Prerequisites:
+#   1. Copy .env.example → .env  and fill all values
+#   2. Point DNS A records to your VPS IP for each subdomain
+#   3. First run: docker compose up redis backend -d
+#   4. Then:      docker compose up -d
+#
+# Subdomains (adjust DOMAIN_NAME in .env):
+#   api.DOMAIN_NAME       → Backend API
+#   admin.DOMAIN_NAME     → Shop Admin panel
+#   dashboard.DOMAIN_NAME → Shop Dashboard
+#   DOMAIN_NAME           → Customer App (main site)
 
 services:
-  # ── PostgreSQL Database ─────────────────────────────────────────────────────
-  postgres:
-    image: postgres:16-alpine
-    container_name: orderslice-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: orderslice
-      POSTGRES_PASSWORD: orderslice_dev
-      POSTGRES_DB: orderslice
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U orderslice"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ── Redis ───────────────────────────────────────────────────────────────────
+  # ── Redis (required for BullMQ queues, rate limiting) ───────────────────────
   redis:
     image: redis:7-alpine
     container_name: orderslice-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -34,57 +25,97 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
 
-  # ── Backend API ───────────────────────────────────────────────────────────
+  # ── Backend API (Express + Prisma) ─────────────────────────────────────────
   backend:
     build:
       context: ./backend-dashboad
       dockerfile: Dockerfile
-      args:
-        SUPABASE_URL: ${SUPABASE_URL:-https://your-project.supabase.co}
-        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-your-anon-key}
-        SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-your-service-role-key}
     container_name: orderslice-backend
     restart: unless-stopped
-    ports:
-      - "4000:4000"
     environment:
-      - NODE_ENV=development
+      - NODE_ENV=production
       - PORT=4000
-      - DATABASE_URL=postgresql://orderslice:orderslice_dev@postgres:5432/orderslice
-      - DIRECT_URL=postgresql://orderslice:orderslice_dev@postgres:5432/orderslice
+      - DATABASE_URL=${DATABASE_URL}
+      - DIRECT_URL=${DIRECT_URL}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - JWT_SECRET=${JWT_SECRET}
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=dev-secret-change-in-prod
-      - CORS_ORIGIN=http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003
-      - FRONTEND_URL=http://localhost:3000
-      - OWNER_FRONTEND_URL=http://localhost:3001
-      - SHOP_DASHBOARD_URL=http://localhost:3002
-      # Supabase - UPDATE THESE with your actual keys
-      - SUPABASE_URL=${SUPABASE_URL:-https://your-project.supabase.co}
-      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-your-anon-key}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-your-service-role-key}
+      - CORS_ORIGIN=${CORS_ORIGIN}
+      - FRONTEND_URL=${FRONTEND_URL}
+      - SHOP_DASHBOARD_URL=${SHOP_DASHBOARD_URL}
+      - OWNER_FRONTEND_URL=${OWNER_FRONTEND_URL}
+      - JAZZCASH_MERCHANT_ID=${JAZZCASH_MERCHANT_ID:-}
+      - JAZZCASH_SECRET_KEY=${JAZZCASH_SECRET_KEY:-}
+      - JAZZCASH_API_URL=${JAZZCASH_API_URL:-}
+      - EASYPAISA_MERCHANT_ID=${EASYPAISA_MERCHANT_ID:-}
+      - EASYPAISA_SECRET_KEY=${EASYPAISA_SECRET_KEY:-}
+      - EASYPAISA_API_URL=${EASYPAISA_API_URL:-}
+      - PAYMENT_ENCRYPTION_KEY=${PAYMENT_ENCRYPTION_KEY:-}
+      - PAYOUT_MIN_THRESHOLD=${PAYOUT_MIN_THRESHOLD:-1000}
+      - PAYOUT_SCHEDULE=${PAYOUT_SCHEDULE:-weekly}
+      - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}
+      - FIREBASE_CLIENT_EMAIL=${FIREBASE_CLIENT_EMAIL}
+      - FIREBASE_PRIVATE_KEY=${FIREBASE_PRIVATE_KEY}
+      - FIREBASE_VAPID_KEY=${FIREBASE_VAPID_KEY}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - ADMIN_COMMISSION_AMOUNT=${ADMIN_COMMISSION_AMOUNT:-10}
+      - ADMIN_EMAIL_NOTIFICATIONS=${ADMIN_EMAIL_NOTIFICATIONS:-true}
+      - ADMIN_AUTO_APPROVE_SHOPS=${ADMIN_AUTO_APPROVE_SHOPS:-false}
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 5
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
 
-  # ── Shop Admin (Next.js) ───────────────────────────────────────────────────
+  # ── Shop Admin (Next.js) ────────────────────────────────────────────────────
   shop-admin:
     build:
       context: ./shop-admin
       dockerfile: Dockerfile
     container_name: orderslice-shop-admin
     restart: unless-stopped
-    ports:
-      - "3001:3000"
     environment:
-      - NODE_ENV=development
-      - NEXT_PUBLIC_API_URL=http://localhost:4000
-      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://your-project.supabase.co}
-      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-your-anon-key}
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=${BACKEND_PUBLIC_URL:-https://api.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_SUPABASE_URL=${SUPABASE_URL}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - BACKEND_ORIGIN=${BACKEND_PUBLIC_URL:-https://api.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_CANONICAL_HOST=${ADMIN_DOMAIN:-admin.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_PRODUCTION_HOST_ALIASES=${ADMIN_ALIASES:-}
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 5
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
 
   # ── Shop Dashboard (Next.js) ───────────────────────────────────────────────
   shop-dashboard:
@@ -93,15 +124,26 @@ services:
       dockerfile: Dockerfile
     container_name: orderslice-shop-dashboard
     restart: unless-stopped
-    ports:
-      - "3002:3000"
     environment:
-      - NODE_ENV=development
-      - NEXT_PUBLIC_API_URL=http://localhost:4000
-      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://your-project.supabase.co}
-      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-your-anon-key}
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=${BACKEND_PUBLIC_URL:-https://api.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_SUPABASE_URL=${SUPABASE_URL}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - BACKEND_ORIGIN=${BACKEND_PUBLIC_URL:-https://api.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_CANONICAL_HOST=${DASHBOARD_DOMAIN:-dashboard.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_PRODUCTION_HOST_ALIASES=${DASHBOARD_ALIASES:-}
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 5
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
 
   # ── Customer App (Next.js) ──────────────────────────────────────────────────
   customer-app:
@@ -110,20 +152,57 @@ services:
       dockerfile: Dockerfile
     container_name: orderslice-customer-app
     restart: unless-stopped
-    ports:
-      - "3003:3000"
     environment:
-      - NODE_ENV=development
-      - NEXT_PUBLIC_API_URL=http://localhost:4000
-      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-https://your-project.supabase.co}
-      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-your-anon-key}
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=${BACKEND_PUBLIC_URL:-https://api.${DOMAIN_NAME}}
+      - NEXT_PUBLIC_SUPABASE_URL=${SUPABASE_URL}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - BACKEND_ORIGIN=${BACKEND_PUBLIC_URL:-https://api.${DOMAIN_NAME}}
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 5
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+
+  # ── Nginx Reverse Proxy ─────────────────────────────────────────────────────
+  # Uncomment to enable. Requires SSL certificates (see docs/ssl-setup.md)
+  #
+  # nginx:
+  #   build:
+  #     context: ./nginx
+  #     dockerfile: Dockerfile
+  #   container_name: orderslice-nginx
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - nginx_ssl:/etc/nginx/ssl
+  #     - nginx_certbot:/var/www/certbot
+  #   depends_on:
+  #     - backend
+  #     - shop-admin
+  #     - shop-dashboard
+  #     - customer-app
+  #   networks:
+  #     - internal
+  #   security_opt:
+  #     - no-new-privileges:true
 
 volumes:
-  postgres_data:
   redis_data:
+  postgres_data:
+  nginx_ssl:
+  nginx_certbot:
 
 networks:
-  default:
+  internal:
     name: orderslice-network
+    driver: bridge

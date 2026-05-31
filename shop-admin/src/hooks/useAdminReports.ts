@@ -2,8 +2,9 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, adminApi } from '@/lib/api';
-import type { AdminReportRecord, AdminReportStatus, DOWNLOAD_TYPE_BY_ID } from '@/types/api';
+import type { AdminReportRecord, AdminReportStatus } from '@/types/api';
 import { DOWNLOAD_TYPE_BY_ID as downloadTypeMap } from '@/types/api';
+// downloadTypeMap is used to resolve download types from report IDs
 
 export type { AdminReportRecord, AdminReportStatus };
 

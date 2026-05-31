@@ -10,18 +10,8 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Build args for Supabase (required for prisma generate)
-ARG SUPABASE_URL
-ARG SUPABASE_ANON_KEY
-ARG SUPABASE_SERVICE_ROLE_KEY
-
-ENV SUPABASE_URL=${SUPABASE_URL}
-ENV SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
-ENV SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
-
-# Copy prisma and already-generated client (skip network download)
+# Copy prisma schema
 COPY prisma ./prisma
-COPY generated ./generated
 
 # Install dependencies (skip postinstall to avoid prisma generate during install)
 COPY package.json package-lock.json ./
@@ -30,8 +20,8 @@ RUN npm ci --ignore-scripts --include=dev
 # Copy remaining source
 COPY . .
 
-# Build TypeScript only (skip prisma generate since we copied it)
-RUN npx tsc
+# Generate Prisma client + build TypeScript
+RUN npx prisma generate && npx tsc
 
 # ── Production stage ─────────────────────────────────────────────────────────
 FROM node:20-alpine AS production

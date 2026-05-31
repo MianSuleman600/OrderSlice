@@ -21,7 +21,8 @@ export default function CommissionSettings() {
 
   useEffect(() => {
     if (data?.amount != null) {
-      setAmount(String(data.amount));
+      const id = setTimeout(() => setAmount(String(data.amount)), 0);
+      return () => clearTimeout(id);
     }
   }, [data?.amount]);
 

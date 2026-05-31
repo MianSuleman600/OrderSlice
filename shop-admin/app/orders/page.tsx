@@ -23,7 +23,16 @@ export default function OrdersPage() {
   const { data, isLoading, isError } = useAdminOrders({ page, limit, status, ...dateRange });
   const { exportCSV } = useCSVExport();
 
-  const orders = data?.orders ?? [];
+  type OrderRow = {
+  id: string;
+  shopName: string;
+  customer: string;
+  status: string;
+  total: number;
+  placedAt: string;
+};
+
+const orders: OrderRow[] = data?.orders ?? [];
   const pagination = data?.pagination;
   const statusCounts = data?.statusCounts ?? {};
 
@@ -118,7 +127,7 @@ export default function OrdersPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {orders.map((order: any) => (
+                  {orders.map((order) => (
                     <TableRow key={order.id}>
                       <TableCell className="font-mono text-xs">{order.id.slice(0, 8)}</TableCell>
                       <TableCell>{order.shopName}</TableCell>

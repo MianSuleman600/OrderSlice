@@ -15,6 +15,7 @@ const backendOrigin = (process.env.BACKEND_ORIGIN ?? process.env.NEXT_PUBLIC_API
   .replace(/\/api\/v1$/, '');
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   serverExternalPackages: [],
   images: {
     remotePatterns: [

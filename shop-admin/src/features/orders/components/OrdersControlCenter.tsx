@@ -36,7 +36,7 @@ export default function OrdersControlCenter() {
   const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<'all' | AdminOrderStatus>('all');
   const { data, isLoading, isError } = useAdminOrders({ search, status, limit: 100 });
-  const orders = data?.orders ?? [];
+  const orders = useMemo(() => data?.orders ?? [], [data?.orders]);
 
   const stats = useMemo(() => {
     const liveOrders = orders.filter((order) => ['new', 'preparing', 'out-for-delivery'].includes(order.status)).length;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { CheckCheck, ChevronDown, Clock3, Eye, LifeBuoy, ShieldCheck, Siren } from 'lucide-react';
 import MetricCard from '@/components/admin/MetricCard';
 import PageHeader from '@/components/admin/PageHeader';

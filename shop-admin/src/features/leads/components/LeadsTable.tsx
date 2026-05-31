@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useLeads, useCreateInvite } from '@/hooks/useLeads';
 import { format } from 'date-fns';
 import { Copy, Send, Eye } from 'lucide-react';
@@ -20,7 +19,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Lead } from '@/types/leads';
 
 export default function LeadsTable() {
-  const queryClient = useQueryClient();
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   const { data, isLoading } = useLeads();

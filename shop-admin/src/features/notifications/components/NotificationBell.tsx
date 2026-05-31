@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { Bell, CheckCheck, Loader2, Inbox } from 'lucide-react';
+import { Bell, CheckCheck, Inbox } from 'lucide-react';
 import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { useAdminNotifications, useMarkNotificationRead } from '@/hooks/useAdminNotifications';
