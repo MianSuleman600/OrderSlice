@@ -119,8 +119,7 @@ export function ConnectionProvider({ children }: ConnectionProviderProps) {
         const controller = new AbortController();
         const id = setTimeout(() => controller.abort(), 5000);
 
-        await fetch(`${API_ORIGIN}/api/v1/`, {
-          method: 'HEAD',
+        await fetch(`${API_ORIGIN}/health`, {
           signal: controller.signal,
           cache: 'no-store',
         });
