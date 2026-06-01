@@ -3,8 +3,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-# --ignore-scripts: postinstall (prisma generate) skip karo
-RUN npm ci --ignore-scripts --include=dev
+RUN npm ci --include=dev
 
 # Prisma pehle copy karo, phir generate karo
 COPY prisma ./prisma
