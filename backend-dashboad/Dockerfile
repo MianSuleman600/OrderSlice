@@ -21,7 +21,7 @@ RUN npm ci --ignore-scripts --include=dev
 COPY . .
 
 # Generate Prisma client (dummy DATABASE_URL needed for prisma.config.ts, client gen doesn't connect)
-ENV DIRECT_URL=postgresql://dummy:dummy@localhost:5432/dummy
+ARG DIRECT_URL=postgresql://dummy:dummy@localhost:5432/dummy
 RUN npx prisma generate && npx tsc
 
 # ── Production stage ─────────────────────────────────────────────────────────
