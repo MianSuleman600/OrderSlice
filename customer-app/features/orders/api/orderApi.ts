@@ -31,8 +31,8 @@ export const orderApi = {
     return res.data.data;
   },
 
-  initiatePayment: async (orderId: string, provider: string, returnUrl: string): Promise<PaymentInitResult> => {
-    const res = await apiClient.post<{ success: boolean; data: PaymentInitResult }>('/payments/initiate', { orderId, provider, returnUrl });
+  initiatePayment: async (orderId: string, provider: string, returnUrl: string, customerMobile?: string): Promise<PaymentInitResult> => {
+    const res = await apiClient.post<{ success: boolean; data: PaymentInitResult }>('/payments/initiate', { orderId, provider, returnUrl, customerMobile });
     return res.data.data;
   },
 

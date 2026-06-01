@@ -28,6 +28,7 @@ export const initiatePaymentSchema = z.object({
   orderId:  z.string().uuid(),
   provider: z.enum(["jazzcash", "easypaisa"]),
   returnUrl: z.string().url(),
+  customerMobile: z.string().max(20).optional(),
 });
 
 export const getOrdersQuerySchema = z.object({

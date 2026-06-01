@@ -17,7 +17,7 @@ export async function confirmOrderPayment(req: Request, res: Response) {
 }
 
 export async function initiateOrderPayment(req: Request, res: Response) {
-  const { orderId, provider, returnUrl } = initiatePaymentSchema.parse(req.body);
+  const { orderId, provider, returnUrl, customerMobile: bodyMobile } = initiatePaymentSchema.parse(req.body);
   const customerId = getCustomerId(req);
 
   const order = await prisma.order.findUnique({
@@ -46,7 +46,7 @@ export async function initiateOrderPayment(req: Request, res: Response) {
     );
   }
 
-  // Look up customer phone + email from their profile
+  // Look up customer phone + email from their profile (body mobile overrides)
   const customerRecord = await prisma.customer.findUnique({
     where: { id: customerId },
     include: { profile: { include: { user: { select: { email: true } } } } },
@@ -59,7 +59,7 @@ export async function initiateOrderPayment(req: Request, res: Response) {
     amount: Number(order.totalAmount),
     provider: providerTyped,
     returnUrl,
-    customerMobile: customerRecord?.profile?.phone ?? undefined,
+    customerMobile: bodyMobile ?? customerRecord?.profile?.phone ?? undefined,
     customerEmail: customerRecord?.profile?.user?.email ?? undefined,
   });
 

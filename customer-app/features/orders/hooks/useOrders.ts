@@ -49,8 +49,8 @@ export function usePlaceOrder() {
 
 export function useInitiatePayment() {
   return useMutation({
-    mutationFn: ({ orderId, provider, returnUrl }: { orderId: string; provider: string; returnUrl: string }) =>
-      orderApi.initiatePayment(orderId, provider, returnUrl),
+    mutationFn: ({ orderId, provider, returnUrl, customerMobile }: { orderId: string; provider: string; returnUrl: string; customerMobile?: string }) =>
+      orderApi.initiatePayment(orderId, provider, returnUrl, customerMobile),
     onSuccess: (result: PaymentInitResult) => {
       if (result.redirectUrl) {
         window.location.href = result.redirectUrl;
