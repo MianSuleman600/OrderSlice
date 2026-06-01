@@ -1,6 +1,8 @@
 import type { Request, Response } from "express";
 import customerShopService from "./shops.service.js";
 import { listShopsQuerySchema, shopSlugParamsSchema, shopIdParamsSchema } from "./shops.schema.js";
+import { checkShopGatewayAvailability } from "../../features/payments/gateway.adapter.js";
+import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export async function listShops(req: Request, res: Response) {
   const { search, cuisineType } = listShopsQuerySchema.parse(req.query);
@@ -36,4 +38,22 @@ export async function getShopBanners(req: Request, res: Response) {
   const banners = await customerShopService.getShopBanners(shopId);
 
   res.json({ success: true, data: { banners } });
+}
+
+export async function getShopGatewayAvailability(req: Request, res: Response) {
+  const { shopId } = shopIdParamsSchema.parse(req.params);
+  const providers: PaymentGatewayProvider[] = ["jazzcash", "easypaisa"];
+
+  const results = await Promise.allSettled(
+    providers.map(async (provider) => {
+      const available = await checkShopGatewayAvailability(shopId, provider);
+      return { provider, available };
+    }),
+  );
+
+  const data = results.map((r) =>
+    r.status === "fulfilled" ? r.value : { provider: "unknown", available: false },
+  );
+
+  res.json({ success: true, data });
 }

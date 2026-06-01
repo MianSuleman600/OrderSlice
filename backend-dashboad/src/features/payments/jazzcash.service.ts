@@ -1,6 +1,6 @@
-import { env } from "../../config/env.js";
-import { AppError } from "../../utils/AppError.js";
 import { generateHMAC } from "./encryption.service.js";
+import { AppError } from "../../utils/AppError.js";
+import type { PaymentGatewayAdapter, DecryptedCredentials, InitiateParams, InitiateResult, VerifyParams, StatusResult } from "./gateway.adapter.js";
 
 interface JazzCashPaymentRequest {
   pp_Version: string;
@@ -21,17 +21,6 @@ interface JazzCashPaymentRequest {
   ppmpf_3?: string;
   ppmpf_4?: string;
   ppmpf_5?: string;
-}
-
-function getConfig() {
-  if (!env.payment.jazzcash.isConfigured) {
-    throw new AppError("JazzCash is not configured", 503, "GATEWAY_NOT_CONFIGURED");
-  }
-  return {
-    merchantId: env.payment.jazzcash.merchantId!,
-    secretKey: env.payment.jazzcash.secretKey!,
-    apiUrl: env.payment.jazzcash.apiUrl!,
-  };
 }
 
 function formatDate(): string {
@@ -58,15 +47,7 @@ function generateTxnRef(): string {
   return `JC${ts}${rand}`;
 }
 
-export async function initiatePayment(params: {
-  amount: number;
-  billReference: string;
-  description: string;
-  returnUrl: string;
-  customerEmail?: string;
-  customerMobile?: string;
-}) {
-  const config = getConfig();
+async function initiatePayment(params: InitiateParams, credentials: DecryptedCredentials): Promise<InitiateResult> {
   const txnRefNo = generateTxnRef();
   const amount = String(Math.round(params.amount * 100));
   const txnDateTime = formatDate();
@@ -75,13 +56,13 @@ export async function initiatePayment(params: {
     pp_Version: "2.0",
     pp_TxnType: "MWALLET",
     pp_Language: "EN",
-    pp_MerchantID: config.merchantId,
-    pp_Password: config.secretKey,
+    pp_MerchantID: credentials.merchantId,
+    pp_Password: credentials.secretKey,
     pp_TxnRefNo: txnRefNo,
     pp_Amount: amount,
     pp_TxnCurrency: "PKR",
     pp_TxnDateTime: txnDateTime,
-    pp_BillReference: params.billReference,
+    pp_BillReference: params.orderRef,
     pp_Description: params.description.substring(0, 30),
     pp_ReturnURL: params.returnUrl,
   };
@@ -89,51 +70,91 @@ export async function initiatePayment(params: {
   if (params.customerEmail) request.ppmpf_1 = params.customerEmail;
   if (params.customerMobile) request.ppmpf_2 = params.customerMobile;
 
-  const pp_SecureHash = generateSecureHash(request, config.secretKey);
+  const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 
   const paymentRequest: JazzCashPaymentRequest = {
     ...request,
     pp_SecureHash,
   } as JazzCashPaymentRequest;
 
-  const response = await fetch(config.apiUrl, {
+  const response = await fetch(credentials.apiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(paymentRequest),
   });
 
-  const data = await response.json();
-  return { txnRefNo, response: data };
+  if (!response.ok) {
+    const errorBody = await response.text().catch(() => "Unknown error");
+    throw new AppError(
+      `JazzCash API error (${response.status}): ${errorBody}`,
+      502,
+      "GATEWAY_ERROR",
+    );
+  }
+
+  const data = await response.json() as Record<string, unknown>;
+
+  const redirectUrl = typeof data.pp_RedirectURL === "string" ? data.pp_RedirectURL : "";
+
+  if (data.pp_ResponseCode !== "000") {
+    const errorMsg = typeof data.pp_ResponseMessage === "string" ? data.pp_ResponseMessage : "JazzCash payment initiation failed";
+    throw new AppError(errorMsg, 400, "GATEWAY_REJECTED");
+  }
+
+  if (!redirectUrl) {
+    throw new AppError("JazzCash did not return a redirect URL", 502, "GATEWAY_MISSING_URL");
+  }
+
+  return { gatewayTxnId: txnRefNo, redirectUrl, rawResponse: data };
 }
 
-export async function verifyPayment(txnRefNo: string, pp_ResponseCode: string, pp_SecureHash: string): Promise<boolean> {
-  const config = getConfig();
-  const payload = `${txnRefNo}&${pp_ResponseCode}`;
-  const expectedHash = generateHMAC(payload, config.secretKey).toUpperCase();
-  return expectedHash === pp_SecureHash.toUpperCase();
+async function verifyPayment(params: VerifyParams, credentials: DecryptedCredentials): Promise<boolean> {
+  const { pp_ResponseCode, pp_SecureHash } = params.rawData;
+  if (!pp_SecureHash) return false;
+
+  const hashData = `${params.gatewayTxnId}&${pp_ResponseCode}`;
+  const expectedHash = generateHMAC(hashData, credentials.secretKey).toUpperCase();
+  const isValid = expectedHash === pp_SecureHash.toUpperCase();
+
+  if (!isValid) return false;
+
+  return pp_ResponseCode === "000";
 }
 
-export async function checkPaymentStatus(txnRefNo: string) {
-  const config = getConfig();
+async function checkStatus(gatewayTxnId: string, credentials: DecryptedCredentials): Promise<StatusResult> {
   const dateTime = formatDate();
 
   const request: Record<string, string> = {
     pp_Version: "2.0",
     pp_TxnType: "INQUIRY",
     pp_Language: "EN",
-    pp_MerchantID: config.merchantId,
-    pp_Password: config.secretKey,
-    pp_TxnRefNo: txnRefNo,
+    pp_MerchantID: credentials.merchantId,
+    pp_Password: credentials.secretKey,
+    pp_TxnRefNo: gatewayTxnId,
     pp_TxnDateTime: dateTime,
   };
 
-  const pp_SecureHash = generateSecureHash(request, config.secretKey);
+  const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 
-  const response = await fetch(`${config.apiUrl}/Status`, {
+  const response = await fetch(`${credentials.apiUrl}/Status`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...request, pp_SecureHash }),
   });
 
-  return response.json();
+  if (!response.ok) {
+    throw new AppError("JazzCash status inquiry failed", 502, "GATEWAY_INQUIRY_FAILED");
+  }
+
+  const data = await response.json() as Record<string, unknown>;
+  const txnStatus = typeof data.pp_ResponseCode === "string" ? data.pp_ResponseCode : "";
+  const isSettled = txnStatus === "000";
+
+  return { isSettled, status: txnStatus, gatewayData: data };
 }
+
+export const jazzcashAdapter: PaymentGatewayAdapter = {
+  initiatePayment,
+  verifyPayment,
+  checkStatus,
+};

@@ -36,6 +36,12 @@ export const PaymentRepository = {
     return prisma.paymentGatewayConfig.update({ where: { id }, data: { ...data, updatedAt: new Date() } });
   },
 
+  async deleteGatewayConfig(shopId: string, provider: PaymentGatewayProvider) {
+    return prisma.paymentGatewayConfig.delete({
+      where: { shopId_provider: { shopId, provider } },
+    });
+  },
+
   async createTransaction(data: {
     shopId: string;
     orderId?: string;

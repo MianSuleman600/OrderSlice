@@ -281,9 +281,9 @@ class CustomerOrderService {
     } catch { /* non-fatal */ }
 
     // If online payment gateway selected, initiate payment
-    const onlineGateways = ["jazzcash", "easypaisa"];
+    const onlineGateways: Array<"jazzcash" | "easypaisa"> = ["jazzcash", "easypaisa"];
     let paymentInfo = null;
-    if (data.paymentType && onlineGateways.includes(data.paymentType)) {
+    if (data.paymentType && onlineGateways.includes(data.paymentType as any)) {
       try {
         paymentInfo = await paymentService.processOrderPayment({
           shopId: cart.shopId,

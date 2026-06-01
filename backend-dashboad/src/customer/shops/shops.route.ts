@@ -5,6 +5,7 @@ import { Router } from "express";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import * as ctrl from "./shops.controller.js";
 import { getAvailableTables } from "../../features/tables/tables.controller.js";
+import { getShopGatewayAvailability } from "./shops.controller.js";
 
 const router = Router();
 
@@ -22,5 +23,8 @@ router.get("/shops/:shopId/banners", asyncHandler(ctrl.getShopBanners));
 
 // Get available tables for a shop (dine-in)
 router.get("/shops/:shopId/tables", asyncHandler(getAvailableTables));
+
+// Get gateway availability for a shop (which payment providers are configured)
+router.get("/shops/:shopId/gateway-availability", asyncHandler(getShopGatewayAvailability));
 
 export default router;

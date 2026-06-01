@@ -3,7 +3,9 @@ import { AppError } from "../../utils/AppError.js";
 import { getCustomerId } from "../helpers.js";
 import { initiatePaymentSchema } from "../orders/orders.schema.js";
 import paymentService from "../../features/payments/payment.service.js";
+import { resolveCredentials } from "../../features/payments/gateway.adapter.js";
 import { prisma } from "../../config/prisma.js";
+import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export async function confirmOrderPayment(req: Request, res: Response) {
   const transactionId = req.params.transactionId as string;
@@ -25,9 +27,23 @@ export async function initiateOrderPayment(req: Request, res: Response) {
   if (!order) throw new AppError("Order not found", 404);
   if (order.customerId !== customerId) throw new AppError("Unauthorized", 403);
 
-  const onlineGateways = ["jazzcash", "easypaisa"];
-  if (!onlineGateways.includes(provider)) {
+  const onlineGateways: PaymentGatewayProvider[] = ["jazzcash", "easypaisa"];
+  if (!onlineGateways.includes(provider as PaymentGatewayProvider)) {
     throw new AppError("Invalid payment provider", 400);
+  }
+
+  const providerTyped = provider as PaymentGatewayProvider;
+
+  const isConfigured = await resolveCredentials(order.shopId, providerTyped)
+    .then(() => true)
+    .catch(() => false);
+
+  if (!isConfigured) {
+    throw new AppError(
+      `"${provider}" is not available for this shop. Please choose a different payment method.`,
+      400,
+      "GATEWAY_NOT_CONFIGURED",
+    );
   }
 
   const result = await paymentService.processOrderPayment({
@@ -35,7 +51,7 @@ export async function initiateOrderPayment(req: Request, res: Response) {
     orderId: order.id,
     customerId,
     amount: Number(order.totalAmount),
-    provider: provider as "jazzcash" | "easypaisa",
+    provider: providerTyped,
     returnUrl,
   });
 

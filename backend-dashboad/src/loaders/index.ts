@@ -6,12 +6,19 @@ import { testDatabaseConnection } from "./database.js";
 import { CronService }        from "../services/cron.service.js";
 import { initQueues }         from "../queues/queues.js";
 import errorMiddleware        from "../middleware/errorMiddleware.js";
+import { GatewayAdapterRegistry } from "../features/payments/gateway.adapter.js";
+import { jazzcashAdapter } from "../features/payments/jazzcash.service.js";
+import { easypaisaAdapter } from "../features/payments/easypaisa.service.js";
 
 /**
  * Synchronous setup — registers middleware, routes, error handler.
  * Call this BEFORE app.listen() so the /health endpoint is available immediately.
  */
 export function setupSync(app: Express): void {
+  // Register payment gateway adapters (Strategy Pattern)
+  GatewayAdapterRegistry.register("jazzcash", jazzcashAdapter);
+  GatewayAdapterRegistry.register("easypaisa", easypaisaAdapter);
+
   setupExpress(app);
   setupHealthRoutes(app);
   setupRoutes(app);

@@ -26,6 +26,12 @@ export interface PaymentGatewayInfo {
   isActive: boolean;
   isTestMode: boolean;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface GatewayAvailability {
+  provider: string;
+  available: boolean;
 }
 
 export interface PayoutRecord {
@@ -87,4 +93,11 @@ export interface PayoutAccount {
   bankCode?: string;
   jazzcashNumber?: string;
   easypaisaNumber?: string;
+}
+
+export interface GatewayConfigForm {
+  merchantId: string;
+  secretKey: string;
+  apiKey?: string;
+  isTestMode: boolean;
 }

@@ -743,7 +743,7 @@ model PlanHistory {
 /// Encrypted payment gateway credentials per shop
 model PaymentGatewayConfig {
   id                     String                 @id @default(uuid())
-  shopId                 String                 @unique
+  shopId                 String
   provider               PaymentGatewayProvider
   /// Encrypted API credentials (AES-256-GCM)
   encryptedApiKey        String?

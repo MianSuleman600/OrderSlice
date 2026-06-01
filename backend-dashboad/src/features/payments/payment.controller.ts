@@ -3,6 +3,16 @@ import { prisma } from "../../config/prisma.js";
 import paymentService from "./payment.service.js";
 import { PaymentRepository } from "./payment.repository.js";
 import { AppError } from "../../utils/AppError.js";
+import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
+
+const VALID_PROVIDERS: PaymentGatewayProvider[] = ["jazzcash", "easypaisa"];
+
+function parseProvider(provider: string): PaymentGatewayProvider {
+  if (!VALID_PROVIDERS.includes(provider as PaymentGatewayProvider)) {
+    throw new AppError(`Invalid provider: "${provider}". Valid: ${VALID_PROVIDERS.join(", ")}`, 400);
+  }
+  return provider as PaymentGatewayProvider;
+}
 
 export async function createOrderPayment(req: Request, res: Response) {
   const { orderId, amount, provider, returnUrl, customerEmail, customerMobile, customerName } = req.body;
@@ -17,7 +27,7 @@ export async function createOrderPayment(req: Request, res: Response) {
     orderId,
     customerId: req.user?.id,
     amount,
-    provider,
+    provider: parseProvider(provider),
     returnUrl,
     customerEmail,
     customerMobile,
@@ -68,14 +78,19 @@ export async function listTransactions(req: Request, res: Response) {
 export async function saveGatewayConfig(req: Request, res: Response) {
   const shopId = req.shopId;
   if (!shopId) throw new AppError("Missing shop context", 400);
-  const { provider, apiKey, secretKey, merchantId, isTestMode } = req.body;
-  if (!provider) throw new AppError("Provider is required", 400);
+  const { provider, apiKey, secretKey, merchantId, isTestMode, webhookSecret } = req.body;
+  if (!provider || typeof provider !== "string") throw new AppError("Provider is required", 400);
 
-  const result = await paymentService.saveGatewayConfig(shopId, provider, {
+  if (!merchantId) {
+    throw new AppError("Merchant ID is required", 400);
+  }
+
+  const result = await paymentService.saveGatewayConfig(shopId, parseProvider(provider as string), {
     apiKey,
     secretKey,
     merchantId,
     isTestMode,
+    webhookSecret,
   });
   res.status(200).json({ success: true, data: result });
 }
@@ -83,10 +98,21 @@ export async function saveGatewayConfig(req: Request, res: Response) {
 export async function getGatewayConfig(req: Request, res: Response) {
   const shopId = req.shopId;
   if (!shopId) throw new AppError("Missing shop context", 400);
-  const { provider } = req.params;
+  const provider = req.params.provider as string | undefined;
+  if (!provider) throw new AppError("Provider param is required", 400);
 
-  const config = await paymentService.getDecryptedGatewayConfig(shopId, provider as any);
+  const config = await paymentService.getDecryptedGatewayConfig(shopId, parseProvider(provider));
   res.status(200).json({ success: true, data: config });
+}
+
+export async function deleteGatewayConfig(req: Request, res: Response) {
+  const shopId = req.shopId;
+  if (!shopId) throw new AppError("Missing shop context", 400);
+  const provider = req.params.provider as string | undefined;
+  if (!provider) throw new AppError("Provider param is required", 400);
+
+  await paymentService.disconnectGateway(shopId, parseProvider(provider));
+  res.status(200).json({ success: true, message: `Gateway "${provider}" disconnected successfully` });
 }
 
 export async function listGatewayConfigs(req: Request, res: Response) {
@@ -100,8 +126,17 @@ export async function listGatewayConfigs(req: Request, res: Response) {
     isActive: c.isActive,
     isTestMode: c.isTestMode,
     createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
   }));
   res.status(200).json({ success: true, data: sanitized });
+}
+
+export async function getGatewayAvailability(req: Request, res: Response) {
+  const shopId = req.shopId;
+  if (!shopId) throw new AppError("Missing shop context", 400);
+
+  const availability = await paymentService.getGatewayAvailability(shopId);
+  res.status(200).json({ success: true, data: availability });
 }
 
 export async function requestPayout(req: Request, res: Response) {
@@ -199,7 +234,6 @@ export async function getDashboardAnalytics(req: Request, res: Response) {
   since.setDate(since.getDate() - days);
   since.setHours(0, 0, 0, 0);
 
-  // Revenue trend (daily)
   const revenueAgg = await prisma.order.groupBy({
     by: ["createdAt"],
     where: {
@@ -234,7 +268,6 @@ export async function getDashboardAnalytics(req: Request, res: Response) {
     orders: v.orders,
   }));
 
-  // Top items
   const topItemsRaw = await prisma.orderItem.groupBy({
     by: ["name"],
     where: {
@@ -251,7 +284,6 @@ export async function getDashboardAnalytics(req: Request, res: Response) {
     revenue: Number(item._sum.subtotal ?? 0),
   }));
 
-  // Peak hours (24h x 7d)
   const ordersWithHour = await prisma.order.findMany({
     where: {
       shopId,
@@ -280,7 +312,6 @@ export async function getDashboardAnalytics(req: Request, res: Response) {
     }
   }
 
-  // Summary
   const totalOrders = revenueTrend.reduce((s, d) => s + d.orders, 0);
   const totalRevenue = revenueTrend.reduce((s, d) => s + d.revenue, 0);
   const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;

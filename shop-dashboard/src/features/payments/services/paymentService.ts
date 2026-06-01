@@ -1,5 +1,5 @@
 import apiClient from '@/lib/apiClient';
-import type { PaymentGatewayInfo, PaymentTransaction, PaymentSummary, PayoutRecord, PlanConfig, SubscriptionInfo } from '@/src/features/payments/types';
+import type { PaymentGatewayInfo, PaymentTransaction, PaymentSummary, PayoutRecord, PlanConfig, SubscriptionInfo, GatewayAvailability } from '@/src/features/payments/types';
 
 const unwrapData = <T,>(response: unknown): T => {
   if (response && typeof response === 'object' && 'data' in (response as Record<string, unknown>) && (response as Record<string, unknown>).data !== null) {
@@ -18,9 +18,23 @@ export const paymentService = {
     return unwrapData<PaymentGatewayInfo[]>(response);
   },
 
+  async getGatewayConfig(provider: string): Promise<PaymentGatewayInfo | null> {
+    const response = await apiClient.get(`/owner/payments/gateway/config/${provider}`);
+    return unwrapData<PaymentGatewayInfo | null>(response);
+  },
+
   async saveGatewayConfig(provider: string, data: { apiKey?: string; secretKey?: string; merchantId?: string; isTestMode?: boolean }): Promise<PaymentGatewayInfo> {
     const response = await apiClient.post('/owner/payments/gateway/config', { provider, ...data });
     return unwrapData<PaymentGatewayInfo>(response);
+  },
+
+  async deleteGatewayConfig(provider: string): Promise<void> {
+    await apiClient.delete(`/owner/payments/gateway/config/${provider}`);
+  },
+
+  async getGatewayAvailability(): Promise<GatewayAvailability[]> {
+    const response = await apiClient.get('/owner/payments/gateway/availability');
+    return unwrapData<GatewayAvailability[]>(response);
   },
 
   async getPaymentSummary(): Promise<PaymentSummary> {

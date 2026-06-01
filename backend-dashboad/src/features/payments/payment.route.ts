@@ -8,7 +8,9 @@ import {
   listTransactions,
   saveGatewayConfig,
   getGatewayConfig,
+  deleteGatewayConfig,
   listGatewayConfigs,
+  getGatewayAvailability,
   requestPayout,
   listPayouts,
   getPaymentSummary,
@@ -30,7 +32,9 @@ ownerRouter.get("/payments/transactions", asyncHandler(listTransactions));
 
 ownerRouter.post("/payments/gateway/config", asyncHandler(saveGatewayConfig));
 ownerRouter.get("/payments/gateway/config/:provider", asyncHandler(getGatewayConfig));
+ownerRouter.delete("/payments/gateway/config/:provider", asyncHandler(deleteGatewayConfig));
 ownerRouter.get("/payments/gateway/configs", asyncHandler(listGatewayConfigs));
+ownerRouter.get("/payments/gateway/availability", asyncHandler(getGatewayAvailability));
 
 ownerRouter.get("/payments/analytics", asyncHandler(getDashboardAnalytics));
 

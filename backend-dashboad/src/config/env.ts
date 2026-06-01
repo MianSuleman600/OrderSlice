@@ -161,7 +161,7 @@ export const env = {
   },
 
   payment: {
-    encryptionKey: v.PAYMENT_ENCRYPTION_KEY ?? "dev-encryption-key-change-in-prod-32bytes!",
+    encryptionKey: v.PAYMENT_ENCRYPTION_KEY || "dev-encryption-key-change-in-prod-32bytes!",
     jazzcash: {
       merchantId:  v.JAZZCASH_MERCHANT_ID,
       secretKey:   v.JAZZCASH_SECRET_KEY,

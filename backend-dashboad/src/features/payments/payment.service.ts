@@ -1,16 +1,21 @@
 import { PaymentRepository } from "./payment.repository.js";
-import { encrypt, decrypt } from "./encryption.service.js";
-import * as jazzcashService from "./jazzcash.service.js";
-import * as easypaisaService from "./easypaisa.service.js";
+import { encrypt, decrypt, safeDecrypt } from "./encryption.service.js";
+import { GatewayAdapterRegistry, resolveCredentials, checkShopGatewayAvailability } from "./gateway.adapter.js";
 import { AppError } from "../../utils/AppError.js";
+import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export class PaymentService {
-  async saveGatewayConfig(shopId: string, provider: "jazzcash" | "easypaisa", credentials: {
-    apiKey?: string;
-    secretKey?: string;
-    merchantId?: string;
-    isTestMode?: boolean;
-  }) {
+  async saveGatewayConfig(
+    shopId: string,
+    provider: PaymentGatewayProvider,
+    credentials: {
+      apiKey?: string;
+      secretKey?: string;
+      merchantId?: string;
+      isTestMode?: boolean;
+      webhookSecret?: string;
+    },
+  ) {
     const data: Record<string, unknown> = {
       provider,
       isActive: true,
@@ -20,20 +25,30 @@ export class PaymentService {
     if (credentials.apiKey) data.encryptedApiKey = encrypt(credentials.apiKey);
     if (credentials.secretKey) data.encryptedSecretKey = encrypt(credentials.secretKey);
     if (credentials.merchantId) data.encryptedMerchantId = encrypt(credentials.merchantId);
+    if (credentials.webhookSecret) data.encryptedWebhookSecret = encrypt(credentials.webhookSecret);
 
     return PaymentRepository.upsertGatewayConfig(shopId, data as any);
   }
 
-  async getDecryptedGatewayConfig(shopId: string, provider: "jazzcash" | "easypaisa") {
+  async getDecryptedGatewayConfig(shopId: string, provider: PaymentGatewayProvider) {
     const config = await PaymentRepository.getGatewayConfig(shopId, provider);
     if (!config) return null;
 
     return {
       ...config,
-      apiKey: config.encryptedApiKey ? decrypt(config.encryptedApiKey) : null,
-      secretKey: config.encryptedSecretKey ? decrypt(config.encryptedSecretKey) : null,
-      merchantId: config.encryptedMerchantId ? decrypt(config.encryptedMerchantId) : null,
+      apiKey: safeDecrypt(config.encryptedApiKey),
+      secretKey: safeDecrypt(config.encryptedSecretKey),
+      merchantId: safeDecrypt(config.encryptedMerchantId),
+      webhookSecret: safeDecrypt(config.encryptedWebhookSecret),
     };
+  }
+
+  async disconnectGateway(shopId: string, provider: PaymentGatewayProvider) {
+    const config = await PaymentRepository.getGatewayConfig(shopId, provider);
+    if (!config) {
+      throw new AppError(`No configuration found for ${provider}`, 404, "GATEWAY_NOT_FOUND");
+    }
+    return PaymentRepository.deleteGatewayConfig(shopId, provider);
   }
 
   async processOrderPayment(params: {
@@ -41,13 +56,19 @@ export class PaymentService {
     orderId: string;
     customerId?: string;
     amount: number;
-    provider: "jazzcash" | "easypaisa";
+    provider: PaymentGatewayProvider;
     returnUrl: string;
     customerEmail?: string;
     customerMobile?: string;
     customerName?: string;
   }) {
     const { shopId, orderId, amount, provider, returnUrl, customerEmail, customerMobile, customerName } = params;
+
+    if (amount <= 0) {
+      throw new AppError("Invalid payment amount", 400, "INVALID_AMOUNT");
+    }
+
+    const credentials = await resolveCredentials(shopId, provider);
 
     const transaction = await PaymentRepository.createTransaction({
       shopId,
@@ -63,48 +84,35 @@ export class PaymentService {
     const callbackReturnUrl = `${returnUrl}${sep}txnRef=${transaction.id}`;
 
     try {
-      switch (provider) {
-        case "jazzcash": {
-          const result = await jazzcashService.initiatePayment({
-            amount,
-            billReference: orderId,
-            description: `Order ${orderId.slice(0, 8)}`,
-            returnUrl: callbackReturnUrl,
-            customerEmail,
-            customerMobile,
-          });
-          await PaymentRepository.updateTransaction(transaction.id, {
-            transactionId: result.txnRefNo,
-            gatewayResponse: result.response as any,
-          });
-          return { transactionId: transaction.id, gatewayTxnId: result.txnRefNo, redirectUrl: result.response.pp_RedirectURL };
-        }
+      const adapter = GatewayAdapterRegistry.get(provider);
 
-        case "easypaisa": {
-          const result = await easypaisaService.initiatePayment({
-            amount,
-            orderRef: orderId,
-            description: `Order ${orderId.slice(0, 8)}`,
-            returnUrl: callbackReturnUrl,
-            cancelUrl: callbackReturnUrl,
-            customerName,
-            customerEmail,
-            customerMobile,
-          });
-          await PaymentRepository.updateTransaction(transaction.id, {
-            transactionId: result.orderRef,
-            gatewayResponse: result.response as any,
-          });
-          return { transactionId: transaction.id, gatewayTxnId: result.orderRef, redirectUrl: result.response.paymentUrl };
-        }
+      const result = await adapter.initiatePayment(
+        {
+          amount,
+          orderRef: orderId,
+          description: `Order ${orderId.slice(0, 8)}`,
+          returnUrl: callbackReturnUrl,
+          customerEmail,
+          customerMobile,
+          customerName,
+        },
+        credentials,
+      );
 
-        default:
-          throw new AppError("Unsupported payment provider", 400);
-      }
+      await PaymentRepository.updateTransaction(transaction.id, {
+        transactionId: result.gatewayTxnId,
+        gatewayResponse: result.rawResponse as any,
+      });
+
+      return {
+        transactionId: transaction.id,
+        gatewayTxnId: result.gatewayTxnId,
+        redirectUrl: result.redirectUrl,
+      };
     } catch (error) {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "failed",
-        errorMessage: error instanceof Error ? error.message : "Payment processing failed",
+        errorMessage: error instanceof AppError ? error.message : "Payment processing failed",
       });
       throw error;
     }
@@ -114,53 +122,50 @@ export class PaymentService {
     const transaction = await PaymentRepository.getTransaction(transactionId);
     if (!transaction) throw new AppError("Transaction not found", 404);
 
+    if (transaction.status === "succeeded") {
+      return transaction;
+    }
+
+    if (transaction.status === "failed") {
+      throw new AppError("Transaction has already failed", 400, "TX_ALREADY_FAILED");
+    }
+
     try {
-      switch (transaction.provider) {
-        case "jazzcash": {
-          if (providerData?.pp_ResponseCode === "000") {
-            const isValid = await jazzcashService.verifyPayment(
-              transaction.transactionId!,
-              providerData.pp_ResponseCode,
-              providerData.pp_SecureHash ?? "",
-            );
-            if (isValid) {
-              await PaymentRepository.updateTransaction(transaction.id, {
-                status: "succeeded",
-                processedAt: new Date(),
-                gatewayResponse: providerData as any,
-              });
-            } else {
-              await PaymentRepository.updateTransaction(transaction.id, {
-                status: "failed",
-                errorMessage: "Invalid payment signature",
-              });
-            }
-          } else {
-            await PaymentRepository.updateTransaction(transaction.id, {
-              status: "failed",
-              errorMessage: providerData?.pp_ResponseMessage ?? "Payment failed",
-            });
-          }
-          break;
+      const adapter = GatewayAdapterRegistry.get(transaction.provider);
+      const credentials = await resolveCredentials(transaction.shopId, transaction.provider);
+
+      const isLocallyVerified = await adapter.verifyPayment(
+        {
+          gatewayTxnId: transaction.transactionId!,
+          rawData: providerData ?? {},
+        },
+        credentials,
+      );
+
+      if (!isLocallyVerified) {
+        const statusResult = await adapter.checkStatus(transaction.transactionId!, credentials);
+        if (!statusResult.isSettled) {
+          await PaymentRepository.updateTransaction(transaction.id, {
+            status: "failed",
+            errorMessage: "Payment verification failed: signature mismatch",
+            gatewayResponse: providerData as any,
+          });
+          return PaymentRepository.getTransaction(transaction.id);
         }
 
-        case "easypaisa": {
-          const epStatus = providerData?.status ?? providerData?.result;
-          if (epStatus === "OK" || epStatus === "success") {
-            await PaymentRepository.updateTransaction(transaction.id, {
-              status: "succeeded",
-              processedAt: new Date(),
-              gatewayResponse: providerData as any,
-            });
-          } else {
-            await PaymentRepository.updateTransaction(transaction.id, {
-              status: "failed",
-              errorMessage: providerData?.error ?? "Payment failed",
-            });
-          }
-          break;
-        }
+        await PaymentRepository.updateTransaction(transaction.id, {
+          status: "succeeded",
+          processedAt: new Date(),
+          gatewayResponse: (providerData ?? statusResult.gatewayData) as any,
+        });
+        return PaymentRepository.getTransaction(transaction.id);
       }
+
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "succeeded",
+        processedAt: new Date(),
+        gatewayResponse: providerData as any,
+      });
     } catch (error) {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "failed",
@@ -176,6 +181,10 @@ export class PaymentService {
     const transaction = await PaymentRepository.getTransaction(transactionId);
     if (!transaction) throw new AppError("Transaction not found", 404);
     if (transaction.status !== "succeeded") throw new AppError("Only succeeded payments can be refunded", 400);
+
+    if (amount && (amount <= 0 || amount > Number(transaction.amount))) {
+      throw new AppError("Invalid refund amount", 400, "INVALID_REFUND_AMOUNT");
+    }
 
     throw new AppError("Refunds not supported", 400);
   }
@@ -193,6 +202,10 @@ export class PaymentService {
 
     if (!activeGateway) {
       throw new AppError("No active payment gateway configured. Please set up a payout method first.", 400);
+    }
+
+    if (data.amount <= 0) {
+      throw new AppError("Payout amount must be greater than 0", 400, "INVALID_PAYOUT_AMOUNT");
     }
 
     return PaymentRepository.createPayoutRequest({ shopId, ...data });
@@ -230,6 +243,18 @@ export class PaymentService {
     return PaymentRepository.listPayouts(shopId);
   }
 
+  async getGatewayAvailability(shopId: string): Promise<Array<{ provider: string; available: boolean }>> {
+    const providers: PaymentGatewayProvider[] = ["jazzcash", "easypaisa"];
+    const results = await Promise.allSettled(
+      providers.map(async (provider) => {
+        const available = await checkShopGatewayAvailability(shopId, provider);
+        return { provider, available };
+      }),
+    );
+    return results.map((r) =>
+      r.status === "fulfilled" ? r.value : { provider: "unknown", available: false },
+    );
+  }
 }
 
 export default new PaymentService();

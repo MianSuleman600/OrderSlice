@@ -16,6 +16,7 @@ import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import EmptyState from '@/src/components/EmptyState';
 import { cn } from '@/lib/utils';
+import apiClient from '@/lib/apiClient';
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
@@ -77,9 +78,17 @@ function normalizeEnabledPaymentMethods(value: unknown): string[] {
   return result.length > 0 ? [...new Set(result)] : ['cash'];
 }
 
-function getAvailablePaymentTypes(settings: unknown): typeof ALL_PAYMENT_TYPES {
+function getAvailablePaymentTypes(
+  settings: unknown,
+  gatewayAvailability: Record<string, boolean>,
+): typeof ALL_PAYMENT_TYPES {
   const enabled = normalizeEnabledPaymentMethods(settings);
-  return ALL_PAYMENT_TYPES.filter((pt) => enabled.includes(pt.key));
+  return ALL_PAYMENT_TYPES.filter((pt) => {
+    if (!enabled.includes(pt.key)) return false;
+    if (pt.key === 'jazzcash' && gatewayAvailability.jazzcash === false) return false;
+    if (pt.key === 'easypaisa' && gatewayAvailability.easypaisa === false) return false;
+    return true;
+  });
 }
 
 // ─── Cart Item Row ─────────────────────────────────────────────────────────────
@@ -161,6 +170,8 @@ function CartContent() {
   const [selectedAddress, setSelectedAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [gatewayAvailability, setGatewayAvailability] = useState<Record<string, boolean>>({});
+  const [gwLoading, setGwLoading] = useState(true);
 
   const checkoutSectionRef = useRef<HTMLDivElement>(null);
 
@@ -180,9 +191,33 @@ function CartContent() {
   const computedTotal = cartTotal + computedDeliveryFee + computedTax + computedPlatformFee;
 
   const availablePaymentTypes = useMemo(
-    () => getAvailablePaymentTypes(cart?.shop?.settings?.enabledPaymentMethods),
-    [cart?.shop?.settings?.enabledPaymentMethods],
+    () => getAvailablePaymentTypes(cart?.shop?.settings?.enabledPaymentMethods, gatewayAvailability),
+    [cart?.shop?.settings?.enabledPaymentMethods, gatewayAvailability],
   );
+
+  // Fetch gateway availability for the shop
+  useEffect(() => {
+    if (!cart?.shop?.id) return;
+    let cancelled = false;
+    setGwLoading(true);
+    apiClient.get(`/customer/shops/${cart.shop.id}/gateway-availability`)
+      .then((res: any) => {
+        if (cancelled) return;
+        const data = res?.data?.data ?? res?.data ?? [];
+        const availability: Record<string, boolean> = {};
+        for (const item of data) {
+          availability[item.provider] = item.available;
+        }
+        setGatewayAvailability(availability);
+      })
+      .catch(() => {
+        if (!cancelled) setGatewayAvailability({});
+      })
+      .finally(() => {
+        if (!cancelled) setGwLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [cart?.shop?.id]);
 
   useEffect(() => {
     if (availablePaymentTypes.length > 0 && !availablePaymentTypes.some((pt) => pt.key === paymentType)) {
