@@ -1,8 +1,11 @@
-import { generateHMAC } from "./encryption.service.js";
+import crypto from "node:crypto";
 import { AppError } from "../../utils/AppError.js";
 import type { PaymentGatewayAdapter, DecryptedCredentials, InitiateParams, InitiateResult, VerifyParams, StatusResult } from "./gateway.adapter.js";
 
-function isV2Api(apiUrl: string): boolean {
+/** JazzCash Hosted Checkout always uses protocol version 1.1 */
+const JC_VERSION = "1.1";
+
+function isV2Url(apiUrl: string): boolean {
   return apiUrl.includes("2.0");
 }
 
@@ -22,12 +25,18 @@ function formatExpiryDate(): string {
   return formatDate(expiry);
 }
 
-/** JazzCash v2.0 hash: sort params alphabetically, join as key=value&key=value, append integrity salt, HMAC-SHA256 */
-function generateSecureHash(request: Record<string, string>, secretKey: string, apiUrl: string): string {
+/**
+ * JazzCash Hosted Checkout secure hash:
+ * 1. Sort all params alphabetically (except pp_SecureHash)
+ * 2. Concatenate as key=value&key=value&...
+ * 3. Append Integrity Salt (pp_Password) at the end
+ * 4. Apply SHA-256, convert to HEX, convert to UPPER CASE
+ */
+function generateSecureHash(request: Record<string, string>, secretKey: string): string {
   const sortedKeys = Object.keys(request).sort();
   const concatenated = sortedKeys.map((key) => `${key}=${request[key]}`).join("&");
   const hashData = `${concatenated}${secretKey}`;
-  return generateHMAC(hashData, secretKey).toUpperCase();
+  return crypto.createHash("sha256").update(hashData, "utf8").digest("hex").toUpperCase();
 }
 
 function generateTxnRef(): string {
@@ -38,16 +47,13 @@ function generateTxnRef(): string {
 
 async function initiatePayment(params: InitiateParams, credentials: DecryptedCredentials): Promise<InitiateResult> {
   const txnRefNo = generateTxnRef();
-  const useV2 = isV2Api(credentials.apiUrl);
   const txnDateTime = formatDate();
 
-  // v2.0 expects amount in rupees, older API expects in paisas (×100)
-  const amount = useV2
-    ? String(Math.round(params.amount))
-    : String(Math.round(params.amount * 100));
+  // Always send amount in paisas/minor units (×100)
+  const amount = String(Math.round(params.amount * 100));
 
   const request: Record<string, string> = {
-    pp_Version: "2.0",
+    pp_Version: JC_VERSION,
     pp_TxnType: "MWALLET",
     pp_Language: "EN",
     pp_MerchantID: credentials.merchantId,
@@ -61,8 +67,8 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     pp_ReturnURL: params.returnUrl,
   };
 
-  // v2.0 requires expiry datetime and IsRegisteredCustomer
-  if (useV2) {
+  // Add v2.0-specific fields
+  if (isV2Url(credentials.apiUrl)) {
     request.pp_TxnExpiryDateTime = formatExpiryDate();
     request.pp_IsRegisteredCustomer = "No";
   }
@@ -70,7 +76,7 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
   if (params.customerEmail) request.ppmpf_1 = params.customerEmail;
   if (params.customerMobile) request.ppmpf_2 = params.customerMobile;
 
-  const pp_SecureHash = generateSecureHash(request, credentials.secretKey, credentials.apiUrl);
+  const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 
   const paymentRequest = { ...request, pp_SecureHash };
 
@@ -106,25 +112,26 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
 }
 
 async function verifyPayment(params: VerifyParams, credentials: DecryptedCredentials): Promise<boolean> {
-  const { pp_ResponseCode, pp_SecureHash } = params.rawData;
+  const { pp_SecureHash, ...returnedParams } = params.rawData;
   if (!pp_SecureHash) return false;
 
-  // JazzCash return hash formula: txnRefNo & ResponseCode
-  const hashData = `${params.gatewayTxnId}&${pp_ResponseCode}`;
-  const expectedHash = generateHMAC(hashData, credentials.secretKey).toUpperCase();
-  const isValid = expectedHash === pp_SecureHash.toUpperCase();
+  // Hash all returned params (minus pp_SecureHash) sorted alphabetically
+  // Formula: SHA256(sorted_key=value&...&key=value + INTEGRITY_SALT)
+  const sortedKeys = Object.keys(returnedParams).sort();
+  const concatenated = sortedKeys.map((key) => `${key}=${returnedParams[key]}`).join("&");
+  const hashData = `${concatenated}${credentials.secretKey}`;
+  const expectedHash = crypto.createHash("sha256").update(hashData, "utf8").digest("hex").toUpperCase();
 
-  if (!isValid) return false;
+  if (expectedHash !== pp_SecureHash.toUpperCase()) return false;
 
-  return pp_ResponseCode === "000";
+  return returnedParams.pp_ResponseCode === "000";
 }
 
 async function checkStatus(gatewayTxnId: string, credentials: DecryptedCredentials): Promise<StatusResult> {
   const dateTime = formatDate();
-  const useV2 = isV2Api(credentials.apiUrl);
 
   const request: Record<string, string> = {
-    pp_Version: "2.0",
+    pp_Version: JC_VERSION,
     pp_TxnType: "INQUIRY",
     pp_Language: "EN",
     pp_MerchantID: credentials.merchantId,
@@ -133,13 +140,13 @@ async function checkStatus(gatewayTxnId: string, credentials: DecryptedCredentia
     pp_TxnDateTime: dateTime,
   };
 
-  if (useV2) {
+  if (isV2Url(credentials.apiUrl)) {
     request.pp_TxnExpiryDateTime = formatExpiryDate();
   }
 
-  const pp_SecureHash = generateSecureHash(request, credentials.secretKey, credentials.apiUrl);
+  const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 
-  const statusUrl = useV2 ? credentials.apiUrl : `${credentials.apiUrl}/Status`;
+  const statusUrl = isV2Url(credentials.apiUrl) ? credentials.apiUrl : `${credentials.apiUrl}/Status`;
   const response = await fetch(statusUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
