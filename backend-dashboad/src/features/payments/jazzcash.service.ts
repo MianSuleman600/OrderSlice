@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { AppError } from "../../utils/AppError.js";
 import type { PaymentGatewayAdapter, DecryptedCredentials, InitiateParams, InitiateResult, VerifyParams, StatusResult } from "./gateway.adapter.js";
 
-/** JazzCash Hosted Checkout always uses protocol version 1.1 */
+/** Status inquiry still uses the legacy hybrid format */
 const JC_VERSION = "1.1";
 
 function isV2Url(apiUrl: string): boolean {
@@ -26,11 +26,11 @@ function formatExpiryDate(): string {
 }
 
 /**
- * JazzCash Hosted Checkout secure hash:
+ * JazzCash secure hash:
  * 1. Sort all params alphabetically (except pp_SecureHash)
  * 2. Concatenate as key=value&key=value&...
  * 3. Append Integrity Salt (pp_Password) at the end
- * 4. Apply SHA-256, convert to HEX, convert to UPPER CASE
+ * 4. SHA-256 → HEX → UPPER CASE
  */
 function generateSecureHash(request: Record<string, string>, secretKey: string): string {
   const sortedKeys = Object.keys(request).sort();
@@ -45,60 +45,55 @@ function generateTxnRef(): string {
   return `JC${ts}${rand}`;
 }
 
-/**
- * JazzCash pp_BillReference must be alphanumeric only, max 20 chars.
- * Strip hyphens from UUIDs and truncate to 20 characters.
- */
 function sanitizeBillRef(ref: string): string {
   return ref.replace(/[^a-zA-Z0-9]/g, "").substring(0, 20).toUpperCase();
 }
 
+/**
+ * REST v1.1 Mobile Account API (Daraz-style).
+ * Request body matches the JazzCash REST v1.1 specification exactly.
+ */
 async function initiatePayment(params: InitiateParams, credentials: DecryptedCredentials): Promise<InitiateResult> {
   const txnRefNo = generateTxnRef();
   const txnDateTime = formatDate();
 
-  // Always send amount in paisas/minor units (×100)
+  // Amount in paisas (×100)
   const amount = String(Math.round(params.amount * 100));
 
+  const description = params.description.replace(/[^a-zA-Z0-9 ]/g, "").substring(0, 30);
+
   const request: Record<string, string> = {
-    pp_Version: JC_VERSION,
-    pp_TxnType: "MWALLET",
     pp_Language: "EN",
     pp_MerchantID: credentials.merchantId,
+    pp_SubMerchantID: "",
     pp_Password: credentials.secretKey,
     pp_TxnRefNo: txnRefNo,
+    pp_MobileNumber: params.customerMobile ?? "",
+    pp_CNIC: "",
     pp_Amount: amount,
+    pp_DiscountedAmount: "",
     pp_TxnCurrency: "PKR",
     pp_TxnDateTime: txnDateTime,
     pp_BillReference: sanitizeBillRef(params.orderRef),
-    pp_Description: params.description.replace(/[^a-zA-Z0-9 ]/g, "").substring(0, 30),
-    pp_ReturnURL: params.returnUrl,
+    pp_Description: description,
+    pp_TxnExpiryDateTime: formatExpiryDate(),
+    ppmpf_1: "",
+    ppmpf_2: "",
+    ppmpf_3: "",
+    ppmpf_4: "",
+    ppmpf_5: "",
   };
-
-  // Add v2.0-specific fields
-  if (isV2Url(credentials.apiUrl)) {
-    request.pp_TxnExpiryDateTime = formatExpiryDate();
-    request.pp_IsRegisteredCustomer = "No";
-  }
-
-  // ppmpf_1 = customer mobile number (required for MWALLET)
-  // NOTE: ppmpf_2+ are intentionally omitted — JazzCash v1.1 rejects them
-  if (params.customerMobile) request.ppmpf_1 = params.customerMobile;
 
   const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 
-  const paymentRequest = { ...request, pp_SecureHash };
-
   console.log("[JazzCash] Sending to:", credentials.apiUrl);
-  console.log("[JazzCash] ppmpf_1:", request["ppmpf_1"] ?? "(NOT SET)");
-  console.log("[JazzCash] ppmpf_2:", request["ppmpf_2"] ?? "(NOT SET)");
-  console.log("[JazzCash] pp_Version:", request["pp_Version"]);
+  console.log("[JazzCash] pp_MobileNumber:", request["pp_MobileNumber"]);
   console.log("[JazzCash] pp_Amount:", request["pp_Amount"]);
 
   const response = await fetch(credentials.apiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(paymentRequest),
+    body: JSON.stringify({ ...request, pp_SecureHash }),
   });
 
   if (!response.ok) {
@@ -112,8 +107,6 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
 
   const data = await response.json() as Record<string, unknown>;
 
-  const redirectUrl = typeof data.pp_RedirectURL === "string" ? data.pp_RedirectURL : "";
-
   if (data.pp_ResponseCode !== "000") {
     const errorMsg = typeof data.pp_ResponseMessage === "string" ? data.pp_ResponseMessage : "JazzCash payment initiation failed";
     console.log("[JazzCash] FAILED. Response code:", data["pp_ResponseCode"], "Message:", data["pp_ResponseMessage"]);
@@ -121,12 +114,10 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     throw new AppError(errorMsg, 400, "GATEWAY_REJECTED");
   }
 
-  if (!redirectUrl) {
-    console.log("[JazzCash] MISSING redirect URL. Full response:", JSON.stringify(data));
-    throw new AppError("JazzCash did not return a redirect URL", 502, "GATEWAY_MISSING_URL");
-  }
+  // REST v1.1 Mobile Account API: no redirect URL; MPIN sent directly to customer's phone
+  console.log("[JazzCash] SUCCESS. Response:", JSON.stringify(data));
 
-  return { gatewayTxnId: txnRefNo, redirectUrl, rawResponse: data };
+  return { gatewayTxnId: txnRefNo, rawResponse: data };
 }
 
 async function verifyPayment(params: VerifyParams, credentials: DecryptedCredentials): Promise<boolean> {

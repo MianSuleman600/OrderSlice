@@ -99,7 +99,24 @@ export class PaymentService {
         credentials,
       );
 
+      if (result.redirectUrl) {
+        // Hosted checkout flow — mark pending, frontend will redirect
+        await PaymentRepository.updateTransaction(transaction.id, {
+          transactionId: result.gatewayTxnId,
+          gatewayResponse: result.rawResponse as any,
+        });
+
+        return {
+          transactionId: transaction.id,
+          gatewayTxnId: result.gatewayTxnId,
+          redirectUrl: result.redirectUrl,
+        };
+      }
+
+      // Synchronous flow (e.g. JazzCash Mobile Account API) — payment already completed
       await PaymentRepository.updateTransaction(transaction.id, {
+        status: "succeeded",
+        processedAt: new Date(),
         transactionId: result.gatewayTxnId,
         gatewayResponse: result.rawResponse as any,
       });
@@ -107,7 +124,6 @@ export class PaymentService {
       return {
         transactionId: transaction.id,
         gatewayTxnId: result.gatewayTxnId,
-        redirectUrl: result.redirectUrl,
       };
     } catch (error) {
       await PaymentRepository.updateTransaction(transaction.id, {

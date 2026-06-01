@@ -25,7 +25,7 @@ export interface InitiateParams {
 
 export interface InitiateResult {
   gatewayTxnId: string;
-  redirectUrl: string;
+  redirectUrl?: string;
   rawResponse: Record<string, unknown>;
 }
 
