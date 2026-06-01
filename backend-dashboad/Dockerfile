@@ -3,11 +3,10 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --include=dev
-
-# Prisma pehle copy karo, phir generate karo
+# Prisma pehle copy karo taake npm ci postinstall script execute kar sake
 COPY prisma ./prisma
-RUN npx prisma generate
+
+RUN npm ci --include=dev
 
 COPY . .
 
