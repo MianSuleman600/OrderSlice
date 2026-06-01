@@ -20,7 +20,7 @@ RUN npm ci --ignore-scripts --include=dev
 # Copy remaining source
 COPY . .
 
-# Generate Prisma client (dummy DATABASE_URL needed for prisma.config.ts, client gen doesn't connect)
+# Generate Prisma client & build TypeScript
 ARG DIRECT_URL=postgresql://dummy:dummy@localhost:5432/dummy
 RUN npx prisma generate && npx tsc
 
@@ -40,16 +40,14 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/generated ./generated
 COPY --from=builder /app/prisma ./prisma
 
-# Startup script — runs migration then starts server
-RUN printf '#!/bin/sh\nnpx prisma migrate deploy 2>&1 || echo "Migration skipped or failed — continuing..."\nexec node dist/server.js\n' > /usr/local/bin/start.sh && chmod +x /usr/local/bin/start.sh
-
-# Switch to non-root user
-USER orderslice
+# Explicit port
+ENV PORT=4000
+ENV NODE_ENV=production
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://localhost:4000/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://localhost:4000/health || exit 1
 
 EXPOSE 4000
 
-CMD ["/usr/local/bin/start.sh"]
+CMD ["node", "dist/server.js"]
