@@ -11,10 +11,13 @@ RUN npm ci --include=dev
 
 COPY . .
 
+# CRITICAL: Generate the Prisma Client inside the container before compiling TypeScript
+RUN npx prisma generate
+
+# Compile TypeScript (compiles both the app and the freshly generated client)
 RUN npx tsc --noEmitOnError 2>&1 || (echo "TSC FAILED" && exit 1)
-# Prisma 7 runtime needs the raw .ts source files alongside compiled .js
-# Copy originals over tsc output so both .js and .ts exist in dist/generated/
-RUN cp -r generated/prisma/internal/*.ts dist/generated/prisma/internal/
+
+# Ensure the server build file exists
 RUN test -f dist/server.js || (echo "dist/server.js MISSING" && exit 1)
 
 
@@ -39,5 +42,6 @@ ENV NODE_ENV=production
 EXPOSE ${PORT:-4000}
 
 CMD ["node", "dist/server.js"]
+
 
 
