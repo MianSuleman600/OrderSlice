@@ -1,20 +1,9 @@
 import type { Request, Response } from "express";
 import { PaymentRepository } from "./payment.repository.js";
-import { decrypt, verifyHMAC } from "./encryption.service.js";
-import { GatewayAdapterRegistry } from "./gateway.adapter.js";
-
-function getDecryptedSecretKey(config: { encryptedSecretKey?: string | null; encryptedWebhookSecret?: string | null }): string | null {
-  try {
-    if (config.encryptedSecretKey) return decrypt(config.encryptedSecretKey);
-    if (config.encryptedWebhookSecret) return decrypt(config.encryptedWebhookSecret);
-    return null;
-  } catch {
-    return null;
-  }
-}
+import { GatewayAdapterRegistry, resolveCredentials } from "./gateway.adapter.js";
 
 export async function handleJazzCashWebhook(req: Request, res: Response) {
-  const { pp_TxnRefNo, pp_ResponseCode, pp_ResponseMessage, pp_SecureHash, pp_Amount } = req.body;
+  const { pp_TxnRefNo, pp_ResponseCode, pp_ResponseMessage, pp_SecureHash } = req.body;
 
   if (!pp_TxnRefNo || !pp_SecureHash) {
     return res.status(400).json({ success: false, message: "Missing required parameters" });
@@ -30,23 +19,34 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
       return res.status(200).json({ success: true, message: "Already processed" });
     }
 
-    const config = await PaymentRepository.getGatewayConfig(transaction.shopId, transaction.provider);
-    if (!config) {
-      return res.status(500).json({ success: false, message: "Gateway not configured for this shop" });
+    const adapter = GatewayAdapterRegistry.get(transaction.provider);
+    const credentials = await resolveCredentials(transaction.shopId, transaction.provider);
+
+    // Verify signature locally
+    const isLocallyVerified = await adapter.verifyPayment(
+      {
+        gatewayTxnId: pp_TxnRefNo,
+        rawData: req.body,
+      },
+      credentials
+    );
+
+    if (!isLocallyVerified) {
+      // Fallback: check status via S2S API
+      const statusResult = await adapter.checkStatus(pp_TxnRefNo, credentials);
+      if (!statusResult.isSettled) {
+        return res.status(403).json({ success: false, message: "Invalid signature or payment failed" });
+      }
+
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "succeeded",
+        processedAt: new Date(),
+        gatewayResponse: (req.body ?? statusResult.gatewayData) as any,
+      });
+      return res.status(200).json({ success: true });
     }
 
-    const secretKey = getDecryptedSecretKey(config);
-    if (!secretKey) {
-      return res.status(500).json({ success: false, message: "Gateway credentials missing" });
-    }
-
-    const hashData = `${pp_TxnRefNo}&${pp_ResponseCode}`;
-    const expectedHash = verifyHMAC(hashData, pp_SecureHash, secretKey);
-
-    if (!expectedHash) {
-      return res.status(403).json({ success: false, message: "Invalid signature" });
-    }
-
+    // Signature matched
     if (pp_ResponseCode === "000") {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "succeeded",
@@ -69,9 +69,8 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
 
 export async function handleEasyPaisaWebhook(req: Request, res: Response) {
   const signature = req.headers["x-signature"] as string;
-  const rawBody = JSON.stringify(req.body);
-
   const { orderRef, status, transactionRef } = req.body;
+
   if (!orderRef) {
     return res.status(400).json({ status: "FAIL", message: "Missing order reference" });
   }
@@ -86,19 +85,35 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
       return res.status(200).json({ status: "OK", message: "Already processed" });
     }
 
-    const config = await PaymentRepository.getGatewayConfig(transaction.shopId, transaction.provider);
-    if (!config) {
-      return res.status(500).json({ status: "FAIL", message: "Gateway not configured for this shop" });
-    }
+    const adapter = GatewayAdapterRegistry.get(transaction.provider);
+    const credentials = await resolveCredentials(transaction.shopId, transaction.provider);
 
-    const secretKey = getDecryptedSecretKey(config);
-    if (secretKey && signature) {
-      const isValid = verifyHMAC(rawBody, signature, secretKey);
-      if (!isValid) {
-        return res.status(403).json({ status: "FAIL", message: "Invalid signature" });
+    // Verify signature locally
+    const isLocallyVerified = await adapter.verifyPayment(
+      {
+        gatewayTxnId: orderRef,
+        rawData: { ...req.body, signature },
+      },
+      credentials
+    );
+
+    if (!isLocallyVerified) {
+      // Fallback: check status via S2S API
+      const statusResult = await adapter.checkStatus(orderRef, credentials);
+      if (!statusResult.isSettled) {
+        return res.status(403).json({ status: "FAIL", message: "Invalid signature or payment failed" });
       }
+
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "succeeded",
+        processedAt: new Date(),
+        transactionId: transactionRef ?? transaction.transactionId,
+        gatewayResponse: (req.body ?? statusResult.gatewayData) as any,
+      });
+      return res.status(200).json({ status: "OK", message: "IPN received" });
     }
 
+    // Signature matched
     if (status === "success" || status === "OK") {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "succeeded",
@@ -119,3 +134,4 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
     res.status(500).json({ status: "FAIL", message: "Processing error" });
   }
 }
+
