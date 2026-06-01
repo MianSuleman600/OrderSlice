@@ -78,6 +78,12 @@ export async function initQueues(): Promise<void> {
     inventoryQueue   = new Queue("inventory", opts) as unknown as QueueLike<InventoryQueueJob>;
     maintenanceQueue = new Queue("maintenance", opts) as unknown as QueueLike<MaintenanceQueueJob>;
 
+    // Prevent unhandled error events from crashing the process when Redis goes down
+    (orderQueue as any).on?.("error", (err: Error) => console.warn("[Queue:orders] Redis error:", err.message));
+    (reportQueue as any).on?.("error", (err: Error) => console.warn("[Queue:reports] Redis error:", err.message));
+    (inventoryQueue as any).on?.("error", (err: Error) => console.warn("[Queue:inventory] Redis error:", err.message));
+    (maintenanceQueue as any).on?.("error", (err: Error) => console.warn("[Queue:maintenance] Redis error:", err.message));
+
     queuesReady = true;
     console.info("[Queues] ✓ Redis connected — background jobs enabled");
 

@@ -52,6 +52,13 @@ export async function startWorkers(): Promise<void> {
 
     workers = [orderWorker, inventoryWorker, maintenanceWorker];
 
+    // Prevent unhandled error events from crashing the process when Redis goes down
+    workers.forEach((w) => {
+      w.on("error", (err) => {
+        console.warn(`[Worker:${w.name}] Redis connection error:`, err.message);
+      });
+    });
+
     await Promise.all(workers.map((w) => w.waitUntilReady()));
     console.info("[Workers] ✓ Queue workers registered and ready");
   } catch (err) {
