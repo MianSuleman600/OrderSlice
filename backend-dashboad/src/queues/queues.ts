@@ -43,10 +43,21 @@ export async function initQueues(): Promise<void> {
     const { redisConnection, defaultQueueOptions } = configModule;
 
     const Redis = (ioredisModule as any).default ?? ioredisModule;
-    const testClient = new Redis({
-      ...redisConnection,
-      lazyConnect:         true,
-      connectTimeout:      3_000,
+
+    // Use REDIS_URL directly if available, otherwise use parsed connection config
+    const { env: envConfig } = await import("../config/env.js");
+    const testConnOpts = envConfig.redis.url
+      ? envConfig.redis.url
+      : {
+          ...redisConnection,
+          lazyConnect:          true,
+          connectTimeout:       3_000,
+          maxRetriesPerRequest: 1,
+        };
+
+    const testClient = new Redis(testConnOpts, {
+      lazyConnect:          true,
+      connectTimeout:       3_000,
       maxRetriesPerRequest: 1,
     }) as { connect: () => Promise<void>; ping: () => Promise<string>; quit: () => Promise<void> };
 

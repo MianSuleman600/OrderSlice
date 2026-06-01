@@ -10,12 +10,33 @@ import { env } from "../config/env.js";
 // We export the config here; the actual Redis instance is created lazily
 // in queues.ts only when Redis is actually available.
 
-export const redisConnection = {
-  host:                env.redis.host,
-  port:                env.redis.port,
-  password:            env.redis.password || undefined,
-  maxRetriesPerRequest: null as null,  // Required by BullMQ
-};
+// When REDIS_URL is available (e.g. on Railway), parse it into ioredis config.
+// Otherwise, fall back to individual host/port/password values.
+function buildRedisConnection(): Record<string, unknown> {
+  if (env.redis.url) {
+    try {
+      const parsed = new URL(env.redis.url);
+      return {
+        host:                 parsed.hostname,
+        port:                 parseInt(parsed.port, 10) || 6379,
+        password:             parsed.password || undefined,
+        username:             parsed.username || undefined,
+        maxRetriesPerRequest: null as null,
+      };
+    } catch {
+      // If URL parsing fails, fall through to host/port config
+    }
+  }
+
+  return {
+    host:                 env.redis.host,
+    port:                 env.redis.port,
+    password:             env.redis.password || undefined,
+    maxRetriesPerRequest: null as null,  // Required by BullMQ
+  };
+}
+
+export const redisConnection = buildRedisConnection();
 
 export const defaultQueueOptions = {
   defaultJobOptions: {
@@ -33,3 +54,4 @@ export const defaultQueueOptions = {
     },
   },
 };
+

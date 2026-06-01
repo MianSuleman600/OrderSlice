@@ -32,9 +32,11 @@ USER orderslice
 
 ENV NODE_ENV=production
 
-EXPOSE 4000
+# Railway dynamically assigns PORT — don't hardcode
+EXPOSE ${PORT:-4000}
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:${PORT:-4000}/health || exit 1
 
 CMD ["node", "dist/server.js"]
+

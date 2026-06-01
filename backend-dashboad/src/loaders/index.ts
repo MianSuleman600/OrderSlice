@@ -16,11 +16,22 @@ export async function initLoaders(app: Express): Promise<void> {
 
   app.use(errorMiddleware);
 
-  await testDatabaseConnection();
+  // Run DB and queue init — but don't let them block server startup
+  // If they fail, the server still starts (health endpoint will catch it)
+  try {
+    await testDatabaseConnection();
+  } catch (err) {
+    console.error("[Loaders] ✗ Database connection failed at startup:", err);
+    // Don't throw — let server start so Railway proxy can connect
+  }
+
+  // Queue init is non-critical — run in background
+  initQueues().catch((err) => {
+    console.warn("[Loaders] ⚠ Queue initialization failed:", err);
+  });
 
   CronService.init();
 
-  initQueues();
-
   console.info("[Loaders] ✓ All loaders initialized");
 }
+

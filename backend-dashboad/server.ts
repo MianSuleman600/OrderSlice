@@ -31,11 +31,12 @@ async function start(): Promise<void> {
   // Initialize all loaders (middleware, routes, DB test, cron)
   await initLoaders(app);
 
-  const server = app.listen(env.port, () => {
-    console.info(`[Server] ✓ Listening on http://localhost:${env.port}`);
+  const host = "0.0.0.0";
+  const server = app.listen(env.port, host, () => {
+    console.info(`[Server] ✓ Listening on http://${host}:${env.port}`);
     console.info(`[Server]   Environment: ${env.nodeEnv}`);
-    console.info(`[Server]   Health:      http://localhost:${env.port}/health`);
-    console.info(`[Server]   API Docs:    http://localhost:${env.port}/api-docs`);
+    console.info(`[Server]   Health:      http://${host}:${env.port}/health`);
+    console.info(`[Server]   API Docs:    http://${host}:${env.port}/api-docs`);
   });
 
   initSocketServer(server);

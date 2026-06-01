@@ -5,11 +5,18 @@ import pg from "pg";
 
 const { Pool } = pg;
 
+// In production, prefer DATABASE_URL (Supabase pooler, port 6543) over
+// DIRECT_URL (port 5432) which may be unreachable from Railway's network.
+const connectionString = env.isProd
+  ? env.database.url
+  : (env.database.directUrl ?? env.database.url);
+
 const pool = new Pool({
-  connectionString: env.database.directUrl ?? env.database.url,
+  connectionString,
   max: 10,
   connectionTimeoutMillis: 10000,
   idleTimeoutMillis: 30000,
+  ssl: env.isProd ? { rejectUnauthorized: false } : undefined,
 });
 
 const adapter = new PrismaPg(pool);
