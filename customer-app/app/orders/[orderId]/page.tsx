@@ -6,9 +6,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Phone, ShoppingBag, MapPin, CheckCircle2, Circle, XCircle,
   Package, Truck, CookingPot, ThumbsUp, Clock, CreditCard, AlertCircle, ChevronRight,
-  FileText, Share2, Mail, Wallet, Landmark, ExternalLink,
+  FileText, Share2, Mail, Wallet, Landmark, ExternalLink, Smartphone,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import toast from 'react-hot-toast';
 import { useOrderById, usePaymentStatus, useInitiatePayment, useConfirmPayment } from '@/features/orders/hooks/useOrders';
 import { useQueryClient } from '@tanstack/react-query';
 import { ORDER_STATUS_STEPS, ORDER_STATUS_LABELS } from '@/features/orders/types';
@@ -324,6 +325,9 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
   const initiatePayment = useInitiatePayment();
   const confirmPayment = useConfirmPayment();
 
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [validationError, setValidationError] = useState('');
+
   const txnRef = searchParams.get('txnRef');
 
   useEffect(() => {
@@ -346,11 +350,33 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
   const providerLabel = PAYMENT_LABELS[paymentType] ?? paymentType;
   const Icon = PAYMENT_ICONS[paymentType] ?? CreditCard;
 
+  const showMobileInput = (paymentType === 'jazzcash' || paymentType === 'easypaisa') && (isPending || isFailed);
+
   const handlePay = async () => {
+    if (showMobileInput) {
+      const sanitized = mobileNumber.replace(/\D/g, '');
+      const isValid = (sanitized.startsWith('03') && sanitized.length === 11) || 
+                      (sanitized.startsWith('3') && sanitized.length === 10);
+      
+      if (!isValid) {
+        setValidationError('Please enter a valid 11-digit mobile number (e.g. 03XXXXXXXXX)');
+        return;
+      }
+      setValidationError('');
+    }
+
     initiatePayment.mutate({
       orderId,
       provider: paymentType,
       returnUrl: `${window.location.origin}/orders/${orderId}`,
+      customerMobile: mobileNumber || undefined,
+    }, {
+      onSuccess: (result) => {
+        refetchPayment();
+        if (!result?.redirectUrl) {
+          toast.success("Payment request sent successfully!");
+        }
+      }
     });
   };
 
@@ -372,19 +398,39 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
 
   return (
     <div className={cn(
-      'rounded-2xl border p-5 shadow-sm',
+      'relative overflow-hidden rounded-2xl border p-5 shadow-sm transition-all duration-300',
       isSuccessful ? 'border-green-100 bg-green-50' :
       isFailed ? 'border-red-100 bg-red-50' :
       `${brandColor.border} ${brandColor.bg}`
     )}>
+      {/* Dynamic Synchronous Processing MPIN Waiting State overlay */}
+      {initiatePayment.isPending && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/95 p-6 text-center backdrop-blur-sm animate-in fade-in zoom-in duration-300">
+          <div className="relative mb-4 flex items-center justify-center">
+            {/* Outer spinning ring */}
+            <div className="h-14 w-14 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" />
+            {/* Inner pulsing smartphone icon */}
+            <Smartphone className="absolute h-5 w-5 text-orange-500 animate-pulse" />
+          </div>
+          <h4 className="text-base font-bold text-neutral-900">Waiting for MPIN Confirmation...</h4>
+          <p className="mt-1 max-w-xs text-xs text-neutral-500 leading-relaxed">
+            A secure payment request has been sent to <span className="font-bold text-neutral-800">{mobileNumber || "your mobile number"}</span>. Please unlock your phone to complete the transaction of Rs. {Number(totalAmount).toLocaleString()}.
+          </p>
+          <div className="mt-4 rounded-lg bg-orange-50 px-3 py-1.5 text-[11px] font-medium text-orange-700 animate-pulse">
+            Keep your phone nearby. Do not close or refresh this page.
+          </div>
+        </div>
+      )}
+
+      {/* Main Payment Section */}
       <div className="flex items-center gap-3 mb-3">
         <div className={cn(
-          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all duration-300',
           isSuccessful ? 'bg-green-100 text-green-600' :
           isFailed ? 'bg-red-100 text-red-600' :
           brandColor.iconBg
         )}>
-          {isSuccessful ? <CheckCircle2 className="h-5 w-5" /> :
+          {isSuccessful ? <CheckCircle2 className="h-5 w-5 animate-bounce" /> :
            isFailed ? <XCircle className="h-5 w-5" /> :
            <Icon className={cn('h-5 w-5', brandColor.iconText)} />}
         </div>
@@ -394,13 +440,70 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
         </div>
       </div>
 
-      <div className="flex items-center justify-between">
+      {/* Mobile Wallet Form & Instructions */}
+      {showMobileInput && (
+        <div className="my-4 border-t border-neutral-100/60 pt-4">
+          <label htmlFor="wallet-mobile" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-neutral-500 uppercase tracking-wide">
+            <Smartphone className="h-3.5 w-3.5 text-neutral-400" /> JazzCash Wallet Number
+          </label>
+          <div className="relative rounded-xl shadow-sm">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+              <span className="text-sm text-neutral-400 font-medium">🇵🇰 +92</span>
+            </div>
+            <input
+              id="wallet-mobile"
+              type="tel"
+              inputMode="numeric"
+              value={mobileNumber}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, '').slice(0, 11);
+                setMobileNumber(val);
+                if (validationError) setValidationError('');
+              }}
+              placeholder="3XXXXXXXXX"
+              className={cn(
+                "w-full rounded-xl border bg-neutral-50 py-3 pl-16 pr-4 text-sm text-neutral-800 outline-none transition-all placeholder:text-neutral-300",
+                validationError ? "border-red-300 focus:border-red-400 focus:ring-red-500/10" : "border-neutral-100 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10"
+              )}
+            />
+          </div>
+          {validationError && (
+            <p className="mt-1 text-xs text-red-500 font-medium">{validationError}</p>
+          )}
+
+          {/* Daraz-style dynamic elegant steps */}
+          <div className="mt-4 rounded-xl bg-neutral-50/50 border border-neutral-100 p-3.5 space-y-2.5">
+            <p className="text-[11px] font-bold text-neutral-600 uppercase tracking-wider">Payment Instructions</p>
+            <div className="flex gap-2">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[10px] font-bold text-orange-600">1</div>
+              <div className="text-xs text-neutral-600 leading-relaxed">
+                <span className="font-semibold text-neutral-800">For Jazz & Warid Networks:</span> Unlock your phone and you will receive a secure MPIN Input Prompt automatically.
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[10px] font-bold text-orange-600">2</div>
+              <div className="text-xs text-neutral-600 leading-relaxed">
+                <span className="font-semibold text-neutral-800">For Other Networks:</span> Log-in to your <span className="font-semibold">JazzCash App</span>, check pending approvals, and input your MPIN.
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-[10px] font-bold text-orange-600">3</div>
+              <div className="text-xs text-neutral-500 leading-relaxed">
+                Ensure your JazzCash wallet account is active, unlocked, and has sufficient balance.
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Card Footer (Amount and Button) */}
+      <div className="flex items-center justify-between mt-2 pt-2 border-t border-neutral-100/40">
         <div>
           <p className="text-lg font-bold text-neutral-900">Rs. {Number(totalAmount).toLocaleString()}</p>
           <p className="text-xs mt-0.5">
-            {isSuccessful && <span className="text-green-600 font-medium">Paid successfully</span>}
-            {isPending && <span className="text-amber-600 font-medium">Awaiting payment</span>}
-            {isFailed && <span className="text-red-600 font-medium">Payment failed</span>}
+            {isSuccessful && <span className="text-green-600 font-semibold flex items-center gap-1">Paid successfully</span>}
+            {isPending && !initiatePayment.isPending && <span className="text-amber-600 font-medium">Awaiting payment</span>}
+            {isFailed && <span className="text-red-600 font-semibold">Payment failed</span>}
           </p>
           {paymentStatus?.transaction?.transactionId && isSuccessful && (
             <p className="mt-0.5 text-xs text-neutral-500 font-mono">Ref: {paymentStatus.transaction.transactionId.slice(-12)}</p>
@@ -412,19 +515,12 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
             onClick={handlePay}
             disabled={initiatePayment.isPending}
             className={cn(
-              'shrink-0 rounded-full px-5 py-2.5 text-sm font-semibold text-white transition disabled:opacity-50',
-              isFailed ? 'bg-red-600 hover:bg-red-700' : 'bg-orange-500 hover:bg-orange-600'
+              'shrink-0 rounded-full px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition disabled:opacity-50',
+              isFailed ? 'bg-red-600 hover:bg-red-700 shadow-red-100' : 'bg-orange-500 hover:bg-orange-600 shadow-orange-100'
             )}
           >
             {initiatePayment.isPending ? 'Processing…' : isFailed ? 'Pay Again' : 'Pay Now'}
           </button>
-        )}
-
-        {isPending && !txnRef && (
-          <div className="text-xs text-amber-600 flex items-center gap-1">
-            <ExternalLink className="h-3 w-3" />
-            You will be redirected to {paymentType === 'jazzcash' ? 'JazzCash' : 'EasyPaisa'} to pay
-          </div>
         )}
       </div>
     </div>

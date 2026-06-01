@@ -49,6 +49,21 @@ function sanitizeBillRef(ref: string): string {
   return ref.replace(/[^a-zA-Z0-9]/g, "").substring(0, 20).toUpperCase();
 }
 
+function formatPakistaniMobile(mobile?: string): string {
+  if (!mobile) return "";
+  // Keep only digits
+  let digits = mobile.replace(/\D/g, "");
+  // If it starts with 923, replace 92 with 0
+  if (digits.startsWith("923") && digits.length === 12) {
+    digits = "0" + digits.substring(2);
+  }
+  // If it starts with 3, prepend 0
+  if (digits.startsWith("3") && digits.length === 10) {
+    digits = "0" + digits;
+  }
+  return digits;
+}
+
 /**
  * REST v1.1 Mobile Account API (Daraz-style).
  * Request body matches the JazzCash REST v1.1 specification exactly.
@@ -68,7 +83,7 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     pp_SubMerchantID: "",
     pp_Password: credentials.secretKey,
     pp_TxnRefNo: txnRefNo,
-    pp_MobileNumber: params.customerMobile ?? "",
+    pp_MobileNumber: formatPakistaniMobile(params.customerMobile),
     pp_CNIC: "",
     pp_Amount: amount,
     pp_DiscountedAmount: "",
@@ -77,11 +92,6 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     pp_BillReference: sanitizeBillRef(params.orderRef),
     pp_Description: description,
     pp_TxnExpiryDateTime: formatExpiryDate(),
-    ppmpf_1: "",
-    ppmpf_2: "",
-    ppmpf_3: "",
-    ppmpf_4: "",
-    ppmpf_5: "",
   };
 
   const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
