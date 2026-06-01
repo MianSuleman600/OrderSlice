@@ -49,9 +49,9 @@ export const shopService = {
       return filedogResponse.data;
     }
 
-    const response = await apiClient.post('/upload/image', formData, {
+    const response = await apiClient.post('/upload/image?folder=shop-branding', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
-    return response.data;
+    return response.data.data;
   },
 };
