@@ -44,11 +44,14 @@ async function start(): Promise<void> {
 
   // 2. Start listening IMMEDIATELY so Railway's healthcheck can connect
   const host = "0.0.0.0";
-  const server = app.listen(env.port, host, () => {
-    console.info(`[Server] ✓ Listening on http://${host}:${env.port}`);
+  // FORCE process.env.PORT to take absolute priority
+  const port = Number(process.env.PORT || env.port || 4000); 
+
+  const server = app.listen(port, host, () => {
+    console.info(`[Server] ✓ Listening on http://${host}:${port}`);
     console.info(`[Server]   Environment: ${env.nodeEnv}`);
-    console.info(`[Server]   Health:      http://${host}:${env.port}/health`);
-    console.info(`[Server]   API Docs:    http://${host}:${env.port}/api-docs`);
+    console.info(`[Server]   Health:      http://${host}:${port}/health`);
+    console.info(`[Server]   API Docs:    http://${host}:${port}/api-docs`);
   });
 
   initSocketServer(server);
