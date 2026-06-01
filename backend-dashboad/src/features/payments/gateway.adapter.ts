@@ -1,6 +1,7 @@
 import { decrypt } from "./encryption.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { PaymentRepository } from "./payment.repository.js";
+import { env } from "../../config/env.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export interface DecryptedCredentials {
@@ -103,14 +104,10 @@ export async function resolveCredentials(shopId: string, provider: PaymentGatewa
 
 function getDefaultApiUrl(provider: PaymentGatewayProvider, isTestMode: boolean): string {
   if (provider === "jazzcash") {
-    return isTestMode
-      ? "https://sandbox.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction"
-      : "https://production.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction";
+    return isTestMode ? env.payment.jazzcash.sandboxApiUrl : env.payment.jazzcash.prodApiUrl;
   }
   if (provider === "easypaisa") {
-    return isTestMode
-      ? "https://sandbox.easypaisa.com.pk/ejab/merchant/initiate"
-      : "https://production.easypaisa.com.pk/ejab/merchant/initiate";
+    return isTestMode ? env.payment.easypaisa.sandboxApiUrl : env.payment.easypaisa.prodApiUrl;
   }
   return "";
 }

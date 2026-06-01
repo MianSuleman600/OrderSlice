@@ -57,13 +57,17 @@ const envSchema = z.object({
   ADMIN_AUTO_APPROVE_SHOPS:   z.string().optional(),
 
   // ── Payment Gateways ────────────────────────────────────────────────────
-  JAZZCASH_MERCHANT_ID: z.string().optional(),
-  JAZZCASH_SECRET_KEY:  z.string().optional(),
-  JAZZCASH_API_URL:     z.string().optional(),
+  JAZZCASH_MERCHANT_ID:      z.string().optional(),
+  JAZZCASH_SECRET_KEY:       z.string().optional(),
+  // Old name (keep for backward compat)
+  JAZZCASH_API_URL:          z.string().optional(),
+  JAZZCASH_SANDBOX_API_URL:  z.string().optional(),
+  JAZZCASH_PROD_API_URL:     z.string().optional(),
 
-  EASYPAISA_MERCHANT_ID: z.string().optional(),
-  EASYPAISA_SECRET_KEY:  z.string().optional(),
-  EASYPAISA_API_URL:     z.string().optional(),
+  EASYPAISA_MERCHANT_ID:      z.string().optional(),
+  EASYPAISA_SECRET_KEY:       z.string().optional(),
+  EASYPAISA_SANDBOX_API_URL:  z.string().optional(),
+  EASYPAISA_PROD_API_URL:     z.string().optional(),
 
   PAYMENT_ENCRYPTION_KEY: z.string().optional(),
 
@@ -163,16 +167,18 @@ export const env = {
   payment: {
     encryptionKey: v.PAYMENT_ENCRYPTION_KEY || "dev-encryption-key-change-in-prod-32bytes!",
     jazzcash: {
-      merchantId:  v.JAZZCASH_MERCHANT_ID,
-      secretKey:   v.JAZZCASH_SECRET_KEY,
-      apiUrl:      v.JAZZCASH_API_URL ?? "https://sandbox.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction",
-      isConfigured: !!(v.JAZZCASH_MERCHANT_ID && v.JAZZCASH_SECRET_KEY),
+      merchantId:     v.JAZZCASH_MERCHANT_ID,
+      secretKey:      v.JAZZCASH_SECRET_KEY,
+      sandboxApiUrl:  v.JAZZCASH_SANDBOX_API_URL || v.JAZZCASH_API_URL || "https://sandbox.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction",
+      prodApiUrl:     v.JAZZCASH_PROD_API_URL || "https://payments.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction",
+      isConfigured:   !!(v.JAZZCASH_MERCHANT_ID && v.JAZZCASH_SECRET_KEY),
     },
     easypaisa: {
-      merchantId:  v.EASYPAISA_MERCHANT_ID,
-      secretKey:   v.EASYPAISA_SECRET_KEY,
-      apiUrl:      v.EASYPAISA_API_URL ?? "https://sandbox.easypaisa.com.pk/ejab/merchant/initiate",
-      isConfigured: !!(v.EASYPAISA_MERCHANT_ID && v.EASYPAISA_SECRET_KEY),
+      merchantId:     v.EASYPAISA_MERCHANT_ID,
+      secretKey:      v.EASYPAISA_SECRET_KEY,
+      sandboxApiUrl:  v.EASYPAISA_SANDBOX_API_URL ?? "https://sandbox.easypaisa.com.pk/ejab/merchant/initiate",
+      prodApiUrl:     v.EASYPAISA_PROD_API_URL ?? "https://easypaisa.com.pk/ejab/merchant/initiate",
+      isConfigured:   !!(v.EASYPAISA_MERCHANT_ID && v.EASYPAISA_SECRET_KEY),
     },
     payout: {
       minThreshold: v.PAYOUT_MIN_THRESHOLD,

@@ -58,9 +58,12 @@ export function setupRoutes(app: Express): void {
   app.use("/api/v1", publicInviteRouter);
   app.use("/api/v1/reviews", publicReviewsRouter);
 
-  // ── Payment webhooks (no auth, raw body) ───────────────────────────────────
-  app.post("/api/v1/webhooks/jazzcash",   asyncHandler(handleJazzCashWebhook));
-  app.post("/api/v1/webhooks/easypaisa",  asyncHandler(handleEasyPaisaWebhook));
+  // ── Payment webhooks (no auth) ─────────────────────────────────────────────
+  app.post("/api/v1/webhooks/jazzcash",         asyncHandler(handleJazzCashWebhook));
+  app.post("/api/v1/webhooks/easypaisa",        asyncHandler(handleEasyPaisaWebhook));
+  // Legacy webhook paths (registered in some JazzCash merchant portals)
+  app.post("/api/payments/jazzcash-webhook",    asyncHandler(handleJazzCashWebhook));
+  app.post("/api/payments/easypaisa-webhook",   asyncHandler(handleEasyPaisaWebhook));
 
   // ── Customer routes (must mount BEFORE owner catch-all) ────────────────────
   app.use("/api/v1/customer", customerRouter);
