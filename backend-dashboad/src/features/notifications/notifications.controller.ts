@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { AppError } from "../../utils/AppError.js";
+import { QuotaService } from "../../services/quota.service.js";
 import NotificationsService from "./notifications.service.js";
 import CustomerNotificationsService from "../../customer/notifications/notifications.service.js";
 import {
@@ -41,6 +42,8 @@ export const markAllNotificationsRead = async (req: Request, res: Response) => {
 
 export const sendToCustomers = async (req: Request, res: Response) => {
   if (!req.shopId) throw new AppError("Missing shop context", 400);
+
+  await QuotaService.assertFeatureEnabled(req.shopId, "pushNotifications");
 
   const { title, message, imageUrl, deepLink } = sendToCustomersSchema.parse(req.body);
   const result = await CustomerNotificationsService.sendToCustomersOfShop(

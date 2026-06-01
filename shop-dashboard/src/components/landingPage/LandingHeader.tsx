@@ -10,6 +10,7 @@ import LanguageSwitcher from '@/src/components/LanguageSwitcher';
 const NAV_LINKS = [
   { key: "nav.dashboard",  href: "#dashboard"    },
   { key: "nav.features",   href: "#features"     },
+  { key: "nav.pricing",    href: "/pricing"      },
   { key: "nav.howItWorks", href: "#how-it-works" },
   { key: "nav.getAccess",  href: "#access"       },
 ];
@@ -70,15 +71,25 @@ export default function LandingHeader() {
         {/* Column 2 — Nav links (perfectly centred) */}
         {!isAuthRoute && (
           <nav className="header-nav">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.key}
-                href={link.href}
-                className="header-nav-link"
-              >
-                {t(link.key)}
-              </a>
-            ))}
+            {NAV_LINKS.map((link) =>
+              link.href.startsWith('/') ? (
+                <Link
+                  key={link.key}
+                  href={link.href}
+                  className="header-nav-link"
+                >
+                  {t(link.key)}
+                </Link>
+              ) : (
+                <a
+                  key={link.key}
+                  href={link.href}
+                  className="header-nav-link"
+                >
+                  {t(link.key)}
+                </a>
+              )
+            )}
           </nav>
         )}
 
@@ -139,48 +150,27 @@ export default function LandingHeader() {
           }}
         >
           <nav style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.key}
-                href={link.href}
-                onClick={() => setMobileOpen(false)}
-                style={{
-                  fontFamily: "DM Sans, Inter, sans-serif",
-                  fontSize: "15px",
-                  fontWeight: 500,
-                  color: "hsl(210 20% 20%)",
-                  textDecoration: "none",
-                  padding: "12px 0",
-                  borderBottom: "1px solid hsl(214 20% 94%)",
-                  display: "block",
-                }}
-              >
-                {t(link.key)}
-              </a>
-            ))}
-
-            <Link
-              href="/register"
-              onClick={() => setMobileOpen(false)}
-              style={{
-                marginTop: "14px",
-                display: "flex",
-                justifyContent: "center",
+            {NAV_LINKS.map((link) => {
+              const linkStyle: React.CSSProperties = {
                 fontFamily: "DM Sans, Inter, sans-serif",
-                fontWeight: 700,
-                fontSize: "14px",
-                textTransform: "uppercase",
-                letterSpacing: "0.07em",
-                color: "#fff",
-                background: "hsl(15 90% 52%)",
+                fontSize: "15px",
+                fontWeight: 500,
+                color: "hsl(210 20% 20%)",
                 textDecoration: "none",
-                padding: "13px 20px",
-                borderRadius: "10px",
-                boxShadow: "0 4px 14px hsl(15 90% 52% / 0.28)",
-              }}
-            >
-              {t('nav.registerShop')}
-            </Link>
+                padding: "12px 0",
+                borderBottom: "1px solid hsl(214 20% 94%)",
+                display: "block",
+              };
+              return link.href.startsWith('/') ? (
+                <Link key={link.key} href={link.href} onClick={() => setMobileOpen(false)} style={linkStyle}>
+                  {t(link.key)}
+                </Link>
+              ) : (
+                <a key={link.key} href={link.href} onClick={() => setMobileOpen(false)} style={linkStyle}>
+                  {t(link.key)}
+                </a>
+              );
+            })}
           </nav>
         </div>
       )}

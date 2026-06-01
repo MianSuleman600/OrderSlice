@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { useShop } from '@/src/features/auth/hooks/useShop';
+import type { PlanFeatures } from '@/src/features/auth/hooks/useShop';
 import { 
   BarChart3,
   Grid3x3,
@@ -30,13 +32,25 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard/settings', label: 'More', icon: MoreHorizontal },
 ];
 
+const FEATURE_GATES: Record<string, keyof PlanFeatures | null> = {
+  '/dashboard/reports': 'advancedReports',
+};
+
 export function MobileNav() {
   const pathname = usePathname();
+  const { shop } = useShop();
+  const features = shop?.planFeatures;
+
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    const gate = FEATURE_GATES[item.href];
+    if (!gate) return true;
+    return features?.[gate] ?? false;
+  });
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 lg:hidden bg-background/95 backdrop-blur-xl border-t border-border" aria-label="Mobile navigation">
       <div className="flex items-center justify-around h-14 sm:h-16 px-1" role="list">
-        {NAV_ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           const isActive = item.href === '/dashboard' 
             ? pathname === '/dashboard'

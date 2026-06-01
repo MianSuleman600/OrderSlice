@@ -47,7 +47,7 @@ export const AdminShopsRepository = {
         ...shopWithOwnerInclude,
         profile: true,
         settings: true,
-        ShopPlan: true,
+        subscription: true,
         PlanHistory: { orderBy: { createdAt: "desc" }, take: 20 },
         _count: { select: { orders: true, menuItems: true, banners: true, inventoryItems: true } },
       },

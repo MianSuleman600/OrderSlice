@@ -22,6 +22,7 @@
 import { supabase, supabaseAdmin } from "../../config/supabaseClient.js";
 import { prisma }                   from "../../config/prisma.js";
 import { AppError }                 from "../../utils/AppError.js";
+import { QuotaService }             from "../../services/quota.service.js";
 import { auditLog }                 from "./auth.audit.js";
 import { findUserByIdentity, createIdentity, findOrCreateUser } from "./auth.identity.js";
 import type { AuthError }           from "@supabase/supabase-js";
@@ -77,7 +78,7 @@ async function resolveSupabaseUid(email: string): Promise<string | null> {
  */
 async function registerOwnerWithExistingSupabaseUser(
   data:   RegisterOwnerDTO,
-  invite: { id: string; leadId: string; lead: { name: string; shopName: string; phone: string } },
+  invite: { id: string; leadId: string; lead: { name: string; shopName: string; phone: string; planId: string | null } },
 ): Promise<{ id: string; email: string }> {
   const supabaseUid = await resolveSupabaseUid(data.email);
   if (!supabaseUid) {
@@ -115,6 +116,14 @@ async function registerOwnerWithExistingSupabaseUser(
         },
       });
       shopId = shop.id;
+
+      await tx.subscription.create({
+        data: {
+          shopId:   shop.id,
+          planTier: (invite.lead.planId ?? "monthly") as "monthly" | "yearly" | "lifetime",
+          status:   "active",
+        },
+      });
 
       await tx.shopProfile.create({
         data: {
@@ -186,6 +195,7 @@ const SupabaseErrorCode = {
   EMAIL_NOT_CONFIRMED:        "email_not_confirmed",
   INVALID_CREDENTIALS:        "invalid_credentials",
   USER_ALREADY_EXISTS:        "user_already_exists",
+  EMAIL_EXISTS:               "email_exists",
   USER_NOT_FOUND:             "user_not_found",
   OVER_REQUEST_RATE_LIMIT:    "over_request_rate_limit",
   OVER_EMAIL_SEND_RATE_LIMIT: "over_email_send_rate_limit",
@@ -215,6 +225,7 @@ function parseSupabaseError(error: AuthError, context: ParseContext): AppError {
     case SupabaseErrorCode.INVALID_CREDENTIALS:
       return new AppError("Invalid email or password", 401);
     case SupabaseErrorCode.USER_ALREADY_EXISTS:
+    case SupabaseErrorCode.EMAIL_EXISTS:
       return new AppError("An account with this email already exists", 409);
     case SupabaseErrorCode.USER_NOT_FOUND:
       return new AppError("No account found with this email address", 404);
@@ -485,6 +496,14 @@ async function syncUserFromSupabase(
         data: { ownerId: profile.id, status: "active" },
       });
 
+      await tx.subscription.create({
+        data: {
+          shopId:   shop.id,
+          planTier: "monthly",
+          status:   "active",
+        },
+      });
+
       await tx.shopProfile.create({
         data: {
           shopId:       shop.id,
@@ -624,6 +643,23 @@ export async function login(
       shopId,
       ...(shopName ? { shopName } : {}),
     });
+
+    try {
+      const plan = await QuotaService.getEffectivePlan(shopId);
+      authUser.planFeatures = {
+        pushNotifications: plan.pushNotifications,
+        onlinePayments:    plan.onlinePayments,
+        advancedReports:   plan.advancedReports,
+        loyaltyProgram:    plan.loyaltyProgram,
+      };
+    } catch {
+      authUser.planFeatures = {
+        pushNotifications: false,
+        onlinePayments:    false,
+        advancedReports:   false,
+        loyaltyProgram:    false,
+      };
+    }
   }
 
   if (role === "customer") {
@@ -904,7 +940,7 @@ export async function registerOwner(
   // ── 1. Validate invite ─────────────────────────────────────────────────────
   const invite = await prisma.invite.findUnique({
     where:   { token: data.inviteToken },
-    include: { lead: { select: { name: true, shopName: true, email: true, phone: true } } },
+    include: { lead: { select: { name: true, shopName: true, email: true, phone: true, planId: true } } },
   });
 
   if (!invite)                       throw new AppError("Invalid or unrecognised invite token", 400);
@@ -945,7 +981,13 @@ export async function registerOwner(
   // If the Supabase auth user already exists (e.g. after DB reset), recover
   // by mirroring into Prisma instead of failing.
   const createErrorMessage = createError?.message?.toLowerCase() ?? "";
-  if (createError && createErrorMessage.includes("already exists")) {
+  const createErrorCode = (createError as { code?: string })?.code ?? "";
+  if (
+    createError &&
+    (createErrorMessage.includes("already registered") ||
+     createErrorMessage.includes("already exists") ||
+     createErrorCode === "email_exists")
+  ) {
     console.info(
       `[AUTH] registerOwner: recovering orphaned Supabase account email=${data.email}`,
     );
@@ -980,6 +1022,14 @@ export async function registerOwner(
       });
 
       shopId = shop.id;
+
+      await tx.subscription.create({
+        data: {
+          shopId:   shop.id,
+          planTier: (invite.lead.planId ?? "monthly") as "monthly" | "yearly" | "lifetime",
+          status:   "active",
+        },
+      });
 
       await tx.shopProfile.create({
         data: {
@@ -1400,6 +1450,24 @@ export async function getAuthUser(
         shopId,
         ...(shopName ? { shopName } : {}),
       });
+    }
+
+    const shopId = authUser.shopId!;
+    try {
+      const plan = await QuotaService.getEffectivePlan(shopId);
+      authUser.planFeatures = {
+        pushNotifications: plan.pushNotifications,
+        onlinePayments:    plan.onlinePayments,
+        advancedReports:   plan.advancedReports,
+        loyaltyProgram:    plan.loyaltyProgram,
+      };
+    } catch {
+      authUser.planFeatures = {
+        pushNotifications: false,
+        onlinePayments:    false,
+        advancedReports:   false,
+        loyaltyProgram:    false,
+      };
     }
   }
 

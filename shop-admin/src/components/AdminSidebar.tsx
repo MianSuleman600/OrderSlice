@@ -12,7 +12,6 @@ import {
   ReceiptText,
   ShoppingBag,
   Users,
-  BanknoteArrowUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
@@ -31,8 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/leads', label: 'Leads', icon: Users },
   { href: '/invitations', label: 'Invitations', icon: Mail },
   { href: '/shops', label: 'Shops', icon: Building2 },
-  { href: '/commission', label: 'Commission', icon: BanknoteArrowUp },
-  { href: '/payments', label: 'Payments', icon: CreditCard },
+  { href: '/subscriptions', label: 'Subscriptions', icon: CreditCard },
   { href: '/support', label: 'Support', icon: LifeBuoy },
 ];
 

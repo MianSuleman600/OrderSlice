@@ -15,6 +15,12 @@ export interface AuthUser {
   // Owner-only
   shopId?:   string;
   shopName?: string;
+  planFeatures?: {
+    pushNotifications: boolean;
+    onlinePayments:    boolean;
+    advancedReports:   boolean;
+    loyaltyProgram:    boolean;
+  };
 
   // Customer-only
   customerId?: string;

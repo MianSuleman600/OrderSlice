@@ -43,7 +43,6 @@ const shopProfileBaseSchema = z.object({
   ordersPausedAt: z.string().nullable().optional(),
   // Payment settings
   enabledPaymentMethods: z.array(z.enum(['cash', 'jazzcash', 'easypaisa'])).default(['cash']),
-  commissionPercentage: z.number().min(0).max(100).optional(),
   // Advanced order settings
   autoAcceptThresholdPerHour: z.number().min(1).max(1000).default(50),
   maxConcurrentOrders: z.number().min(1).max(500).default(10),

@@ -26,10 +26,9 @@ import { useEffect, useState } from 'react';
 interface PricingVariantsTabProps {
   form: UseFormReturn<MenuItemFormData>;
   categoryName: string;
-  commissionAmount?: number | null;
 }
 
-export function PricingVariantsTab({ form, categoryName, commissionAmount }: PricingVariantsTabProps) {
+export function PricingVariantsTab({ form, categoryName }: PricingVariantsTabProps) {
   const config: CategoryConfig = getCategoryConfig(categoryName);
   const hasVariants = form.watch('hasVariants');
   const variants = form.watch('variants') || [];
@@ -146,7 +145,7 @@ export function PricingVariantsTab({ form, categoryName, commissionAmount }: Pri
           <span>{config.variantHint}</span>
         </div>
 
-        <SinglePriceRow form={form} commissionAmount={commissionAmount} />
+        <SinglePriceRow form={form} />
 
         <SectionHeader icon={<Package className="w-4 h-4" />} title="Inventory" />
         <InventorySection form={form} />
@@ -195,7 +194,7 @@ export function PricingVariantsTab({ form, categoryName, commissionAmount }: Pri
         <span>{config.variantHint}</span>
       </div>
 
-      {!hasVariants && <SinglePriceRow form={form} commissionAmount={commissionAmount} />}
+      {!hasVariants && <SinglePriceRow form={form} />}
 
       {hasVariants && (
         <div className="space-y-4">
@@ -228,7 +227,6 @@ export function PricingVariantsTab({ form, categoryName, commissionAmount }: Pri
                 discount={getDiscount(index)}
                 isSet={isPriceSet(index)}
                 onRemove={() => remove(index)}
-                commissionAmount={commissionAmount}
               />
             ))}
           </div>
@@ -295,10 +293,8 @@ function ModeCard({
 
 function SinglePriceRow({
   form,
-  commissionAmount,
 }: {
   form: UseFormReturn<MenuItemFormData>;
-  commissionAmount?: number | null;
 }) {
   const orig = form.watch('originalBasePrice');
   const sell = form.watch('basePrice');
@@ -306,7 +302,6 @@ function SinglePriceRow({
     orig && sell && orig > sell
       ? Math.round(((orig - sell) / orig) * 100)
       : null;
-  const customerPrice = commissionAmount != null && sell ? sell + commissionAmount : null;
 
   return (
     <div className="space-y-3">
@@ -355,7 +350,6 @@ function SinglePriceRow({
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-semibold">
                     Rs.
                   </span>
-                  {/* ✅ FIX: Show empty when value is 0 so user can type fresh */}
                   <Input
                     type="number"
                     min={1}
@@ -381,9 +375,9 @@ function SinglePriceRow({
         </p>
       )}
 
-      {customerPrice !== null && (
+      {sell !== undefined && sell > 0 && (
         <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-[11px] text-primary">
-          Customer price preview: your price Rs. {sell} + commission Rs. {commissionAmount} = Rs. {customerPrice}
+          Customer price: Rs. {sell}
         </div>
       )}
     </div>
@@ -397,7 +391,6 @@ function VariantRow({
   discount,
   isSet,
   onRemove,
-  commissionAmount,
 }: {
   index: number;
   form: UseFormReturn<MenuItemFormData>;
@@ -405,12 +398,10 @@ function VariantRow({
   discount: number | null;
   isSet: boolean;
   onRemove: () => void;
-  commissionAmount?: number | null;
 }) {
   const sizeName = form.watch(`variants.${index}.sizeName`);
   const isAvailable = form.watch(`variants.${index}.isAvailable`);
   const managerPrice = form.watch(`variants.${index}.sellingPrice`) ?? 0;
-  const customerPrice = commissionAmount != null && managerPrice > 0 ? managerPrice + commissionAmount : null;
   const variantErrors = form.formState.errors.variants;
   const errors = Array.isArray(variantErrors) ? variantErrors[index] : undefined;
 
@@ -526,9 +517,9 @@ function VariantRow({
         />
       </div>
 
-      {customerPrice !== null && (
+      {managerPrice > 0 && (
         <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[10px] font-medium text-primary">
-          Customer sees Rs. {customerPrice} = your price Rs. {managerPrice} + commission Rs. {commissionAmount}
+          Customer price: Rs. {managerPrice}
         </div>
       )}
     </div>

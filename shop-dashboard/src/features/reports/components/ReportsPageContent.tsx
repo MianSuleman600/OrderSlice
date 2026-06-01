@@ -1,7 +1,8 @@
 ﻿'use client';
 
 import { type ElementType, useMemo, useState } from 'react';
-import { ArrowDownToLine, ChartPie, FileBarChart2, FileClock, Search, RotateCcw, X, Check } from 'lucide-react';
+import { ArrowDownToLine, ChartPie, FileBarChart2, FileClock, Search, RotateCcw, X, Check, BarChart3 } from 'lucide-react';
+import { PlanFeatureGate } from '@/components/PlanFeatureGate';
 import { Button } from '@/components/ui/button';
 import { useReports } from '@/src/features/reports/hooks/useReports';
 import { reportsService } from '@/src/features/reports/services/reportsService';
@@ -263,6 +264,15 @@ export function ReportsPageContent() {
   };
 
   return (
+    <PlanFeatureGate feature="advancedReports" fallback={
+      <div className="mx-auto max-w-lg py-20 text-center">
+        <BarChart3 className="mx-auto h-12 w-12 text-muted-foreground/40" />
+        <h2 className="mt-4 text-xl font-bold">Not Available</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Advanced reports are not available on your current plan. Upgrade to enable this feature.
+        </p>
+      </div>
+    }>
     <section className="mx-auto max-w-[1400px] space-y-6 pb-10">
       <header className="flex flex-col gap-6 px-1 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-2">
@@ -400,5 +410,6 @@ export function ReportsPageContent() {
         </div>
       </div>
     </section>
+    </PlanFeatureGate>
   );
 }

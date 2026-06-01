@@ -13,6 +13,7 @@ export const createLeadSchema = z.object({
     .min(5, "Phone is required")
     .max(40, "Phone number too long"),
   email: z.string().trim().email("Valid email is required"),
+  planId: z.string().optional(),
 });
 
 export type CreateLeadRequest = z.infer<typeof createLeadSchema>;

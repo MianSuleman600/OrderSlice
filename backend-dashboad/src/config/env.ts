@@ -53,8 +53,6 @@ const envSchema = z.object({
   REDIS_PASSWORD: z.string().optional(),
 
   // ── Admin defaults ────────────────────────────────────────────────────────
-  ADMIN_COMMISSION_AMOUNT:    z.string().optional(),
-  ADMIN_COMMISSION_RATE:      z.string().optional(),
   ADMIN_EMAIL_NOTIFICATIONS:  z.string().optional(),
   ADMIN_AUTO_APPROVE_SHOPS:   z.string().optional(),
 
@@ -158,7 +156,6 @@ export const env = {
   },
 
   admin: {
-    commissionAmount:   v.ADMIN_COMMISSION_AMOUNT ?? v.ADMIN_COMMISSION_RATE,
     emailNotifications: v.ADMIN_EMAIL_NOTIFICATIONS,
     autoApproveShops:   v.ADMIN_AUTO_APPROVE_SHOPS,
   },

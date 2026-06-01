@@ -20,7 +20,6 @@ import {
   releaseReservedInventoryInTx,
   syncInventoryAlertNotifications,
 } from "../inventory/inventory.service.js";
-import { buildCommissionBreakdown, getCommissionAmount } from "../../utils/pricing.js";
 import { toNumber } from "../../admin/shared/admin.utils.js";
 import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
 import { emitOrderStatus, emitNewOrder } from "../../core/realtime/orderEmitter.js";
@@ -28,6 +27,7 @@ import { orderQueue } from "../../queues/queues.js";
 import { isShopOpenNow } from "../../utils/time.utils.js";
 import { isWithinServiceRadius } from "../../utils/geo.utils.js";
 import { LoyaltyService } from "../shop/loyalty.service.js";
+import { QuotaService } from "../../services/quota.service.js";
 import { ReceiptService } from "../../services/receipt.service.js";
 import customerNotificationsService from "../../customer/notifications/notifications.service.js";
 import tablesService from "../tables/tables.service.js";
@@ -194,10 +194,6 @@ class OrdersService {
       }
     }
 
-    // Resolve commission BEFORE the transaction to avoid holding
-    // the interactive transaction open for external/cached lookups.
-    const commissionAmount = await getCommissionAmount();
-
     const order = await prisma.$transaction(async (tx): Promise<OrderWithRelations> => {
       // ── Validate delivery address ownership (prevent IDOR) ───────────────
       if (data.addressId) {
@@ -274,9 +270,7 @@ class OrdersService {
             throw new AppError(`Invalid negative price for item: ${menuItem.name}`, 422);
           }
 
-          const pricing = await buildCommissionBreakdown(baseUnitPrice, commissionAmount);
-
-          const subtotal = new Prisma.Decimal(pricing.customerPrice)
+          const subtotal = new Prisma.Decimal(baseUnitPrice)
             .mul(item.quantity)
             .toDecimalPlaces(2)
             .toNumber();
@@ -286,9 +280,8 @@ class OrdersService {
             variantId:            item.variantId ?? null,
             name:                 menuItem.name,
             sizeName,
-            baseUnitPrice:        pricing.basePrice,
-            unitCommissionAmount: pricing.commissionAmount,
-            unitPrice:            pricing.customerPrice,
+            baseUnitPrice,
+            unitPrice:            baseUnitPrice,
             quantity:             item.quantity,
             subtotal,
             notes:                item.notes ?? null,
@@ -340,6 +333,21 @@ class OrdersService {
         .add(platformFee)
         .toDecimalPlaces(2)
         .toNumber();
+
+      // ── Enforce: Daily order quota ────────────────────────────────────────
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      const todayOrderCount = await tx.order.count({
+        where: { shopId: data.shopId, createdAt: { gte: todayStart } },
+      });
+      await QuotaService.assertWithinQuota(data.shopId, "ordersPerDay", todayOrderCount, tx);
+
+      // ── Track monthly order count on subscription ─────────────────────────
+      await tx.subscription.upsert({
+        where:  { shopId: data.shopId },
+        update: { orderCount: { increment: 1 } },
+        create: { shopId: data.shopId, planTier: "monthly", status: "active", orderCount: 1 },
+      });
 
       // ── Persist order + items in one create ───────────────────────────────
       const created = await tx.order.create({

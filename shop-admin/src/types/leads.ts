@@ -5,6 +5,8 @@ export interface Lead {
   phone: string;
   email: string;
   status: 'pending' | 'invited' | 'converted' | 'rejected';
+  planId?: string | null;
+  planName?: string;
   createdAt: string;
   inviteUrl?: string;
 }

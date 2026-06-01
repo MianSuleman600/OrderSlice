@@ -5,7 +5,7 @@
 import { Decimal } from "@prisma/client/runtime/client";
 import { MenuItemsRepository } from "./items.repository.js";
 import { AppError } from "../../../utils/AppError.js";
-import { buildCommissionBreakdown } from "../../../utils/pricing.js";
+import { QuotaService } from "../../../services/quota.service.js";
 import type {
   MenuItemCreateDTO,
   MenuItemUpdateDTO,
@@ -23,27 +23,23 @@ function toNumber(value?: Decimal | number | null): number {
   return Number(value);
 }
 
-async function decorateVariantPricing<T extends { sellingPrice: Decimal | number }>(variant: T) {
-  const pricing = await buildCommissionBreakdown(toNumber(variant.sellingPrice));
+function decorateVariantPricing<T extends { sellingPrice: Decimal | number }>(variant: T) {
   return {
     ...variant,
-    commissionAmount: pricing.commissionAmount,
-    customerPrice: pricing.customerPrice,
+    customerPrice: toNumber(variant.sellingPrice),
   };
 }
 
-async function decorateMenuItemPricing<
+function decorateMenuItemPricing<
   T extends {
     sellingPrice: Decimal | number;
     variants?: Array<{ sellingPrice: Decimal | number }>;
   },
 >(item: T) {
-  const pricing = await buildCommissionBreakdown(toNumber(item.sellingPrice));
   return {
     ...item,
-    commissionAmount: pricing.commissionAmount,
-    customerPrice: pricing.customerPrice,
-    variants: await Promise.all(item.variants?.map((variant) => decorateVariantPricing(variant)) ?? []),
+    customerPrice: toNumber(item.sellingPrice),
+    variants: item.variants?.map((variant) => decorateVariantPricing(variant)) ?? [],
   };
 }
 
@@ -58,6 +54,9 @@ export async function createMenuItem(shopId: string, data: MenuItemCreateDTO) {
 
     const duplicate = await MenuItemsRepository.findDuplicateInTx(tx, shopId, data.categoryId, data.name);
     if (duplicate) throw new AppError("A menu item with this name already exists in this category", 409);
+
+    const currentCount = await tx.menuItem.count({ where: { shopId } });
+    await QuotaService.assertWithinQuota(shopId, "menuItems", currentCount, tx);
 
     const menuItem = await MenuItemsRepository.createInTx(tx, {
       shopId,

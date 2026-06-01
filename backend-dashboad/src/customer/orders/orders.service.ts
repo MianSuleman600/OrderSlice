@@ -11,7 +11,6 @@ import { isShopOpenNow } from "../../utils/time.utils.js";
 import { isWithinServiceRadius } from "../../utils/geo.utils.js";
 import { prisma } from "../../config/prisma.js";
 import paymentService from "../../features/payments/payment.service.js";
-import { buildCommissionBreakdown } from "../../utils/pricing.js";
 import groupOrderService from "./group.service.js";
 import tablesService from "../../features/tables/tables.service.js";
 
@@ -123,26 +122,20 @@ class CustomerOrderService {
       }
     }
 
-    // 2. Apply platform commission to each item
-    const orderItemsWithCommission = await Promise.all(
-      cart.items.map(async (ci) => {
-        const pricing = await buildCommissionBreakdown(Number(ci.unitPrice));
-        return {
-          menuItemId: ci.menuItemId,
-          variantId: ci.variantId,
-          name: ci.name,
-          sizeName: ci.sizeName,
-          baseUnitPrice: ci.unitPrice,
-          unitCommissionAmount: pricing.commissionAmount,
-          unitPrice: pricing.customerPrice,
-          quantity: ci.quantity,
-          subtotal: pricing.customerPrice * ci.quantity,
-          notes: ci.notes,
-        };
-      }),
-    );
+    // 2. Build order items from cart items
+    const orderItemsWithCommission = cart.items.map((ci) => ({
+      menuItemId: ci.menuItemId,
+      variantId: ci.variantId,
+      name: ci.name,
+      sizeName: ci.sizeName,
+      baseUnitPrice: ci.unitPrice,
+      unitPrice: ci.unitPrice,
+      quantity: ci.quantity,
+      subtotal: Number(ci.unitPrice) * ci.quantity,
+      notes: ci.notes,
+    }));
 
-    // Calculate subtotal with commission included
+    // Calculate subtotal
     const subtotal = orderItemsWithCommission.reduce(
       (sum, item) => sum + item.subtotal,
       0
@@ -235,7 +228,7 @@ class CustomerOrderService {
         (newOrder as any).tableId = tableId;
       }
 
-      // Snapshot cart items into order items with commission
+      // Snapshot cart items into order items
       await CustomerOrdersRepository.createOrderItemsInTx(
         tx,
         orderItemsWithCommission.map((item) => ({

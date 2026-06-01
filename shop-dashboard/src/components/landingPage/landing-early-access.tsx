@@ -7,6 +7,7 @@ import {
   type CreateLeadRequest,
 } from "@/src/features/leads/schemas/leadSchemas";
 import { useLanguage } from '@/src/lib/i18n/LanguageContext';
+import { usePlans } from '@/src/features/payments/hooks/useSubscription';
 
 type FormState = "idle" | "submitting" | "success" | "error";
 
@@ -20,17 +21,23 @@ const INCLUDED = [
 
 export default function LandingEarlyAccess() {
   const { t } = useLanguage();
-  const [form, setForm] = useState<CreateLeadRequest>({
+  const { data: plans } = usePlans();
+  const [form, setForm] = useState<CreateLeadRequest & { planId?: string }>({
     name: "",
     shopName: "",
     phone: "",
     email: "",
+    planId: "",
   });
   const [state, setState] = useState<FormState>("idle");
   const [errorMessage, setErrorMessage] = useState("");
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  }
+
+  function handlePlanSelect(planId: string) {
+    setForm((prev) => ({ ...prev, planId }));
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -60,7 +67,7 @@ export default function LandingEarlyAccess() {
       }
 
       setState("success");
-      setForm({ name: "", shopName: "", phone: "", email: "" });
+      setForm({ name: "", shopName: "", phone: "", email: "", planId: "" });
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -125,6 +132,8 @@ export default function LandingEarlyAccess() {
       </section>
     );
   }
+
+  const sortedPlans = plans ? [...plans].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0)) : [];
 
   return (
     <section
@@ -280,8 +289,86 @@ export default function LandingEarlyAccess() {
               marginBottom: "28px",
             }}
           >
-            We&apos;ll call you to confirm and set everything up.
+            Choose your plan and we&apos;ll call you to confirm.
           </p>
+
+          {/* Plan selector */}
+          {sortedPlans.length > 0 && (
+            <div style={{ marginBottom: "24px" }}>
+              <label
+                style={{
+                  display: "block",
+                  fontFamily: "DM Sans, Inter, sans-serif",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.12em",
+                  color: "rgba(255,255,255,0.38)",
+                  marginBottom: "10px",
+                }}
+              >
+                Select Plan
+              </label>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {sortedPlans.map((plan) => {
+                  const isPopular = plan.popular;
+                  const isSelected = form.planId === plan.id;
+                  return (
+                    <button
+                      key={plan.id}
+                      type="button"
+                      onClick={() => handlePlanSelect(plan.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "12px 16px",
+                        borderRadius: "12px",
+                        border: isSelected
+                          ? "1.5px solid hsl(15 90% 52%)"
+                          : "1.5px solid rgba(255,255,255,0.09)",
+                        background: isSelected
+                          ? "hsl(15 90% 52% / 0.12)"
+                          : "rgba(255,255,255,0.05)",
+                        color: "rgba(255,255,255,0.90)",
+                        fontFamily: "DM Sans, Inter, sans-serif",
+                        fontSize: "14px",
+                        cursor: "pointer",
+                        transition: "all 0.15s",
+                        textAlign: "left",
+                        width: "100%",
+                      }}
+                    >
+                      <span style={{ fontWeight: isSelected ? 700 : 500, display: "flex", alignItems: "center", gap: "8px" }}>
+                        {plan.name}
+                        {isPopular && (
+                          <span
+                            style={{
+                              fontSize: "10px",
+                              fontWeight: 800,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.08em",
+                              color: "hsl(15 90% 52%)",
+                              background: "hsl(15 90% 52% / 0.18)",
+                              padding: "2px 8px",
+                              borderRadius: "6px",
+                            }}
+                          >
+                            Popular
+                          </span>
+                        )}
+                      </span>
+                      <span style={{ fontSize: "13px", color: "rgba(255,255,255,0.50)" }}>
+                        {plan.monthlyOrderLimit === -1 || plan.monthlyOrderLimit === Infinity
+                          ? "Unlimited"
+                          : `${plan.monthlyOrderLimit} /mo`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             {[
@@ -398,5 +485,3 @@ export default function LandingEarlyAccess() {
     </section>
   );
 }
-
-

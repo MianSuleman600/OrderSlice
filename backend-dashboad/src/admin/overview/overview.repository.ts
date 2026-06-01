@@ -1,7 +1,3 @@
-// src/admin/overview/overview.repository.ts
-//
-// Data-access layer for admin overview dashboard.
-
 import { prisma } from "../../config/prisma.js";
 
 export const AdminOverviewRepository = {
@@ -25,14 +21,14 @@ export const AdminOverviewRepository = {
   async findDeliveredOrderItems() {
     return prisma.order.findMany({
       where:  { status: "delivered" },
-      select: { items: { select: { quantity: true, unitCommissionAmount: true } } },
+      select: { totalAmount: true },
     });
   },
 
   async findDeliveredOrderItemsSince(since: Date) {
     return prisma.order.findMany({
       where:  { status: "delivered", createdAt: { gte: since } },
-      select: { items: { select: { quantity: true, unitCommissionAmount: true } } },
+      select: { totalAmount: true },
     });
   },
 
@@ -45,18 +41,8 @@ export const AdminOverviewRepository = {
 
   async findUnreadInventoryNotifications() {
     return prisma.notification.findMany({
-      where: {
-        referenceType: "inventory",
-        readAt: null,
-      },
-      select: {
-        id: true,
-        shopId: true,
-        title: true,
-        message: true,
-        type: true,
-        createdAt: true,
-      },
+      where: { referenceType: "inventory", readAt: null },
+      select: { id: true, shopId: true, title: true, message: true, type: true, createdAt: true },
     });
   },
 
@@ -67,10 +53,7 @@ export const AdminOverviewRepository = {
         createdAt: { lte: stuckBefore },
       },
       select: {
-        id: true,
-        shopId: true,
-        createdAt: true,
-        status: true,
+        id: true, shopId: true, createdAt: true, status: true,
         shop: { select: { profile: { select: { shopName: true } } } },
       },
       orderBy: { createdAt: "asc" },
@@ -81,10 +64,7 @@ export const AdminOverviewRepository = {
   async findDeliveredOrdersWithItemDates() {
     return prisma.order.findMany({
       where:  { status: "delivered" },
-      select: {
-        createdAt: true,
-        items: { select: { quantity: true, unitCommissionAmount: true } },
-      },
+      select: { createdAt: true, totalAmount: true },
       orderBy: { createdAt: "asc" },
     });
   },

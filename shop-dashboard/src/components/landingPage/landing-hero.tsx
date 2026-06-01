@@ -100,6 +100,21 @@ export default function LandingHero() {
             </Link>
 
             <Link
+              href="/pricing"
+              className={cn(
+                "inline-flex w-full sm:w-auto justify-center items-center font-semibold text-[13px] uppercase tracking-[0.06em]",
+                "px-7 py-4 rounded-[var(--radius)] transition-all duration-200 hover:-translate-y-0.5"
+              )}
+              style={{
+                background: "rgba(255,255,255,0.10)",
+                border: "1.5px solid rgba(255,255,255,0.24)",
+                color: "rgba(255,255,255,0.88)",
+              }}
+            >
+              {t('hero.pricingCta')}
+            </Link>
+
+            <Link
               href="#how-it-works"
               className={cn(
                 "inline-flex w-full sm:w-auto justify-center items-center font-semibold text-[14px]",

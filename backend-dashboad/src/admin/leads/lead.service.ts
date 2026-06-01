@@ -12,6 +12,7 @@ const mapLead = (lead: {
   phone: string;
   email: string;
   status: string;
+  planId: string | null;
   createdAt: Date;
   invites?: Array<{ token: string; used: boolean; expiresAt: Date }>;
 }) => {
@@ -24,6 +25,7 @@ const mapLead = (lead: {
     phone: lead.phone,
     email: lead.email,
     status: lead.status,
+    planId: lead.planId,
     createdAt: lead.createdAt.toISOString(),
     ...(latestActiveInvite ? { inviteUrl: buildInviteUrl(latestActiveInvite.token) } : {}),
   };

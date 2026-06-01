@@ -79,18 +79,13 @@ const toNumber = (value: unknown, fallback = 0): number => {
 };
 
 const normalizeVariant = (variant: Partial<MenuItemVariant> & { id: string; sizeName: string; sellingPrice: number }, menuItemId?: string, shopId?: string): MenuItemVariant => {
-  const sellingPrice = toNumber(variant.sellingPrice);
-  const commissionAmount = toNumber(variant.commissionAmount, 0);
-
   return {
     id: variant.id,
     menuItemId: variant.menuItemId ?? menuItemId ?? '',
     shopId: variant.shopId ?? shopId ?? '',
     sizeName: variant.sizeName,
     originalPrice: variant.originalPrice != null ? toNumber(variant.originalPrice) : null,
-    sellingPrice,
-    commissionAmount,
-    customerPrice: toNumber(variant.customerPrice, sellingPrice + commissionAmount),
+    sellingPrice: toNumber(variant.sellingPrice),
     isAvailable: variant.isAvailable ?? true,
     createdAt: variant.createdAt ?? new Date().toISOString(),
     updatedAt: variant.updatedAt ?? new Date().toISOString(),
@@ -99,7 +94,6 @@ const normalizeVariant = (variant: Partial<MenuItemVariant> & { id: string; size
 
 const normalizeMenuItem = (item: Partial<MenuItem> & { id: string; shopId: string; categoryId: string; name: string }): MenuItem => {
   const sellingPrice = toNumber(item.sellingPrice ?? item.basePrice);
-  const commissionAmount = toNumber(item.commissionAmount, 0);
   const itemBadge = item.itemBadge ?? (item.isFeatured ? 'featured' : item.isBestseller ? 'bestseller' : item.isNew ? 'new' : null);
 
   return {
@@ -112,8 +106,6 @@ const normalizeMenuItem = (item: Partial<MenuItem> & { id: string; shopId: strin
     hasVariants: item.hasVariants ?? false,
     sellingPrice,
     originalPrice: item.originalPrice != null ? toNumber(item.originalPrice) : item.basePrice != null ? toNumber(item.basePrice) : null,
-    commissionAmount,
-    customerPrice: toNumber(item.customerPrice, sellingPrice + commissionAmount),
     basePrice: item.basePrice,
     displayPrepTime: item.displayPrepTime ?? item.preparationTime ?? 20,
     preparationTime: item.preparationTime,

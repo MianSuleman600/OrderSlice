@@ -19,6 +19,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useShop } from '@/src/features/auth/hooks/useShop';
+import { PlanFeatureGate } from '@/components/PlanFeatureGate';
 import { useShopProfile } from '@/src/features/shop/hooks/useShopProfile';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -608,19 +609,6 @@ export default function ShopSettingsPage() {
               </div>
             )}
 
-            {profile?.commissionPercentage !== undefined && (
-              <div className="rounded-2xl border border-border bg-amber-500/5 p-4">
-                <p className="text-xs font-black uppercase tracking-widest text-amber-700 mb-1">
-                  Commission
-                </p>
-                <p className="text-sm font-bold text-foreground">
-                  {profile.commissionPercentage}% per order
-                </p>
-                <p className="text-xs text-amber-600 mt-1">
-                  OrderSlice platform fee
-                </p>
-              </div>
-            )}
           </section>
 
           {/* ── 6. Timezone ─────────────────────────────────────────────── */}
@@ -775,6 +763,7 @@ export default function ShopSettingsPage() {
           </section>
 
           {/* ── 8. Loyalty Program ──────────────────────────────────────── */}
+          <PlanFeatureGate feature="loyaltyProgram">
           <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-sm">
             <div className="flex items-center gap-3 border-b border-border pb-4">
               <div className="rounded-lg bg-primary/10 p-2 text-primary">
@@ -944,6 +933,7 @@ export default function ShopSettingsPage() {
               )}
             </div>
           </section>
+          </PlanFeatureGate>
 
           {/* ── Save bar ─────────────────────────────────────────────────── */}
           <div className="fixed bottom-14 sm:bottom-4 left-0 right-0 z-40 sm:z-10 sm:relative flex flex-col sm:flex-row justify-end gap-2 sm:gap-3 p-2 sm:p-4 sm:rounded-2xl bg-card/95 sm:bg-card/80 backdrop-blur-md sm:border sm:border-border sm:shadow-lg">

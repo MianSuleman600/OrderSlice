@@ -1,8 +1,8 @@
 'use client';
 
 import { MenuItem } from '@/src/features/menu/types';
-import { Edit2, Trash2, Package, Star, TrendingUp, Sparkles, Clock } from 'lucide-react';
 import { formatPrice } from '@/src/features/menu/utils/priceCalculations';
+import { Edit2, Trash2, Package, Star, TrendingUp, Sparkles, Clock } from 'lucide-react';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
@@ -33,8 +33,6 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
 
   const prepTime = item.displayPrepTime ?? item.preparationTime ?? null;
   const basePrice = Number(item.sellingPrice ?? item.basePrice ?? 0);
-  const commissionAmount = Number(item.commissionAmount ?? 0);
-  const customerPrice = Number(item.customerPrice ?? (basePrice + commissionAmount));
   const variantCount = item.variants?.length || 0;
   const MAX_VISIBLE_VARIANTS = 3;
 
@@ -96,31 +94,21 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
         <div className="px-5 pt-4 pb-4 space-y-3">
           {item.hasVariants && variantCount > 0 ? (
             <div className="space-y-2">
-              {item.variants!.slice(0, MAX_VISIBLE_VARIANTS).map((variant) => {
-                const variantBasePrice = Number(variant.sellingPrice);
-                const variantCommission = Number(variant.commissionAmount ?? commissionAmount);
-                const variantCustomerPrice = Number(variant.customerPrice ?? (variantBasePrice + variantCommission));
-                return (
-                  <div
-                    key={variant.id}
-                    className="rounded-lg bg-zinc-900/60 border border-white/5 px-3 py-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-black text-zinc-300 uppercase tracking-widest">
-                        {variant.sizeName}
-                      </span>
-                      <span className="text-[11px] font-black text-primary whitespace-nowrap">
-                        {formatPrice(variantCustomerPrice)}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <PriceMeta label="Your Price" value={formatPrice(variantBasePrice)} />
-                      <PriceMeta label="Commission" value={formatPrice(variantCommission)} />
-                      <PriceMeta label="Customer" value={formatPrice(variantCustomerPrice)} emphasize />
-                    </div>
+              {item.variants!.slice(0, MAX_VISIBLE_VARIANTS).map((variant) => (
+                <div
+                  key={variant.id}
+                  className="rounded-lg bg-zinc-900/60 border border-white/5 px-3 py-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black text-zinc-300 uppercase tracking-widest">
+                      {variant.sizeName}
+                    </span>
+                    <span className="text-[11px] font-black text-primary whitespace-nowrap">
+                      {formatPrice(Number(variant.sellingPrice))}
+                    </span>
                   </div>
-                );
-              })}
+                </div>
+              ))}
               {variantCount > MAX_VISIBLE_VARIANTS && (
                 <div className="text-center py-1.5">
                   <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
@@ -131,10 +119,8 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
             </div>
           ) : (
             <div className="rounded-xl border border-white/5 bg-zinc-900/60 p-4">
-              <div className="flex items-center gap-2">
-                <PriceMeta label="Your Price" value={formatPrice(basePrice)} />
-                <PriceMeta label="Commission" value={formatPrice(commissionAmount)} />
-                <PriceMeta label="Customer" value={formatPrice(customerPrice)} emphasize />
+              <div className="flex items-center gap-2 justify-center">
+                <span className="text-lg font-black text-primary">{formatPrice(basePrice)}</span>
               </div>
             </div>
           )}

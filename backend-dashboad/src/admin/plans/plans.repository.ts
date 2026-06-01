@@ -1,7 +1,3 @@
-// src/admin/plans/plans.repository.ts
-//
-// Data-access layer for shop plans. Delegates all DB access to Prisma.
-
 import { prisma } from "../../config/prisma.js";
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -9,33 +5,21 @@ type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 export const PlansRepository = {
   transaction: prisma.$transaction.bind(prisma),
 
-  async findPlanByShopId(shopId: string, tx?: TxClient) {
+  async findSubscriptionByShopId(shopId: string, tx?: TxClient) {
     const client = tx ?? prisma;
-    return (client as any).shopPlan.findUnique({ where: { shopId } });
+    return (client as any).subscription.findUnique({ where: { shopId } });
   },
 
-  async upsertPlan(
+  async upsertSubscription(
     shopId: string,
     data: Record<string, unknown>,
     tx?: TxClient,
   ) {
     const client = tx ?? prisma;
-    return (client as any).shopPlan.upsert({
+    return (client as any).subscription.upsert({
       where: { shopId },
       create: { shopId, ...data },
-      update: { ...data, assignedAt: new Date() },
-    });
-  },
-
-  async updatePlanLimits(
-    shopId: string,
-    limits: Record<string, unknown>,
-    tx?: TxClient,
-  ) {
-    const client = tx ?? prisma;
-    return (client as any).shopPlan.update({
-      where: { shopId },
-      data: limits,
+      update: { ...data },
     });
   },
 
@@ -57,7 +41,7 @@ export const PlansRepository = {
       where: { id: shopId },
       include: {
         profile: { select: { shopName: true } },
-        ShopPlan: true,
+        subscription: true,
       },
     });
   },
@@ -67,7 +51,7 @@ export const PlansRepository = {
       include: {
         profile: { select: { shopName: true } },
         owner:   { select: { fullName: true, user: { select: { email: true } } } },
-        ShopPlan: true,
+        subscription: true,
       },
       orderBy: { createdAt: "desc" },
     });

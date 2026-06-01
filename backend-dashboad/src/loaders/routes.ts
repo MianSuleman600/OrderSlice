@@ -13,6 +13,7 @@ import { authenticate, requireRole, requireShop }         from "../core/auth/aut
 import adminRouter                                        from "../admin/index.js";
 import publicLeadRouter                                   from "../admin/leads/public.route.js";
 import publicInviteRouter                                 from "../admin/invite/public.route.js";
+import publicPlanTiersRouter                              from "../admin/plans/public.route.js";
 import inventoryRouter                                    from "../features/inventory/inventory.route.js";
 import recipeRouter                                       from "../features/recipe/recipe.router.js";
 import categoryRouter                                     from "../features/Menu-items/Category/category.route.js";
@@ -65,6 +66,7 @@ export function setupRoutes(app: Express): void {
   app.use("/api/v1/customer", customerRouter);
 
   // ── Admin routes ───────────────────────────────────────────────────────────
+  app.use("/api/v1/admin", publicPlanTiersRouter);
   app.use("/api/v1/admin", authenticate, requireRole("admin"), adminRouter);
 
   // ── Owner routes (authenticated + shop context) ────────────────────────────

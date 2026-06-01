@@ -150,6 +150,12 @@ async function seedOwner() {
     create: { ownerId: profileId, status: "active" },
   });
 
+  await prisma.subscription.upsert({
+    where:  { shopId: shop.id },
+    update: { planTier: "yearly", status: "active" },
+    create: { shopId: shop.id, planTier: "yearly", status: "active" },
+  });
+
   await prisma.shopProfile.upsert({
     where:  { shopId: shop.id },
     update: { shopName: SEEDS.owner.shopName },

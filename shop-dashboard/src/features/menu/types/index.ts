@@ -40,8 +40,6 @@ export interface ItemVariant {
   sizeName: string;
   originalPrice?: number | null;
   sellingPrice: number;
-  commissionAmount?: number;
-  customerPrice?: number;
   isAvailable: boolean;
   createdAt: string;
   updatedAt: string;
@@ -65,8 +63,6 @@ export interface MenuItem {
   hasVariants: boolean;
   sellingPrice: number;
   originalPrice: number | null;
-  commissionAmount?: number;
-  customerPrice?: number;
   basePrice?: number;
   displayPrepTime: number | null;
   preparationTime?: number;

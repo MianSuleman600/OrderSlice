@@ -1,13 +1,11 @@
 import { prisma } from "../../config/prisma.js";
 
 type PlatformAdminState = {
-  commissionAmount: number;
   emailNotifications: boolean;
   autoApproveShops: boolean;
 };
 
 const defaults: PlatformAdminState = {
-  commissionAmount: 10,
   emailNotifications: true,
   autoApproveShops: false,
 };
@@ -20,13 +18,11 @@ async function loadFromDb(): Promise<PlatformAdminState> {
     if (!settings) {
       const created = await prisma.platformSettings.create({ data: defaults });
       return {
-        commissionAmount: created.commissionAmount,
         emailNotifications: created.emailNotifications,
         autoApproveShops: created.autoApproveShops,
       };
     }
     return {
-      commissionAmount: settings.commissionAmount,
       emailNotifications: settings.emailNotifications,
       autoApproveShops: settings.autoApproveShops,
     };
@@ -53,7 +49,6 @@ export const updatePlatformAdminState = async (
     await prisma.platformSettings.update({
       where: { id: existing.id },
       data: {
-        commissionAmount: merged.commissionAmount,
         emailNotifications: merged.emailNotifications,
         autoApproveShops: merged.autoApproveShops,
       },

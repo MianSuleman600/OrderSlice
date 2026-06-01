@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Landmark, Wallet, Loader2, HandCoins, ReceiptText, CircleAlert, RefreshCw } from 'lucide-react';
+import { Landmark, Wallet, Loader2, HandCoins, ReceiptText, CircleAlert, RefreshCw, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PlanFeatureGate } from '@/components/PlanFeatureGate';
 import { formatPKR } from '@/src/features/home/utils/currency';
 import PayoutAccountSettings from '@/src/features/payments/components/PaymentSettingsPage';
 import PayoutRequestForm from '@/src/features/payments/components/PayoutRequestForm';
@@ -161,6 +162,15 @@ export default function PaymentsDashboardPage() {
   ];
 
   return (
+    <PlanFeatureGate feature="onlinePayments" fallback={
+      <div className="mx-auto max-w-lg py-20 text-center">
+        <CreditCard className="mx-auto h-12 w-12 text-muted-foreground/40" />
+        <h2 className="mt-4 text-xl font-bold">Not Available</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Online payments are not available on your current plan. Upgrade to enable this feature.
+        </p>
+      </div>
+    }>
     <div className="space-y-6 pb-10">
       {/* Header */}
       <header className="flex flex-col gap-2 px-1">
@@ -283,5 +293,6 @@ export default function PaymentsDashboardPage() {
         </div>
       )}
     </div>
+    </PlanFeatureGate>
   );
 }

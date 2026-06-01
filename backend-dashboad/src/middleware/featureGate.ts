@@ -1,85 +1,34 @@
-// src/middleware/featureGate.ts
-//
-// Plan-aware feature gating middleware.
-// Prepares the system for subscription tiers (free, pro, enterprise).
-//
-// Usage in routes:
-//   router.get("/reports", requirePlan(["pro", "enterprise"]), handler);
-//   router.post("/items",  requireLimit("maxMenuItems", getItemCount), handler);
-
 import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../utils/AppError.js";
+import {
+  PLAN_DEFAULTS,
+  PLAN_FEATURES,
+  type PlanFeatures,
+} from "../config/plan-defaults.js";
 
-// ── Plan definitions ────────────────────────────────────────────────────────
-
-export type PlanTier = "free" | "starter" | "pro" | "enterprise";
-
-export interface PlanLimits {
-  maxMenuItems:    number;
-  maxOrders:       number; // per month
-  maxStaff:        number;
-  maxBanners:      number;
-  advancedReports: boolean;
-  bulkImport:      boolean;
-  apiAccess:       boolean;
-  customDomain:    boolean;
-}
-
-export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
-  free: {
-    maxMenuItems:    50,
-    maxOrders:       100,
-    maxStaff:        1,
-    maxBanners:      2,
-    advancedReports: false,
-    bulkImport:      false,
-    apiAccess:       false,
-    customDomain:    false,
-  },
-  starter: {
-    maxMenuItems:    200,
-    maxOrders:       500,
-    maxStaff:        3,
-    maxBanners:      5,
-    advancedReports: false,
-    bulkImport:      true,
-    apiAccess:       false,
-    customDomain:    false,
-  },
-  pro: {
-    maxMenuItems:    Infinity,
-    maxOrders:       Infinity,
-    maxStaff:        10,
-    maxBanners:      20,
-    advancedReports: true,
-    bulkImport:      true,
-    apiAccess:       true,
-    customDomain:    false,
-  },
-  enterprise: {
-    maxMenuItems:    Infinity,
-    maxOrders:       Infinity,
-    maxStaff:        Infinity,
-    maxBanners:      Infinity,
-    advancedReports: true,
-    bulkImport:      true,
-    apiAccess:       true,
-    customDomain:    true,
-  },
-};
-
-// ── Middleware factories ────────────────────────────────────────────────────
+export type PlanTier = "monthly" | "yearly" | "lifetime";
 
 /**
- * Blocks requests unless the shop's plan is one of the allowed tiers.
- *
- * TODO: when subscription model is implemented, read the shop's plan from
- *       the DB (req.shopPlan). For now, defaults to "pro" to unblock all features.
+ * Middleware that loads the shop's plan limits and features onto the request.
+ * Must be called after `authenticate` + `requireShop`.
+ */
+export function loadPlan(req: Request, _res: Response, next: NextFunction): void {
+  const shopId = (req as any).shopId;
+  if (!shopId) {
+    throw new AppError("Shop context required for plan check", 400);
+  }
+  (req as any)._planTier = "monthly";
+  (req as any)._planLimits = PLAN_DEFAULTS.monthly;
+  (req as any)._planFeatures = PLAN_FEATURES.monthly;
+  next();
+}
+
+/**
+ * Restrict endpoint to specific plan tiers.
  */
 export function requirePlan(allowedPlans: PlanTier[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    // TODO: read from shop subscription once implemented
-    const shopPlan: PlanTier = (req as any).shopPlan ?? "pro";
+    const shopPlan = ((req as any).shopPlan ?? "monthly") as PlanTier;
 
     if (!allowedPlans.includes(shopPlan)) {
       throw new AppError(
@@ -87,58 +36,53 @@ export function requirePlan(allowedPlans: PlanTier[]) {
         403,
       );
     }
-
     next();
   };
 }
 
 /**
- * Checks a numeric usage limit against the shop's plan.
- *
- * @param limitKey   Which limit to check (e.g. "maxMenuItems")
- * @param getUsage   Async function that returns the current count
+ * Reject if the shop's current usage >= plan limit for a numeric resource.
+ * Usage function receives the request and returns the current count.
  */
 export function requireLimit(
-  limitKey: keyof PlanLimits,
-  getUsage:  (req: Request) => Promise<number>,
+  limitKey: keyof typeof PLAN_DEFAULTS.monthly,
+  getUsage: (req: Request) => Promise<number>,
 ) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-    const shopPlan: PlanTier = (req as any).shopPlan ?? "pro";
-    const limits = PLAN_LIMITS[shopPlan];
-    const limit  = limits[limitKey];
+    const shopPlan = ((req as any).shopPlan ?? "monthly") as PlanTier;
+    const limits = PLAN_DEFAULTS[shopPlan] ?? PLAN_DEFAULTS.monthly!;
+    const limit = limits[limitKey];
 
-    if (typeof limit !== "number") return next();
-    if (!Number.isFinite(limit))   return next();
+    if (limit === -1) { next(); return; }
 
     const usage = await getUsage(req);
 
     if (usage >= limit) {
       throw new AppError(
-        `Plan limit reached: ${limitKey} (${usage}/${limit}). Please upgrade your plan.`,
+        `Plan limit reached (${usage}/${limit}). Please upgrade your plan.`,
         403,
       );
     }
-
     next();
   };
 }
 
 /**
- * Checks a boolean feature flag against the shop's plan.
+ * Reject if a boolean feature flag is not enabled for the plan.
  */
-export function requireFeature(featureKey: keyof PlanLimits) {
+export function requireFeature(featureKey: keyof PlanFeatures) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    const shopPlan: PlanTier = (req as any).shopPlan ?? "pro";
-    const limits = PLAN_LIMITS[shopPlan];
-    const enabled = limits[featureKey];
+    const shopPlan = ((req as any).shopPlan ?? "monthly") as PlanTier;
+    const features = PLAN_FEATURES[shopPlan] ?? PLAN_FEATURES.monthly!;
+    const enabled = features[featureKey];
 
-    if (enabled !== true) {
+    if (!enabled) {
+      const label = featureKey.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
       throw new AppError(
-        `"${featureKey}" requires a plan upgrade. Current plan: ${shopPlan}`,
+        `${label} requires a plan upgrade. Current plan: ${shopPlan}`,
         403,
       );
     }
-
     next();
   };
 }

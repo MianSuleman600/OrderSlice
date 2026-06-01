@@ -159,18 +159,7 @@ export const PaymentRepository = {
     return prisma.platformPaymentSettings.create({ data: data as any });
   },
 
-  async createOrUpdateSubscription(shopId: string, data: {
-    planTier?: string;
-    provider?: PaymentGatewayProvider;
-    providerSubId?: string;
-    status?: string;
-    currentPeriodStart?: Date;
-    currentPeriodEnd?: Date;
-    billingInterval?: string;
-    amount?: number;
-    trialEndsAt?: Date;
-    cancelledAt?: Date;
-  }) {
+  async createOrUpdateSubscription(shopId: string, data: Record<string, unknown>) {
     return prisma.subscription.upsert({
       where: { shopId },
       update: data as any,

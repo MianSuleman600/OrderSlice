@@ -19,7 +19,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useShop } from '@/src/features/auth/hooks/useShop';
+import { useShop, type PlanFeatures } from '@/src/features/auth/hooks/useShop';
 import { useShopProfile } from '@/src/features/shop/hooks/useShopProfile';
 
 interface NavItem {
@@ -45,10 +45,23 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard/settings', label: 'Settings', icon: Settings2 },
 ];
 
+const FEATURE_GATES: Record<string, keyof PlanFeatures | null> = {
+  '/dashboard/notifications/send': 'pushNotifications',
+  '/dashboard/payments':           'onlinePayments',
+  '/dashboard/reports':            'advancedReports',
+};
+
 export default function DashboardSidebar() {
   const pathname = usePathname();
   const { shop } = useShop();
   const { profile, isLoading } = useShopProfile(shop?.id);
+  const features = shop?.planFeatures;
+
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    const gate = FEATURE_GATES[item.href];
+    if (!gate) return true;
+    return features?.[gate] ?? false;
+  });
 
   const isAcceptingOrders = profile?.isAcceptingOrders ?? true;
   const statusLabel = isLoading
@@ -82,7 +95,7 @@ export default function DashboardSidebar() {
       </div>
 
       <nav className="flex-1 space-y-1.5 overflow-y-auto p-4 pt-6 scrollbar-none" aria-label="Main navigation">
-        {NAV_ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           const isActive = item.href === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(item.href);
 

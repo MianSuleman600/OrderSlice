@@ -10,7 +10,6 @@ export const AdminFinanceRepository = {
           select: {
             totalAmount: true,
             createdAt: true,
-            items: { select: { quantity: true, baseUnitPrice: true, unitCommissionAmount: true } },
           },
         },
       },

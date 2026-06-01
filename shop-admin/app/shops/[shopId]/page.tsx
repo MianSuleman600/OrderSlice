@@ -3,11 +3,21 @@
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { ArrowLeft, Building2, Package, ShoppingCart, Image, Loader2 } from 'lucide-react';
+import { ArrowLeft, Building2, Package, ShoppingCart, Image, Loader2, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useShopDetail } from '@/hooks/useShopDetail';
+
+const TIER_LABELS: Record<string, string> = {
+  monthly: 'Monthly',
+  yearly: 'Yearly',
+  lifetime: 'Lifetime',
+};
+
+function formatLimit(value: number): string {
+  return value === -1 ? 'Unlimited' : String(value);
+}
 
 export default function ShopDetailPage() {
   const params = useParams();
@@ -32,6 +42,8 @@ export default function ShopDetailPage() {
       </div>
     );
   }
+
+  const sub = shop.subscription;
 
   return (
     <div className="space-y-6">
@@ -69,6 +81,11 @@ export default function ShopDetailPage() {
           <CardContent>
             <p className="text-2xl font-bold">{shop.counts.orders}</p>
             <p className="text-xs text-muted-foreground">Total orders placed</p>
+            {sub && (
+              <p className="text-xs text-muted-foreground mt-1">
+                {sub.planTier} plan &middot; {sub.orderCount} this cycle
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -80,7 +97,7 @@ export default function ShopDetailPage() {
           <CardContent>
             <p className="text-2xl font-bold">{shop.counts.menuItems}</p>
             <p className="text-xs text-muted-foreground">
-              {shop.plan ? `Max: ${shop.plan.maxMenuItems}` : 'No plan assigned'}
+              {sub ? `Max: ${formatLimit(sub.effectiveLimits.maxMenuItems)}` : 'No plan assigned'}
             </p>
           </CardContent>
         </Card>
@@ -88,11 +105,13 @@ export default function ShopDetailPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Banners</CardTitle>
-            <Image className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <Image className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{shop.counts.banners}</p>
-            <p className="text-xs text-muted-foreground">Active banners</p>
+            <p className="text-xs text-muted-foreground">
+              {sub ? `Max: ${formatLimit(sub.effectiveLimits.maxBanners)}` : 'No plan assigned'}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -117,17 +136,104 @@ export default function ShopDetailPage() {
             <CardTitle>Plan & Limits</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {shop.plan ? (
+            {sub ? (
               <>
-                <div><span className="text-sm text-muted-foreground">Tier:</span> <Badge variant="default">{shop.plan.tier}</Badge></div>
-                <div><span className="text-sm text-muted-foreground">Max Orders/Day:</span> <span className="text-sm">{shop.plan.maxOrdersPerDay}</span></div>
-                <div><span className="text-sm text-muted-foreground">Trial:</span> <span className="text-sm">{shop.plan.isOnTrial ? 'Active' : 'Inactive'}</span></div>
-                <div><span className="text-sm text-muted-foreground">Grace Until:</span> <span className="text-sm">{shop.plan.gracePeriodUntil ? format(new Date(shop.plan.gracePeriodUntil), 'PP') : 'None'}</span></div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted-foreground">Tier</span>
+                  <Badge variant="default">{TIER_LABELS[sub.planTier] ?? sub.planTier}</Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted-foreground">Status</span>
+                  <Badge variant={sub.status === 'active' ? 'default' : 'secondary'}>{sub.status}</Badge>
+                </div>
+                <div className="border-t pt-2 mt-2">
+                  <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Resource Limits</p>
+                  {([
+                    ['Banners', sub.effectiveLimits.maxBanners, sub.overrideLimits.maxBanners],
+                    ['Menu Items', sub.effectiveLimits.maxMenuItems, sub.overrideLimits.maxMenuItems],
+                    ['Categories', sub.effectiveLimits.maxCategories, sub.overrideLimits.maxCategories],
+                    ['Inventory Items', sub.effectiveLimits.maxInventoryItems, sub.overrideLimits.maxInventoryItems],
+                    ['Orders / Day', sub.effectiveLimits.maxOrdersPerDay, sub.overrideLimits.maxOrdersPerDay],
+                    ['Team Members', sub.effectiveLimits.maxTeamMembers, sub.overrideLimits.maxTeamMembers],
+                  ] as const).map(([label, value, override]) => (
+                    <div key={label} className="flex items-center justify-between text-sm py-1">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="font-medium">
+                        {formatLimit(value)}
+                        {override !== null && (
+                          <span className="text-xs text-yellow-500 ml-1">(overridden)</span>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t pt-2 mt-2">
+                  <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Features</p>
+                  {([
+                    ['Push Notifications', sub.effectiveFeatures.pushNotifications],
+                    ['Online Payments', sub.effectiveFeatures.onlinePayments],
+                    ['Advanced Reports', sub.effectiveFeatures.advancedReports],
+                    ['Loyalty Program', sub.effectiveFeatures.loyaltyProgram],
+                  ] as const).map(([label, enabled]) => (
+                    <div key={label} className="flex items-center justify-between text-sm py-1">
+                      <span className="text-muted-foreground">{label}</span>
+                      {enabled ? (
+                        <Check className="h-4 w-4 text-green-500" />
+                      ) : (
+                        <X className="h-4 w-4 text-red-400" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {sub.overrideLimits.maxBanners !== null && (
+                  <p className="text-xs text-yellow-500 mt-2">
+                    * Some limits have been overridden by admin
+                  </p>
+                )}
               </>
-            ) : <p className="text-sm text-muted-foreground">No plan assigned</p>}
+            ) : <p className="text-sm text-muted-foreground">No subscription assigned</p>}
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Resource Usage</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {([
+              ['Banners', shop.usage.banners.used, shop.usage.banners.limit],
+              ['Menu Items', shop.usage.menuItems.used, shop.usage.menuItems.limit],
+              ['Categories', shop.usage.categories.used, shop.usage.categories.limit],
+              ['Inventory Items', shop.usage.inventoryItems.used, shop.usage.inventoryItems.limit],
+              ['Orders Today', shop.usage.ordersToday.used, shop.usage.ordersToday.limit],
+              ['Team Members', shop.usage.teamMembers.used, shop.usage.teamMembers.limit],
+            ] as const).map(([label, used, limit]) => {
+              const pct = limit > 0 ? Math.round((used / limit) * 100) : 0;
+              const isOver = limit !== -1 && used >= limit;
+              return (
+                <div key={label}>
+                  <div className="flex items-center justify-between text-sm mb-1">
+                    <span className="text-muted-foreground">{label}</span>
+                    <span className={isOver ? 'text-destructive font-bold' : ''}>
+                      {used} / {formatLimit(limit)}
+                    </span>
+                  </div>
+                  {limit !== -1 && (
+                    <div className="w-full bg-muted rounded-full h-2">
+                      <div
+                        className={`h-2 rounded-full transition-all ${isOver ? 'bg-destructive' : pct > 80 ? 'bg-yellow-500' : 'bg-primary'}`}
+                        style={{ width: `${Math.min(pct, 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -138,8 +244,8 @@ export default function ShopDetailPage() {
             <div className="space-y-2">
               {shop.planHistory.map((h) => (
                 <div key={h.id} className="flex items-center justify-between text-sm border-b pb-2">
-                  <span>{h.fromTier ?? '-'} → {h.toTier}</span>
-                  <span className="text-muted-foreground">{h.reason}</span>
+                  <span>{h.fromTier ? TIER_LABELS[h.fromTier] ?? h.fromTier : '-'} &rarr; {TIER_LABELS[h.toTier] ?? h.toTier}</span>
+                  <span className="text-muted-foreground capitalize">{h.reason.replace(/_/g, ' ')}</span>
                   <span className="text-xs text-muted-foreground">{format(new Date(h.createdAt), 'PP pp')}</span>
                 </div>
               ))}

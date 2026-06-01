@@ -10,6 +10,12 @@ export type AuthUser = {
   shopId?: string;
   shopName?: string;
   customerId?: string;
+  planFeatures?: {
+    pushNotifications: boolean;
+    onlinePayments:    boolean;
+    advancedReports:   boolean;
+    loyaltyProgram:    boolean;
+  };
 };
 
 export type LoginPayload = {

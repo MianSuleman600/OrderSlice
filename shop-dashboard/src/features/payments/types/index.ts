@@ -61,18 +61,23 @@ export interface PlanConfig {
   pricing: {
     monthly: number;
     yearly: number;
+    lifetime: number;
     currency: string;
   };
   features: Array<{ text: string; included: boolean }>;
   supportedPaymentGateways: string[];
-  commissionRate: number;
+  monthlyOrderLimit: number;
+  priority: number;
 }
 
 export interface SubscriptionInfo {
   planId: string;
+  planTier: string;
   status: string;
-  nextBillingDate?: string;
-  trialEnd?: string;
+  orderCount?: number;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
+  billingCycleStart?: string;
 }
 
 export interface PayoutAccount {

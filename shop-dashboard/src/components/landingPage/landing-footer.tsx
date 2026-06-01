@@ -9,8 +9,8 @@ const LINKS = {
   product: [
     { key: "footer.product.dashboard", href: "#dashboard" },
     { key: "footer.product.features", href: "#features" },
+    { key: "footer.product.pricing", href: "/pricing" },
     { key: "nav.howItWorks", href: "#how-it-works" },
-    { key: "pwa.label", href: "#features" },
   ],
   company: [
     { key: "nav.registerShop", href: "#access" },

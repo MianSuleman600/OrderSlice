@@ -1,27 +1,22 @@
-// src/services/quota.service.ts
-//
-// Core quota enforcement engine.
-// - Single responsibility: reads plan + counts resources → allows or blocks
-// - Fail-open on DB errors — never block creation due to infrastructure failure
-// - Grace-period aware — deferred enforcement after downgrade
-// - Request-scoped: plan loaded once per call via the passed transaction client
-
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../utils/AppError.js";
 import { logger } from "../lib/logger.js";
 import {
   PLAN_DEFAULTS,
+  PLAN_FEATURES,
+  PLAN_PRICING,
   RESOURCE_CONFIG,
   type ResourceKey,
   type QuotaLimits,
+  type PlanFeatures,
 } from "../config/plan-defaults.js";
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
-interface EffectivePlan extends QuotaLimits {
+interface EffectivePlan extends QuotaLimits, PlanFeatures {
   tier: string;
+  monthlyOrderLimit: number;
   warningThresholdPct: number;
-  gracePeriodUntil: Date | null;
 }
 
 export interface UsageEntry {
@@ -30,79 +25,55 @@ export interface UsageEntry {
 }
 
 export interface UsageSummary {
-  plan: { tier: string; isOnTrial: boolean; gracePeriodUntil: string | null } | null;
+  plan: { tier: string; status: string; orderCount: number } | null;
   usage: Record<string, UsageEntry>;
+  features: PlanFeatures;
 }
 
-// ─── Helper: start of today (UTC) ────────────────────────────────────────────
-const startOfToday = (): Date => {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
-};
-
-// ─── QuotaService ────────────────────────────────────────────────────────────
+const defaults = PLAN_DEFAULTS.monthly!;
 
 export class QuotaService {
-  /**
-   * Load the effective plan for a shop.
-   * Returns Basic defaults if no plan record exists (fail-open).
-   */
   static async getEffectivePlan(
     shopId: string,
     tx?: TxClient,
   ): Promise<EffectivePlan> {
     const client = tx ?? prisma;
-    const plan = await (client as any).shopPlan.findUnique({
+    const sub = await (client as any).subscription.findUnique({
       where: { shopId },
     });
 
-    if (!plan) {
-      logger.warn({ shopId }, "No plan found for shop — applying Basic defaults");
-      const defaults = PLAN_DEFAULTS.basic!;
+    if (!sub) {
+      logger.warn({ shopId }, "No subscription found — applying Monthly defaults");
       return {
-        maxBanners: defaults.maxBanners,
-        maxMenuItems: defaults.maxMenuItems,
-        maxCategories: defaults.maxCategories,
-        maxInventoryItems: defaults.maxInventoryItems,
-        maxOrdersPerDay: defaults.maxOrdersPerDay,
-        maxTeamMembers: defaults.maxTeamMembers,
-        tier: "basic",
+        ...defaults,
+        ...PLAN_FEATURES.monthly!,
+        tier: "monthly",
+        monthlyOrderLimit: PLAN_PRICING["monthly"]?.monthlyOrderLimit ?? 500,
         warningThresholdPct: 80,
-        gracePeriodUntil: null,
       };
     }
 
-    // Grace period logging
-    if (plan.gracePeriodUntil && plan.gracePeriodUntil > new Date()) {
-      logger.info(
-        { shopId, gracePeriodUntil: plan.gracePeriodUntil },
-        "Shop in grace period — enforcing current tier limits",
-      );
-    }
+    const planDefaults = PLAN_DEFAULTS[sub.planTier] ?? defaults;
+    const planFeatures = PLAN_FEATURES[sub.planTier] ?? PLAN_FEATURES.monthly!;
+    const planPricing = PLAN_PRICING[sub.planTier] ?? PLAN_PRICING.monthly!;
 
     return {
-      tier: plan.tier,
-      maxBanners: plan.maxBanners,
-      maxMenuItems: plan.maxMenuItems,
-      maxCategories: plan.maxCategories,
-      maxInventoryItems: plan.maxInventoryItems,
-      maxOrdersPerDay: plan.maxOrdersPerDay,
-      maxTeamMembers: plan.maxTeamMembers,
-      warningThresholdPct: plan.warningThresholdPct,
-      gracePeriodUntil: plan.gracePeriodUntil,
+      tier: sub.planTier,
+      monthlyOrderLimit: planPricing.monthlyOrderLimit,
+      maxBanners:        sub.maxBanners        ?? planDefaults.maxBanners,
+      maxMenuItems:      sub.maxMenuItems      ?? planDefaults.maxMenuItems,
+      maxCategories:     sub.maxCategories     ?? planDefaults.maxCategories,
+      maxInventoryItems: sub.maxInventoryItems ?? planDefaults.maxInventoryItems,
+      maxOrdersPerDay:   sub.maxOrdersPerDay   ?? planDefaults.maxOrdersPerDay,
+      maxTeamMembers:    sub.maxTeamMembers    ?? planDefaults.maxTeamMembers,
+      pushNotifications: sub.featurePushNotifications ?? planFeatures.pushNotifications,
+      onlinePayments:    sub.featureOnlinePayments    ?? planFeatures.onlinePayments,
+      advancedReports:   sub.featureAdvancedReports   ?? planFeatures.advancedReports,
+      loyaltyProgram:    sub.featureLoyaltyProgram    ?? planFeatures.loyaltyProgram,
+      warningThresholdPct: 80,
     };
   }
 
-  /**
-   * Assert that a resource creation is within the shop's plan quota.
-   * Must be called INSIDE a transaction with the current count from the same TX.
-   *
-   * @param shopId     - Target shop
-   * @param resource   - Resource key (banners, menuItems, etc.)
-   * @param currentCount - Current count from same transaction (prevents race conditions)
-   * @param tx         - Optional transaction client
-   */
   static async assertWithinQuota(
     shopId: string,
     resource: ResourceKey,
@@ -113,18 +84,13 @@ export class QuotaService {
     try {
       plan = await QuotaService.getEffectivePlan(shopId, tx);
     } catch (err) {
-      // Fail-open: DB error on quota check should never block creation
-      logger.error(
-        { err, shopId, resource },
-        "Quota check DB error — failing open",
-      );
+      logger.error({ err, shopId, resource }, "Quota check DB error — failing open");
       return;
     }
 
     const config = RESOURCE_CONFIG[resource];
     const limit: number = plan[config.planField];
 
-    // -1 = unlimited — skip check
     if (limit === -1) return;
 
     if (currentCount >= limit) {
@@ -136,42 +102,59 @@ export class QuotaService {
     }
   }
 
-  /**
-   * Full usage summary for a shop — used by admin dashboard and shop quota endpoint.
-   */
+  static async assertFeatureEnabled(
+    shopId: string,
+    feature: keyof PlanFeatures,
+  ): Promise<void> {
+    const plan = await QuotaService.getEffectivePlan(shopId);
+    const enabled = plan[feature];
+
+    if (!enabled) {
+      const label = feature.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
+      throw new AppError(
+        `${label} is not available on the ${plan.tier} plan. Please upgrade.`,
+        403,
+        "FEATURE_NOT_AVAILABLE",
+      );
+    }
+  }
+
   static async getUsageSummary(shopId: string): Promise<UsageSummary> {
-    const [plan, banners, menuItems, categories, inventory, teamMembers, todayOrders] =
+    const startOfToday = new Date();
+    startOfToday.setUTCHours(0, 0, 0, 0);
+
+    const [sub, banners, menuItems, categories, inventory, teamMembers, todayOrders] =
       await Promise.all([
-        prisma.shopPlan.findUnique({ where: { shopId } }),
+        prisma.subscription.findUnique({ where: { shopId } }),
         prisma.banner.count({ where: { shopId } }),
         prisma.menuItem.count({ where: { shopId } }),
         prisma.category.count({ where: { shopId } }),
         prisma.inventoryItem.count({ where: { shopId } }),
-        prisma.invite.count({
-          where: { shopId, used: true },
-        }),
-        prisma.order.count({
-          where: { shopId, createdAt: { gte: startOfToday() } },
-        }),
+        prisma.invite.count({ where: { shopId, used: true } }),
+        prisma.order.count({ where: { shopId, createdAt: { gte: startOfToday } } }),
       ]);
 
-    const defaults = PLAN_DEFAULTS.basic!;
+    const tier = sub?.planTier ?? "monthly";
+    const limits = PLAN_DEFAULTS[tier] ?? defaults;
+    const features = PLAN_FEATURES[tier] ?? PLAN_FEATURES.monthly!;
 
     return {
-      plan: plan
-        ? {
-            tier: plan.tier,
-            isOnTrial: plan.isOnTrial,
-            gracePeriodUntil: plan.gracePeriodUntil?.toISOString() ?? null,
-          }
+      plan: sub
+        ? { tier: sub.planTier, status: sub.status, orderCount: sub.orderCount }
         : null,
       usage: {
-        banners:        { used: banners,      limit: plan?.maxBanners        ?? defaults.maxBanners        },
-        menuItems:      { used: menuItems,    limit: plan?.maxMenuItems      ?? defaults.maxMenuItems      },
-        categories:     { used: categories,   limit: plan?.maxCategories     ?? defaults.maxCategories     },
-        inventoryItems: { used: inventory,    limit: plan?.maxInventoryItems ?? defaults.maxInventoryItems },
-        ordersToday:    { used: todayOrders,  limit: plan?.maxOrdersPerDay   ?? defaults.maxOrdersPerDay   },
-        teamMembers:    { used: teamMembers,  limit: plan?.maxTeamMembers    ?? defaults.maxTeamMembers    },
+        banners:        { used: banners,      limit: limits.maxBanners        },
+        menuItems:      { used: menuItems,    limit: limits.maxMenuItems      },
+        categories:     { used: categories,   limit: limits.maxCategories     },
+        inventoryItems: { used: inventory,    limit: limits.maxInventoryItems },
+        ordersToday:    { used: todayOrders,  limit: limits.maxOrdersPerDay   },
+        teamMembers:    { used: teamMembers,  limit: limits.maxTeamMembers    },
+      },
+      features: {
+        pushNotifications: features.pushNotifications,
+        onlinePayments:    features.onlinePayments,
+        advancedReports:   features.advancedReports,
+        loyaltyProgram:    features.loyaltyProgram,
       },
     };
   }

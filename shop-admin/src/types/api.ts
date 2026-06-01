@@ -99,16 +99,15 @@ export type SettlementRecord = {
   id: string;
   period: string;
   shopName: string;
-  grossSales: number;
-  commission: number;
-  payout: number;
+  totalAmount: number;
+  orders: number;
   status: SettlementStatus;
 };
 
 export type FinanceHubData = {
   summary: {
     totalGrossSales: number;
-    totalCommission: number;
+    totalOrders: number;
     totalPendingPayouts: number;
     paidSettlements: number;
   };
@@ -200,14 +199,6 @@ export type AdminNotificationApiRow = {
 export type AlertActionResponse = {
   id: string;
   status: 'open' | 'acknowledged' | 'resolved';
-};
-
-// ---------------------------------------------------------------------------
-// Commission
-// ---------------------------------------------------------------------------
-
-export type CommissionData = {
-  amount: number;
 };
 
 // ---------------------------------------------------------------------------

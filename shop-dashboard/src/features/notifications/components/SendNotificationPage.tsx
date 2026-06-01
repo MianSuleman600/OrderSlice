@@ -14,6 +14,7 @@ import {
 import { Loader2, Send, Bell, CheckCircle2, AlertCircle, Package, Tag, ImageIcon, Search } from 'lucide-react';
 import { notificationsService } from '../services/notificationsService';
 import { useShop } from '@/src/features/auth/hooks/useShop';
+import { PlanFeatureGate } from '@/components/PlanFeatureGate';
 import { useShopProfile } from '@/src/features/shop/hooks/useShopProfile';
 import { useMenuItems } from '@/src/features/menu/hooks/useMenuItems';
 import { useCategories } from '@/src/features/menu/hooks/useCategories';
@@ -120,6 +121,15 @@ export default function SendNotificationPage() {
   ];
 
   return (
+    <PlanFeatureGate feature="pushNotifications" fallback={
+      <div className="mx-auto max-w-lg py-20 text-center">
+        <Bell className="mx-auto h-12 w-12 text-muted-foreground/40" />
+        <h2 className="mt-4 text-xl font-bold">Not Available</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Push notifications are not available on your current plan. Upgrade to enable this feature.
+        </p>
+      </div>
+    }>
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Send Notification</h1>
@@ -445,6 +455,7 @@ export default function SendNotificationPage() {
         </div>
       )}
     </div>
+    </PlanFeatureGate>
   );
 }
 

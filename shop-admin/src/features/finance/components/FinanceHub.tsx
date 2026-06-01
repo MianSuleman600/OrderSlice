@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDownToLine, Landmark, ReceiptText, WalletCards, RotateCcw } from 'lucide-react';
+import { ArrowDownToLine, Landmark, ShoppingCart, WalletCards, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MetricCard from '@/components/admin/MetricCard';
 import PageHeader from '@/components/admin/PageHeader';
@@ -19,7 +19,7 @@ const STATUS_STYLES: Record<SettlementStatus, string> = {
 export default function FinanceHub() {
   const { data, isLoading, isError, refetch } = useAdminFinance();
   const totalGrossSales = data?.summary.totalGrossSales ?? 0;
-  const totalCommission = data?.summary.totalCommission ?? 0;
+  const totalOrders = data?.summary.totalOrders ?? 0;
   const totalPendingPayouts = data?.summary.totalPendingPayouts ?? 0;
   const paidSettlements = data?.summary.paidSettlements ?? 0;
   const settlementRecords = data?.settlements ?? [];
@@ -29,7 +29,7 @@ export default function FinanceHub() {
       <PageHeader
         eyebrow="Finance Hub"
         title="Platform Finance"
-        description="Monitor commissions, settlements, payout readiness, and the financial health of the operator side."
+        description="Monitor sales, settlements, payout readiness, and the financial health of the operator side."
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -45,7 +45,7 @@ export default function FinanceHub() {
         ) : (
           <>
             <MetricCard label="Gross Sales" value={formatCurrencyPKR(totalGrossSales)} helper="Platform sales volume in current cycle" icon={Landmark} />
-            <MetricCard label="Commission Earned" value={formatCurrencyPKR(totalCommission)} helper="Net platform commission intake" icon={ReceiptText} />
+            <MetricCard label="Total Orders" value={totalOrders.toString()} helper="Delivered orders in the cycle" icon={ShoppingCart} />
             <MetricCard label="Pending Payouts" value={formatCurrencyPKR(totalPendingPayouts)} helper="Still awaiting release or review" icon={WalletCards} />
             <MetricCard label="Settled Shops" value={paidSettlements.toString()} helper="Successfully paid in the cycle" icon={ArrowDownToLine} />
           </>
@@ -63,21 +63,20 @@ export default function FinanceHub() {
                 <th className="px-5 py-4">Settlement</th>
                 <th className="px-5 py-4">Shop</th>
                 <th className="px-5 py-4 text-right">Gross</th>
-                <th className="px-5 py-4 text-right">Commission</th>
-                <th className="px-5 py-4 text-right">Payout</th>
+                <th className="px-5 py-4 text-right">Orders</th>
                 <th className="px-5 py-4">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center">
+                  <td colSpan={5} className="px-5 py-10 text-center">
                     <LoadingInline label="Loading finance data..." />
                   </td>
                 </tr>
               ) : isError ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center">
+                  <td colSpan={5} className="px-5 py-10 text-center">
                     <div className="flex flex-col items-center gap-3">
                       <p className="text-sm text-destructive">Unable to load finance data</p>
                       <Button variant="outline" size="sm" onClick={() => refetch()}>
@@ -93,9 +92,8 @@ export default function FinanceHub() {
                     <p className="text-xs text-muted-foreground">{record.period}</p>
                   </td>
                   <td className="px-5 py-4 text-sm font-medium text-foreground">{record.shopName}</td>
-                  <td className="px-5 py-4 text-right text-sm text-foreground">{formatCurrencyPKR(record.grossSales)}</td>
-                  <td className="px-5 py-4 text-right text-sm font-medium text-primary">{formatCurrencyPKR(record.commission)}</td>
-                  <td className="px-5 py-4 text-right text-sm font-bold text-foreground">{formatCurrencyPKR(record.payout)}</td>
+                  <td className="px-5 py-4 text-right text-sm text-foreground">{formatCurrencyPKR(record.totalAmount)}</td>
+                  <td className="px-5 py-4 text-right text-sm font-medium text-primary">{record.orders}</td>
                   <td className="px-5 py-4">
                     <span className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-tight ${STATUS_STYLES[record.status]}`}>
                       {record.status}

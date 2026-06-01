@@ -5,6 +5,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Header
     'nav.dashboard': 'Dashboard',
     'nav.features': 'Features',
+    'nav.pricing': 'Pricing',
     'nav.howItWorks': 'How It Works',
     'nav.getAccess': 'Get Access',
     'nav.registerShop': 'Register Your Shop',
@@ -15,6 +16,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'hero.headline2': 'Real Online Orders',
     'hero.cta': 'Register Your Shop',
     'hero.secCta': 'See How OrderSlice Works',
+    'hero.pricingCta': 'View Pricing',
 
     // Problem Section
     'problem.label': 'Sound Familiar?',
@@ -118,6 +120,30 @@ export const translations: Record<Locale, Record<string, string>> = {
     'access.form.error': 'Something went wrong. Please try again.',
     'access.guarantee': '100% free setup — no credit card required',
 
+    // Pricing Section
+    'pricing.label': 'Pricing',
+    'pricing.title': 'Simple, Transparent Pricing',
+    'pricing.subtitle': 'Choose the plan that fits your pizza shop. No hidden fees, no surprises.',
+    'pricing.monthly': 'Monthly',
+    'pricing.yearly': 'Yearly',
+    'pricing.lifetime': 'Lifetime',
+    'pricing.orders': '{limit} orders/month',
+    'pricing.unlimited': 'Unlimited orders',
+    'pricing.free': 'Free',
+    'pricing.cta': 'Get Started',
+
+    // Lead Modal
+    'lead.title': 'Get Started with OrderSlice',
+    'lead.subtitle': 'Tell us about your shop and we\'ll set everything up for you.',
+    'lead.form.name': 'Your Name',
+    'lead.form.shopName': 'Shop Name',
+    'lead.form.phone': 'Phone Number',
+    'lead.form.email': 'Email Address',
+    'lead.form.submit': 'Submit',
+    'lead.form.sending': 'Sending...',
+    'lead.form.success': 'Thank you! We\'ll contact you within 2 hours.',
+    'lead.form.error': 'Something went wrong. Please try again.',
+
     // Footer
     'footer.tagline': 'The all-in-one ordering platform for pizza shops in Pakistan.',
     'footer.product': 'Product',
@@ -147,6 +173,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Header
     'nav.dashboard': 'ڈیش بورڈ',
     'nav.features': 'فیچرز',
+    'nav.pricing': 'قیمتیں',
     'nav.howItWorks': 'یہ کیسے کام کرتا ہے',
     'nav.getAccess': 'رسائی حاصل کریں',
     'nav.registerShop': 'اپنی شاپ رجسٹر کریں',
@@ -157,6 +184,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'hero.headline2': 'حقیقی آن لائن آرڈر دیتا ہے',
     'hero.cta': 'اپنی شاپ رجسٹر کریں',
     'hero.secCta': 'دیکھیں کیسے کام کرتا ہے',
+    'hero.pricingCta': 'قیمتیں دیکھیں',
 
     // Problem Section
     'problem.label': 'کیا یہ واقف لگتا ہے؟',
@@ -259,6 +287,30 @@ export const translations: Record<Locale, Record<string, string>> = {
     'access.form.success': 'شکریہ! ہم 2 گھنٹے میں آپ سے رابطہ کریں گے۔',
     'access.form.error': 'کچھ غلط ہو گیا۔ براہ کرم دوبارہ کوشش کریں۔',
     'access.guarantee': '100% مفت سیٹ اپ — کریڈٹ کارڈ کی ضرورت نہیں',
+
+    // Pricing Section
+    'pricing.label': 'قیمتیں',
+    'pricing.title': 'سادہ، شفاف قیمتیں',
+    'pricing.subtitle': 'وہ پلان چنیں جو آپ کی پیزا شاپ کے لیے بہترین ہو۔ کوئی چھپی ہوئی فیس نہیں۔',
+    'pricing.monthly': 'ماہانہ',
+    'pricing.yearly': 'سالانہ',
+    'pricing.lifetime': 'لائف ٹائم',
+    'pricing.orders': '{limit} آرڈرز/ماہ',
+    'pricing.unlimited': 'لا محدود آرڈرز',
+    'pricing.free': 'مفت',
+    'pricing.cta': 'شروع کریں',
+
+    // Lead Modal
+    'lead.title': 'آرڈر سلیس کے ساتھ شروع کریں',
+    'lead.subtitle': 'ہمیں اپنی شاپ کے بارے میں بتائیں اور ہم آپ کے لیے سب کچھ سیٹ اپ کر دیں گے۔',
+    'lead.form.name': 'آپ کا نام',
+    'lead.form.shopName': 'شاپ کا نام',
+    'lead.form.phone': 'فون نمبر',
+    'lead.form.email': 'ای میل پتہ',
+    'lead.form.submit': 'جمع کریں',
+    'lead.form.sending': 'بھیج رہا ہے...',
+    'lead.form.success': 'شکریہ! ہم 2 گھنٹے میں آپ سے رابطہ کریں گے۔',
+    'lead.form.error': 'کچھ غلط ہو گیا۔ براہ کرم دوبارہ کوشش کریں۔',
 
     // Footer
     'footer.tagline': 'پاکستان میں پیزا شاپس کے لیے آل ان ون آرڈرنگ پلیٹ فارم۔',

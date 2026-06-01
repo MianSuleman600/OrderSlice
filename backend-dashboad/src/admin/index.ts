@@ -1,7 +1,6 @@
 import { Router } from "express";
 import alertsRouter from "./alerts/alerts.route.js";
 import auditRouter from "./audit/audit.route.js";
-import commissionRouter from "./commission/commission.route.js";
 import financeRouter from "./finance/finance.route.js";
 import inviteRouter from "./invite/invite.route.js";
 import leadsRouter from "./leads/lead.route.js";
@@ -26,7 +25,6 @@ router.use(plansRouter);
 router.use(leadsRouter);
 router.use(inviteRouter);
 router.use(profileRouter);
-router.use(commissionRouter);
 router.use(financeRouter);
 router.use(notificationsRouter);
 router.use(ordersRouter);

@@ -5,6 +5,7 @@ export const createLeadSchema = z.object({
   shopName: z.string().min(2, "Shop name is required"),
   phone: z.string().min(7, "Phone number is required"),
   email: z.string().trim().email("Valid email is required"),
+  planId: z.string().optional(),
 });
 
 export const updateLeadSchema = z.object({

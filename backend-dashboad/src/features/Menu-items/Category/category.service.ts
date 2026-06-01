@@ -2,8 +2,10 @@
 //
 // Business logic layer — delegates DB access to the repository.
 
+import { prisma } from "../../../config/prisma.js";
 import { CategoryRepository } from "./category.repository.js";
 import { AppError } from "../../../utils/AppError.js";
+import { QuotaService } from "../../../services/quota.service.js";
 import type {
   CreateCategoryDTO,
   UpdateCategoryDTO,
@@ -15,12 +17,19 @@ export async function createCategory(shopId: string, data: CreateCategoryDTO) {
   const existing = await CategoryRepository.findByShopAndName(shopId, data.name);
   if (existing) throw new AppError("This category already exists", 409);
 
-  return CategoryRepository.create({
-    shopId,
-    name:        data.name,
-    description: data.description ?? null,
-    imageUrl:    data.imageUrl    ?? null,
-    isActive:    data.isActive    ?? true,
+  return prisma.$transaction(async (tx) => {
+    const currentCount = await tx.category.count({ where: { shopId } });
+    await QuotaService.assertWithinQuota(shopId, "categories", currentCount, tx);
+
+    return tx.category.create({
+      data: {
+        shopId,
+        name:        data.name,
+        description: data.description ?? null,
+        imageUrl:    data.imageUrl    ?? null,
+        isActive:    data.isActive    ?? true,
+      },
+    });
   });
 }
 

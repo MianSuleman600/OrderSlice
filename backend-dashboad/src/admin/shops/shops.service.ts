@@ -1,5 +1,6 @@
 import { AdminShopsRepository } from "./shops.repository.js";
 import { AppError } from "../../utils/AppError.js";
+import { QuotaService } from "../../services/quota.service.js";
 import type { UpdateAdminShopSettingsDTO, UpdateShopStatusDTO, ShopsQueryDTO, BulkShopActionDTO } from "./shops.schema.js";
 import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
@@ -71,6 +72,9 @@ class AdminShopsService {
     const shop = await AdminShopsRepository.findByIdFull(shopId);
     if (!shop) throw new AppError("Shop not found", 404);
 
+    const effectivePlan = await QuotaService.getEffectivePlan(shopId);
+    const usageSummary = await QuotaService.getUsageSummary(shopId);
+
     return {
       id: shop.id,
       name: shop.profile?.shopName ?? "Unnamed shop",
@@ -102,13 +106,41 @@ class AdminShopsService {
         minOrderAmount: shop.settings.minOrderAmount,
         maxConcurrentOrders: shop.settings.maxConcurrentOrders,
       } : null,
-      plan: shop.ShopPlan ? {
-        tier: shop.ShopPlan.tier,
-        maxMenuItems: shop.ShopPlan.maxMenuItems,
-        maxOrdersPerDay: shop.ShopPlan.maxOrdersPerDay,
-        isOnTrial: shop.ShopPlan.isOnTrial,
-        gracePeriodUntil: shop.ShopPlan.gracePeriodUntil?.toISOString() ?? null,
+      subscription: shop.subscription ? {
+        planTier: shop.subscription.planTier,
+        status: shop.subscription.status,
+        orderCount: shop.subscription.orderCount,
+        billingCycleStart: shop.subscription.billingCycleStart.toISOString(),
+        effectiveLimits: {
+          maxBanners:        effectivePlan.maxBanners,
+          maxMenuItems:      effectivePlan.maxMenuItems,
+          maxCategories:     effectivePlan.maxCategories,
+          maxInventoryItems: effectivePlan.maxInventoryItems,
+          maxOrdersPerDay:   effectivePlan.maxOrdersPerDay,
+          maxTeamMembers:    effectivePlan.maxTeamMembers,
+        },
+        effectiveFeatures: {
+          pushNotifications: effectivePlan.pushNotifications,
+          onlinePayments:    effectivePlan.onlinePayments,
+          advancedReports:   effectivePlan.advancedReports,
+          loyaltyProgram:    effectivePlan.loyaltyProgram,
+        },
+        overrideLimits: {
+          maxBanners:        shop.subscription.maxBanners,
+          maxMenuItems:      shop.subscription.maxMenuItems,
+          maxCategories:     shop.subscription.maxCategories,
+          maxInventoryItems: shop.subscription.maxInventoryItems,
+          maxOrdersPerDay:   shop.subscription.maxOrdersPerDay,
+          maxTeamMembers:    shop.subscription.maxTeamMembers,
+        },
+        overrideFeatures: {
+          featurePushNotifications: shop.subscription.featurePushNotifications,
+          featureOnlinePayments:    shop.subscription.featureOnlinePayments,
+          featureAdvancedReports:   shop.subscription.featureAdvancedReports,
+          featureLoyaltyProgram:    shop.subscription.featureLoyaltyProgram,
+        },
       } : null,
+      usage: usageSummary.usage,
       counts: shop._count,
       planHistory: shop.PlanHistory.map((h: any) => ({
         id: h.id,

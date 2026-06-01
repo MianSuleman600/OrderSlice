@@ -1,7 +1,7 @@
 'use client';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { BanknoteArrowUp, TrendingUp, Users, Building2, ShieldAlert, PauseCircle } from 'lucide-react';
+import { TrendingUp, Users, Building2, ShieldAlert, PauseCircle } from 'lucide-react';
 import { useOverview } from '@/hooks/useOverview';
 import { formatCurrencyPKR } from '@/lib/formatters';
 
@@ -27,10 +27,10 @@ export default function OverviewCards() {
 
   const cards = [
     {
-      title: 'Total Income',
+      title: 'Total Sales',
       value: formatCurrencyPKR(data?.totalIncome),
-      icon: BanknoteArrowUp,
-      description: 'All time commissions',
+      icon: TrendingUp,
+      description: 'All time gross sales',
     },
     {
       title: 'Daily Income',

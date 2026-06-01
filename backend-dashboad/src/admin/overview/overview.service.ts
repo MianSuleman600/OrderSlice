@@ -1,10 +1,5 @@
-// src/admin/overview/overview.service.ts
-//
-// Business logic layer — delegates DB access to the repository.
-
 import { AdminOverviewRepository } from "./overview.repository.js";
 import { dateKey, startOfTodayUtc, toNumber } from "../shared/admin.utils.js";
-import { calculateCommissionTotal } from "../../utils/pricing.js";
 import alertsService from "../alerts/alerts.service.js";
 
 const STUCK_ORDER_WINDOW_MINUTES = 45;
@@ -48,22 +43,12 @@ class AdminOverviewService {
     ]);
 
     const totalIncome = deliveredOrders.reduce(
-      (sum, order) =>
-        sum +
-        order.items.reduce(
-          (lineTotal, item) => lineTotal + calculateCommissionTotal(item.quantity, toNumber(item.unitCommissionAmount)),
-          0,
-        ),
+      (sum, order) => sum + toNumber(order.totalAmount),
       0,
     );
 
     const dailyIncome = deliveredOrdersToday.reduce(
-      (sum, order) =>
-        sum +
-        order.items.reduce(
-          (lineTotal, item) => lineTotal + calculateCommissionTotal(item.quantity, toNumber(item.unitCommissionAmount)),
-          0,
-        ),
+      (sum, order) => sum + toNumber(order.totalAmount),
       0,
     );
 
@@ -82,31 +67,12 @@ class AdminOverviewService {
     let weekCancelled = 0;
 
     for (const order of weeklyOrders) {
-      const bucket = weeklyByShop.get(order.shopId) ?? {
-        todaysOrders: 0,
-        liveOrders: 0,
-        completed: 0,
-        cancelled: 0,
-      };
+      const bucket = weeklyByShop.get(order.shopId) ?? { todaysOrders: 0, liveOrders: 0, completed: 0, cancelled: 0 };
 
-      if (order.createdAt >= startOfToday) {
-        bucket.todaysOrders += 1;
-      }
-
-      if (["new", "accepted", "preparing", "ready", "dispatched"].includes(order.status)) {
-        bucket.liveOrders += 1;
-      }
-
-      if (order.status === "delivered") {
-        bucket.completed += 1;
-        weekDelivered += 1;
-      }
-
-      if (order.status === "cancelled") {
-        bucket.cancelled += 1;
-        weekCancelled += 1;
-      }
-
+      if (order.createdAt >= startOfToday) bucket.todaysOrders += 1;
+      if (["new", "accepted", "preparing", "ready", "dispatched"].includes(order.status)) bucket.liveOrders += 1;
+      if (order.status === "delivered") { bucket.completed += 1; weekDelivered += 1; }
+      if (order.status === "cancelled") { bucket.cancelled += 1; weekCancelled += 1; }
       weeklyByShop.set(order.shopId, bucket);
     }
 
@@ -124,12 +90,7 @@ class AdminOverviewService {
 
     const shopHealth: ShopHealthRow[] = shops
       .map((shop) => {
-        const weekly = weeklyByShop.get(shop.id) ?? {
-          todaysOrders: 0,
-          liveOrders: 0,
-          completed: 0,
-          cancelled: 0,
-        };
+        const weekly = weeklyByShop.get(shop.id) ?? { todaysOrders: 0, liveOrders: 0, completed: 0, cancelled: 0 };
         const closedOrders = weekly.completed + weekly.cancelled;
         const successRate = closedOrders > 0 ? Number(((weekly.completed / closedOrders) * 100).toFixed(1)) : 100;
 
@@ -155,8 +116,8 @@ class AdminOverviewService {
     const weekClosed = weekDelivered + weekCancelled;
     const successRate = weekClosed > 0 ? Number(((weekDelivered / weekClosed) * 100).toFixed(1)) : 100;
     const cancellationRate = weekClosed > 0 ? Number(((weekCancelled / weekClosed) * 100).toFixed(1)) : 0;
-    const shopsWithLowStock = new Set(unreadInventoryNotifications.map((alert) => alert.shopId)).size;
-    const shopsWithStuckOrders = new Set(stuckOrders.map((order) => order.shopId)).size;
+    const shopsWithLowStock = new Set(unreadInventoryNotifications.map((a) => a.shopId)).size;
+    const shopsWithStuckOrders = new Set(stuckOrders.map((o) => o.shopId)).size;
 
     return {
       totalIncome: Number(totalIncome.toFixed(2)),
@@ -183,10 +144,7 @@ class AdminOverviewService {
     const totals = new Map<string, number>();
     for (const order of orders) {
       const key = dateKey(order.createdAt);
-      const income = order.items.reduce(
-        (sum, item) => sum + calculateCommissionTotal(item.quantity, toNumber(item.unitCommissionAmount)),
-        0,
-      );
+      const income = toNumber(order.totalAmount);
       totals.set(key, (totals.get(key) ?? 0) + income);
     }
 
