@@ -11,10 +11,20 @@
 process.stdout.write("[BOOT] Process started\n");
 
 process.on("uncaughtException", (err) => {
+  const isRedisError = err?.message?.includes("ECONNREFUSED") || err?.message?.includes("Redis") || String(err).includes("Redis");
+  if (isRedisError) {
+    process.stdout.write("[BOOT] Ignored uncaught Redis/network error: " + (err?.message ?? err) + "\n");
+    return;
+  }
   process.stderr.write("[FATAL] Uncaught exception: " + (err?.stack ?? err) + "\n");
   process.exit(1);
 });
 process.on("unhandledRejection", (reason) => {
+  const isRedisError = String(reason).includes("ECONNREFUSED") || String(reason).includes("Redis");
+  if (isRedisError) {
+    process.stdout.write("[BOOT] Ignored unhandled Redis/network rejection: " + reason + "\n");
+    return;
+  }
   process.stderr.write("[FATAL] Unhandled rejection: " + reason + "\n");
   process.exit(1);
 });
@@ -88,11 +98,21 @@ async function start(): Promise<void> {
 
   // Catch unhandled rejections — log and exit (don't let the process limp along)
   process.on("unhandledRejection", (reason) => {
+    const isRedisError = String(reason).includes("ECONNREFUSED") || String(reason).includes("Redis");
+    if (isRedisError) {
+      console.warn("[Server] Ignored background Redis/network rejection:", reason);
+      return;
+    }
     console.error("[Server] Unhandled rejection:", reason);
     shutdown("UNHANDLED_REJECTION");
   });
 
   process.on("uncaughtException", (err) => {
+    const isRedisError = err?.message?.includes("ECONNREFUSED") || err?.message?.includes("Redis") || String(err).includes("Redis");
+    if (isRedisError) {
+      console.warn("[Server] Ignored background Redis/network error:", err.message);
+      return;
+    }
     console.error("[Server] Uncaught exception:", err);
     shutdown("UNCAUGHT_EXCEPTION");
   });
