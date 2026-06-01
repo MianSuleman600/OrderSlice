@@ -26,6 +26,7 @@ COPY --from=builder --chown=orderslice:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=orderslice:nodejs /app/dist ./dist
 COPY --from=builder --chown=orderslice:nodejs /app/generated ./generated
 COPY --from=builder --chown=orderslice:nodejs /app/prisma ./prisma
+COPY --from=builder --chown=orderslice:nodejs /app/prisma.config.ts ./
 
 USER orderslice
 
