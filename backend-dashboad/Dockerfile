@@ -12,6 +12,9 @@ RUN npm ci --include=dev
 COPY . .
 
 RUN npx tsc --noEmitOnError 2>&1 || (echo "TSC FAILED" && exit 1)
+# Prisma 7 runtime needs the raw .ts source files alongside compiled .js
+# Copy originals over tsc output so both .js and .ts exist in dist/generated/
+RUN cp -r generated/prisma/internal/*.ts dist/generated/prisma/internal/
 RUN test -f dist/server.js || (echo "dist/server.js MISSING" && exit 1)
 
 
@@ -26,7 +29,7 @@ COPY --from=builder --chown=orderslice:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=orderslice:nodejs /app/dist ./dist
 COPY --from=builder --chown=orderslice:nodejs /app/generated ./generated
 COPY --from=builder --chown=orderslice:nodejs /app/prisma ./prisma
-COPY --from=builder --chown=orderslice:nodejs /app/prisma.config.ts ./
+COPY --from=builder --chown=orderslice:nodejs /app/prisma.config.js ./
 
 USER orderslice
 

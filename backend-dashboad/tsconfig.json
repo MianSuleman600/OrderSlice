@@ -18,6 +18,6 @@
     "moduleDetection": "force",
     "skipLibCheck": true
   },
-  "include": ["app.ts", "server.ts", "api/**/*.ts", "prisma.config.ts", "prisma/**/*.ts", "src/**/*.ts", "generated/**/*.ts"],
+  "include": ["app.ts", "server.ts", "api/**/*.ts", "prisma/**/*.ts", "src/**/*.ts", "generated/**/*.ts"],
   "exclude": ["dist", "node_modules"]
 }
