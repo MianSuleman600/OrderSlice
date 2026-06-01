@@ -12,6 +12,7 @@ export const placeOrderSchema = z
     notes:           z.string().max(1000).optional(),
     returnUrl:       z.string().url().optional(),
     idempotencyKey:  z.string().uuid().optional(),
+    customerMobile:  z.string().max(20).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.orderType === "dine_in" && !data.tableNumber) {

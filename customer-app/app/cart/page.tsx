@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle, ArrowLeft, CheckCircle2, ChevronRight, Clock, CreditCard, FileText,
-  MapPin, Minus, Package, Plus, ShoppingBag, Store, Trash2, X, Wallet, Landmark,
+  MapPin, Minus, Package, Plus, ShoppingBag, Smartphone, Store, Trash2, X, Wallet, Landmark,
 } from 'lucide-react';
 import { useCart } from '@/src/providers/CartContext';
 import { useAddresses } from '@/features/profile/hooks/useAddresses';
@@ -169,6 +169,7 @@ function CartContent() {
   const [paymentType, setPaymentType] = useState<PaymentType>('cash');
   const [selectedAddress, setSelectedAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
+  const [customerMobile, setCustomerMobile] = useState('');
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [gatewayAvailability, setGatewayAvailability] = useState<Record<string, boolean>>({});
   const [gwLoading, setGwLoading] = useState(true);
@@ -229,7 +230,8 @@ function CartContent() {
     if (orderType !== 'dine_in') setSelectedTable(null);
   }, [orderType]);
 
-  const checkoutDisabled = belowMin || !cart?.shop?.isAcceptingOrders || placeOrder.isPending || (orderType === 'delivery' && !resolvedAddressId) || (orderType === 'dine_in' && !selectedTable);
+  const needsMobile = paymentType === 'jazzcash' || paymentType === 'easypaisa';
+  const checkoutDisabled = belowMin || !cart?.shop?.isAcceptingOrders || placeOrder.isPending || (orderType === 'delivery' && !resolvedAddressId) || (orderType === 'dine_in' && !selectedTable) || (needsMobile && !customerMobile.trim());
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
@@ -249,8 +251,9 @@ function CartContent() {
       addressId: orderType === 'delivery' ? resolvedAddressId || undefined : undefined,
       tableNumber: orderType === 'dine_in' && selectedTable ? selectedTable : undefined,
       notes: orderNotes.trim() || undefined,
+      customerMobile: customerMobile.trim() || undefined,
     });
-  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, placeOrder]);
+  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, customerMobile, placeOrder]);
 
   return (
     <div className="min-h-screen bg-neutral-50">
@@ -514,6 +517,25 @@ function CartContent() {
                       );
                     })}
                   </div>
+
+                  {/* Mobile number input for digital payments */}
+                  {(paymentType === 'jazzcash' || paymentType === 'easypaisa') && (
+                    <div className="mt-3">
+                      <label htmlFor="customer-mobile" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-neutral-500 uppercase tracking-wide">
+                        <Smartphone className="h-3.5 w-3.5" /> Mobile Number <span className="text-red-400">*</span>
+                      </label>
+                      <input
+                        id="customer-mobile"
+                        type="tel"
+                        inputMode="numeric"
+                        value={customerMobile}
+                        onChange={(e) => setCustomerMobile(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                        placeholder="03XX-XXXXXXX"
+                        className="w-full rounded-xl border border-neutral-100 bg-neutral-50 px-4 py-3 text-sm text-neutral-800 outline-none transition placeholder:text-neutral-300 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10"
+                      />
+                      <p className="mt-1 text-[11px] text-neutral-400">Your JazzCash/EasyPaisa registered mobile number</p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Notes */}

@@ -81,8 +81,10 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     request.pp_IsRegisteredCustomer = "No";
   }
 
-  if (params.customerEmail) request.ppmpf_1 = params.customerEmail;
-  if (params.customerMobile) request.ppmpf_2 = params.customerMobile;
+  // ppmpf_1 = customer mobile number (required for MWALLET)
+  // ppmpf_2 = customer email (optional)
+  if (params.customerMobile) request.ppmpf_1 = params.customerMobile;
+  if (params.customerEmail) request.ppmpf_2 = params.customerEmail;
 
   const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 

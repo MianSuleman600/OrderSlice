@@ -119,6 +119,7 @@ export type PlaceOrderPayload = {
   notes?: string;
   returnUrl?: string;
   idempotencyKey?: string;
+  customerMobile?: string;
 };
 
 export type PaymentInitResult = {

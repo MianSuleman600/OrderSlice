@@ -44,6 +44,7 @@ class CustomerOrderService {
       notes?: string;
       returnUrl?: string;
       idempotencyKey?: string;
+      customerMobile?: string;
     }
   ) {
     // ── Idempotency check ─────────────────────────────────────────────────
@@ -285,6 +286,12 @@ class CustomerOrderService {
     let paymentInfo = null;
     if (data.paymentType && onlineGateways.includes(data.paymentType as any)) {
       try {
+        // Look up customer email from their user record
+        const customerRecord = await prisma.customer.findUnique({
+          where: { id: customerId },
+          include: { profile: { include: { user: { select: { email: true } } } } },
+        });
+
         paymentInfo = await paymentService.processOrderPayment({
           shopId: cart.shopId,
           orderId: order.id,
@@ -292,6 +299,8 @@ class CustomerOrderService {
           amount: Number(totalAmount),
           provider: data.paymentType as "jazzcash" | "easypaisa",
           returnUrl: data.returnUrl ?? `${process.env.FRONTEND_URL ?? "http://localhost:3003"}/orders/${order.id}`,
+          customerMobile: data.customerMobile,
+          customerEmail: customerRecord?.profile?.user?.email ?? undefined,
         });
         // txnRef is already appended to the returnUrl by payment service
       } catch {

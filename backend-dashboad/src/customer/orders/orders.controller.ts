@@ -4,7 +4,7 @@ import { getCustomerId } from "../helpers.js";
 import { placeOrderSchema, getOrdersQuerySchema, orderParamsSchema } from "./orders.schema.js";
 
 export async function placeOrder(req: Request, res: Response) {
-  const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey } = placeOrderSchema.parse(req.body);
+  const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, customerMobile } = placeOrderSchema.parse(req.body);
 
   const result = await orderService.placeOrder(getCustomerId(req), {
     orderType,
@@ -14,6 +14,7 @@ export async function placeOrder(req: Request, res: Response) {
     ...(notes           != null && { notes }),
     ...(returnUrl       != null && { returnUrl }),
     ...(idempotencyKey  != null && { idempotencyKey }),
+    ...(customerMobile  != null && { customerMobile }),
   });
 
   res.status(201).json({ success: true, data: { order: result.order, payment: result.payment } });
