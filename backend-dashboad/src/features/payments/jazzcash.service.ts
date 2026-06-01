@@ -82,9 +82,8 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
   }
 
   // ppmpf_1 = customer mobile number (required for MWALLET)
-  // ppmpf_2 = customer email (optional)
+  // NOTE: ppmpf_2+ are intentionally omitted — JazzCash v1.1 rejects them
   if (params.customerMobile) request.ppmpf_1 = params.customerMobile;
-  if (params.customerEmail) request.ppmpf_2 = params.customerEmail;
 
   const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
 
