@@ -50,4 +50,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 EXPOSE 4000
 
-CMD ["node", "dist/server.js"]
+# Debug: verify node works, then start server
+CMD node -e "console.log('[DEBUG] Node version:', process.version);console.log('[DEBUG] PORT:', process.env.PORT);console.log('[DEBUG] DATABASE_URL set:', !!process.env.DATABASE_URL);console.log('[DEBUG] DIRECT_URL set:', !!process.env.DIRECT_URL);console.log('[DEBUG] Starting server...');" && node dist/server.js 2>&1; echo "SERVER EXIT CODE: $?"
