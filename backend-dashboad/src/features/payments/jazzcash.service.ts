@@ -91,10 +91,10 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
   const paymentRequest = { ...request, pp_SecureHash };
 
   console.log("[JazzCash] Sending to:", credentials.apiUrl);
-  console.log("[JazzCash] ppmpf_1:", paymentRequest.ppmpf_1 ?? "(NOT SET)");
-  console.log("[JazzCash] ppmpf_2:", paymentRequest.ppmpf_2 ?? "(NOT SET)");
-  console.log("[JazzCash] pp_Version:", paymentRequest.pp_Version);
-  console.log("[JazzCash] pp_Amount:", paymentRequest.pp_Amount);
+  console.log("[JazzCash] ppmpf_1:", request["ppmpf_1"] ?? "(NOT SET)");
+  console.log("[JazzCash] ppmpf_2:", request["ppmpf_2"] ?? "(NOT SET)");
+  console.log("[JazzCash] pp_Version:", request["pp_Version"]);
+  console.log("[JazzCash] pp_Amount:", request["pp_Amount"]);
 
   const response = await fetch(credentials.apiUrl, {
     method: "POST",
@@ -117,7 +117,7 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
 
   if (data.pp_ResponseCode !== "000") {
     const errorMsg = typeof data.pp_ResponseMessage === "string" ? data.pp_ResponseMessage : "JazzCash payment initiation failed";
-    console.log("[JazzCash] FAILED. Response code:", data.pp_ResponseCode, "Message:", data.pp_ResponseMessage);
+    console.log("[JazzCash] FAILED. Response code:", data["pp_ResponseCode"], "Message:", data["pp_ResponseMessage"]);
     console.log("[JazzCash] Full response:", JSON.stringify(data));
     throw new AppError(errorMsg, 400, "GATEWAY_REJECTED");
   }
