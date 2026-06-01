@@ -20,7 +20,8 @@ process.on("unhandledRejection", (reason) => {
 });
 
 import "dotenv/config";
-import app, { initLoaders } from "./app.js";
+import app from "./app.js";
+import { setupSync, initAsync } from "./src/loaders/index.js";
 import { env } from "./src/config/env.js";
 import { prisma } from "./src/config/prisma.js";
 import { initSocketServer } from "./src/core/realtime/socketServer.js";
@@ -28,9 +29,10 @@ import { initSocketServer } from "./src/core/realtime/socketServer.js";
 const SHUTDOWN_TIMEOUT_MS = 30_000;
 
 async function start(): Promise<void> {
-  // Initialize all loaders (middleware, routes, DB test, cron)
-  await initLoaders(app);
+  // 1. Sync setup — routes + middleware (instant, no I/O)
+  setupSync(app);
 
+  // 2. Start listening IMMEDIATELY so Railway's healthcheck can connect
   const host = "0.0.0.0";
   const server = app.listen(env.port, host, () => {
     console.info(`[Server] ✓ Listening on http://${host}:${env.port}`);
@@ -40,6 +42,11 @@ async function start(): Promise<void> {
   });
 
   initSocketServer(server);
+
+  // 3. Async init in background — DB, Redis, Cron (doesn't block requests)
+  initAsync().catch((err) => {
+    console.error("[Server] ⚠ Background initialization error:", err);
+  });
 
   // ── Graceful shutdown ──────────────────────────────────────────────────────
 

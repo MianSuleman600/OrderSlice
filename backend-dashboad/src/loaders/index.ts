@@ -7,31 +7,43 @@ import { CronService }        from "../services/cron.service.js";
 import { initQueues }         from "../queues/queues.js";
 import errorMiddleware        from "../middleware/errorMiddleware.js";
 
-export async function initLoaders(app: Express): Promise<void> {
+/**
+ * Synchronous setup — registers middleware, routes, error handler.
+ * Call this BEFORE app.listen() so the /health endpoint is available immediately.
+ */
+export function setupSync(app: Express): void {
   setupExpress(app);
-
   setupHealthRoutes(app);
-
   setupRoutes(app);
-
   app.use(errorMiddleware);
+  console.info("[Loaders] ✓ Sync setup complete (routes + middleware)");
+}
 
-  // Run DB and queue init — but don't let them block server startup
-  // If they fail, the server still starts (health endpoint will catch it)
+/**
+ * Async background init — database, queues, cron.
+ * Call this AFTER app.listen() so the server is already accepting requests.
+ */
+export async function initAsync(): Promise<void> {
+  // Database
   try {
     await testDatabaseConnection();
   } catch (err) {
     console.error("[Loaders] ✗ Database connection failed at startup:", err);
-    // Don't throw — let server start so Railway proxy can connect
   }
 
-  // Queue init is non-critical — run in background
+  // Cron
+  CronService.init();
+
+  // Queues (non-critical)
   initQueues().catch((err) => {
     console.warn("[Loaders] ⚠ Queue initialization failed:", err);
   });
 
-  CronService.init();
-
-  console.info("[Loaders] ✓ All loaders initialized");
+  console.info("[Loaders] ✓ Async initialization complete");
 }
 
+// Keep backward-compatible export for app.ts
+export async function initLoaders(app: Express): Promise<void> {
+  setupSync(app);
+  await initAsync();
+}
