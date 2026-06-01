@@ -201,7 +201,7 @@ function CartContent() {
     if (!cart?.shop?.id) return;
     let cancelled = false;
     setGwLoading(true);
-    apiClient.get(`/customer/shops/${cart.shop.id}/gateway-availability`)
+    apiClient.get(`/shops/${cart.shop.id}/gateway-availability`)
       .then((res: any) => {
         if (cancelled) return;
         const data = res?.data?.data ?? res?.data ?? [];

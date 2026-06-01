@@ -46,6 +46,12 @@ export async function initiateOrderPayment(req: Request, res: Response) {
     );
   }
 
+  // Look up customer phone + email from their profile
+  const customerRecord = await prisma.customer.findUnique({
+    where: { id: customerId },
+    include: { profile: { include: { user: { select: { email: true } } } } },
+  });
+
   const result = await paymentService.processOrderPayment({
     shopId: order.shopId,
     orderId: order.id,
@@ -53,6 +59,8 @@ export async function initiateOrderPayment(req: Request, res: Response) {
     amount: Number(order.totalAmount),
     provider: providerTyped,
     returnUrl,
+    customerMobile: customerRecord?.profile?.phone ?? undefined,
+    customerEmail: customerRecord?.profile?.user?.email ?? undefined,
   });
 
   res.status(201).json({ success: true, data: result });
