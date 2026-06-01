@@ -45,6 +45,14 @@ function generateTxnRef(): string {
   return `JC${ts}${rand}`;
 }
 
+/**
+ * JazzCash pp_BillReference must be alphanumeric only, max 20 chars.
+ * Strip hyphens from UUIDs and truncate to 20 characters.
+ */
+function sanitizeBillRef(ref: string): string {
+  return ref.replace(/[^a-zA-Z0-9]/g, "").substring(0, 20).toUpperCase();
+}
+
 async function initiatePayment(params: InitiateParams, credentials: DecryptedCredentials): Promise<InitiateResult> {
   const txnRefNo = generateTxnRef();
   const txnDateTime = formatDate();
@@ -62,8 +70,8 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     pp_Amount: amount,
     pp_TxnCurrency: "PKR",
     pp_TxnDateTime: txnDateTime,
-    pp_BillReference: params.orderRef,
-    pp_Description: params.description.substring(0, 30),
+    pp_BillReference: sanitizeBillRef(params.orderRef),
+    pp_Description: params.description.replace(/[^a-zA-Z0-9 ]/g, "").substring(0, 30),
     pp_ReturnURL: params.returnUrl,
   };
 
