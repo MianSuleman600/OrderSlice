@@ -1,3 +1,4 @@
+# H:\OrderSlice\project\OrderSlice\backend-dashboad\Dockerfile
 # ══════════════════════════════════════════════════════════════════════════════
 # OrderSlice Backend — Multi-stage Docker build
 # ══════════════════════════════════════════════════════════════════════════════
@@ -40,17 +41,7 @@ COPY --from=builder /app/prisma ./prisma
 # Railway injects PORT dynamically — don't hardcode 4000
 ENV NODE_ENV=production
 
-# Verify required env vars at startup + start server
-CMD ["sh", "-c", "\
-  echo '========================================' && \
-  echo '[START] Node:' $(node --version) && \
-  echo '[START] PORT:' ${PORT:-NOT SET} && \
-  echo '[START] DATABASE_URL:' ${DATABASE_URL:+SET} ${DATABASE_URL:-❌ MISSING} && \
-  echo '[START] DIRECT_URL:' ${DIRECT_URL:+SET} ${DIRECT_URL:-❌ MISSING} && \
-  echo '[START] dist/server.js:' $(test -f dist/server.js && echo EXISTS || echo MISSING) && \
-  echo '========================================' && \
-  exec node dist/server.js \
-"]
+CMD ["node", "--unhandled-rejections=strict", "dist/server.js"]
 
 EXPOSE 4000
 

@@ -8,6 +8,17 @@
 //   3. Close database connections
 //   4. Exit cleanly
 
+process.stdout.write("[BOOT] Process started\n");
+
+process.on("uncaughtException", (err) => {
+  process.stderr.write("[FATAL] Uncaught exception: " + (err?.stack ?? err) + "\n");
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason) => {
+  process.stderr.write("[FATAL] Unhandled rejection: " + reason + "\n");
+  process.exit(1);
+});
+
 import "dotenv/config";
 import app, { initLoaders } from "./app.js";
 import { env } from "./src/config/env.js";
