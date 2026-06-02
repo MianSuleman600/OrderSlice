@@ -78,7 +78,7 @@ async function resolveSupabaseUid(email: string): Promise<string | null> {
  */
 async function registerOwnerWithExistingSupabaseUser(
   data:   RegisterOwnerDTO,
-  invite: { id: string; leadId: string; lead: { name: string; shopName: string; phone: string; planId: string | null } },
+  invite: { id: string; leadId: string; lead: { name: string; shopName: string; phone: string; planId: string | null; finalPlanId?: string | null; finalAmount?: unknown; billingInterval?: string | null } },
 ): Promise<{ id: string; email: string }> {
   const supabaseUid = await resolveSupabaseUid(data.email);
   if (!supabaseUid) {
@@ -117,11 +117,17 @@ async function registerOwnerWithExistingSupabaseUser(
       });
       shopId = shop.id;
 
+      const lead = invite.lead;
+      const planId = lead.finalPlanId ?? lead.planId ?? "monthly";
+      const billingInterval = (lead.billingInterval ?? "monthly") as "monthly" | "yearly" | "lifetime";
+
       await tx.subscription.create({
         data: {
           shopId:   shop.id,
-          planTier: (invite.lead.planId ?? "monthly") as "monthly" | "yearly" | "lifetime",
-          status:   "active",
+          planId,
+          status: "active",
+          amount: lead.finalAmount != null ? Number(lead.finalAmount) : 0,
+          billingInterval,
         },
       });
 
@@ -499,7 +505,7 @@ async function syncUserFromSupabase(
       await tx.subscription.create({
         data: {
           shopId:   shop.id,
-          planTier: "monthly",
+          planId: "monthly",
           status:   "active",
         },
       });
@@ -940,7 +946,7 @@ export async function registerOwner(
   // ── 1. Validate invite ─────────────────────────────────────────────────────
   const invite = await prisma.invite.findUnique({
     where:   { token: data.inviteToken },
-    include: { lead: { select: { name: true, shopName: true, email: true, phone: true, planId: true } } },
+    include: { lead: { select: { name: true, shopName: true, email: true, phone: true, planId: true, finalPlanId: true, finalAmount: true, billingInterval: true } } },
   });
 
   if (!invite)                       throw new AppError("Invalid or unrecognised invite token", 400);
@@ -1023,17 +1029,23 @@ export async function registerOwner(
 
       shopId = shop.id;
 
+      const lead = invite.lead;
+      const planId = lead.finalPlanId ?? lead.planId ?? "monthly";
+      const billingInterval = (lead.billingInterval ?? "monthly") as "monthly" | "yearly" | "lifetime";
+
       await tx.subscription.create({
         data: {
-          shopId:   shop.id,
-          planTier: (invite.lead.planId ?? "monthly") as "monthly" | "yearly" | "lifetime",
-          status:   "active",
+          shopId,
+          planId,
+          status: "active",
+          amount: lead.finalAmount != null ? Number(lead.finalAmount) : 0,
+          billingInterval,
         },
       });
 
       await tx.shopProfile.create({
         data: {
-          shopId:       shop.id,
+          shopId,
           shopName:     invite.lead.shopName,
           slug:         shopSlug,
           supportEmail: data.email,
@@ -1043,7 +1055,7 @@ export async function registerOwner(
 
       await tx.shopSettings.create({
         data: {
-          shopId:   shop.id,
+          shopId,
           timezone: DEFAULT_OWNER_TIMEZONE,
         },
       });
@@ -1052,7 +1064,7 @@ export async function registerOwner(
         where: { token: data.inviteToken },
         data:  {
           used:   true,
-          shopId: shop.id,
+          shopId,
         },
       });
 

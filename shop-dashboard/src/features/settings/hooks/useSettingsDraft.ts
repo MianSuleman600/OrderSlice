@@ -21,6 +21,9 @@ export type SettingsDraft = {
   loyaltyMinOrderValue: number;
   minOrderAmount: number;
   avgPrepTimeMins: number;
+  taxRate: number;
+  deliveryFee: number;
+  freeDeliveryMin: number;
 };
 
 const EMPTY_SETTINGS_DRAFT: SettingsDraft = {
@@ -42,6 +45,9 @@ const EMPTY_SETTINGS_DRAFT: SettingsDraft = {
   loyaltyMinOrderValue: SHOP_DEFAULTS.loyaltyMinOrderValue,
   minOrderAmount: SHOP_DEFAULTS.minOrderAmount,
   avgPrepTimeMins: SHOP_DEFAULTS.avgPrepTimeMins,
+  taxRate: SHOP_DEFAULTS.taxRate,
+  deliveryFee: SHOP_DEFAULTS.deliveryFee,
+  freeDeliveryMin: SHOP_DEFAULTS.freeDeliveryMin,
 };
 
 export function useSettingsDraft(profile: ShopProfilePayload | null) {
@@ -68,6 +74,9 @@ export function useSettingsDraft(profile: ShopProfilePayload | null) {
       loyaltyMinOrderValue: profile.loyaltyMinOrderValue ?? SHOP_DEFAULTS.loyaltyMinOrderValue,
       minOrderAmount: profile.minOrderAmount ?? SHOP_DEFAULTS.minOrderAmount,
       avgPrepTimeMins: profile.avgPrepTimeMins ?? SHOP_DEFAULTS.avgPrepTimeMins,
+      taxRate: profile.taxRate ?? SHOP_DEFAULTS.taxRate,
+      deliveryFee: profile.deliveryFee ?? SHOP_DEFAULTS.deliveryFee,
+      freeDeliveryMin: profile.freeDeliveryMin ?? SHOP_DEFAULTS.freeDeliveryMin,
     };
   }, [profile]);
 

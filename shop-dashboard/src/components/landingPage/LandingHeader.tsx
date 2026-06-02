@@ -8,11 +8,11 @@ import { useLanguage } from '@/src/lib/i18n/LanguageContext';
 import LanguageSwitcher from '@/src/components/LanguageSwitcher';
 
 const NAV_LINKS = [
-  { key: "nav.dashboard",  href: "#dashboard"    },
-  { key: "nav.features",   href: "#features"     },
-  { key: "nav.pricing",    href: "/pricing"      },
-  { key: "nav.howItWorks", href: "#how-it-works" },
-  { key: "nav.getAccess",  href: "#access"       },
+  { key: "nav.dashboard",  hash: "dashboard"    },
+  { key: "nav.features",   hash: "features"     },
+  { key: "nav.pricing",    href: "/pricing"     },
+  { key: "nav.howItWorks", hash: "how-it-works" },
+  { key: "nav.getAccess",  hash: "access"       },
 ];
 
 export default function LandingHeader() {
@@ -71,25 +71,22 @@ export default function LandingHeader() {
         {/* Column 2 — Nav links (perfectly centred) */}
         {!isAuthRoute && (
           <nav className="header-nav">
-            {NAV_LINKS.map((link) =>
-              link.href.startsWith('/') ? (
-                <Link
-                  key={link.key}
-                  href={link.href}
-                  className="header-nav-link"
-                >
-                  {t(link.key)}
-                </Link>
-              ) : (
-                <a
-                  key={link.key}
-                  href={link.href}
-                  className="header-nav-link"
-                >
+            {NAV_LINKS.map((link) => {
+              if (link.href) {
+                return (
+                  <Link key={link.key} href={link.href} className="header-nav-link">
+                    {t(link.key)}
+                  </Link>
+                );
+              }
+              const isHome = pathname === '/';
+              const href = isHome ? `#${link.hash}` : `/#${link.hash}`;
+              return (
+                <a key={link.key} href={href} className="header-nav-link">
                   {t(link.key)}
                 </a>
-              )
-            )}
+              );
+            })}
           </nav>
         )}
 
@@ -161,12 +158,17 @@ export default function LandingHeader() {
                 borderBottom: "1px solid hsl(214 20% 94%)",
                 display: "block",
               };
-              return link.href.startsWith('/') ? (
-                <Link key={link.key} href={link.href} onClick={() => setMobileOpen(false)} style={linkStyle}>
-                  {t(link.key)}
-                </Link>
-              ) : (
-                <a key={link.key} href={link.href} onClick={() => setMobileOpen(false)} style={linkStyle}>
+              if (link.href) {
+                return (
+                  <Link key={link.key} href={link.href} onClick={() => setMobileOpen(false)} style={linkStyle}>
+                    {t(link.key)}
+                  </Link>
+                );
+              }
+              const isHome = pathname === '/';
+              const href = isHome ? `#${link.hash}` : `/#${link.hash}`;
+              return (
+                <a key={link.key} href={href} onClick={() => setMobileOpen(false)} style={linkStyle}>
                   {t(link.key)}
                 </a>
               );

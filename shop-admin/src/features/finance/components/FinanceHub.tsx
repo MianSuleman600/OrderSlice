@@ -1,9 +1,11 @@
 'use client';
 
-import { ArrowDownToLine, Landmark, ShoppingCart, WalletCards, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowDownToLine, Landmark, ShoppingCart, WalletCards, RotateCcw, Users, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MetricCard from '@/components/admin/MetricCard';
 import PageHeader from '@/components/admin/PageHeader';
+import ShopFilter from '@/components/admin/ShopFilter';
 import { LoadingInline } from '@/components/ui/loading';
 import { useAdminFinance } from '@/hooks/useAdminFinance';
 import { formatCurrencyPKR } from '@/lib/formatters';
@@ -17,11 +19,14 @@ const STATUS_STYLES: Record<SettlementStatus, string> = {
 };
 
 export default function FinanceHub() {
-  const { data, isLoading, isError, refetch } = useAdminFinance();
+  const [selectedShop, setSelectedShop] = useState('all');
+  const { data, isLoading, isError, refetch } = useAdminFinance(selectedShop !== 'all' ? selectedShop : undefined);
   const totalGrossSales = data?.summary.totalGrossSales ?? 0;
   const totalOrders = data?.summary.totalOrders ?? 0;
   const totalPendingPayouts = data?.summary.totalPendingPayouts ?? 0;
   const paidSettlements = data?.summary.paidSettlements ?? 0;
+  const subscriptionRevenue = data?.summary.subscriptionRevenue ?? 0;
+  const activeSubscriptions = data?.summary.activeSubscriptions ?? 0;
   const settlementRecords = data?.settlements ?? [];
 
   return (
@@ -32,10 +37,14 @@ export default function FinanceHub() {
         description="Monitor sales, settlements, payout readiness, and the financial health of the operator side."
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="flex items-center gap-4">
+        <ShopFilter value={selectedShop} onChange={setSelectedShop} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {isLoading ? (
           <>
-            {[1, 2, 3, 4].map((i) => (
+            {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="rounded-2xl border border-border bg-card p-5 animate-pulse">
                 <div className="h-3 w-20 rounded bg-muted mb-3" />
                 <div className="h-7 w-28 rounded bg-muted" />
@@ -46,6 +55,8 @@ export default function FinanceHub() {
           <>
             <MetricCard label="Gross Sales" value={formatCurrencyPKR(totalGrossSales)} helper="Platform sales volume in current cycle" icon={Landmark} />
             <MetricCard label="Total Orders" value={totalOrders.toString()} helper="Delivered orders in the cycle" icon={ShoppingCart} />
+            <MetricCard label="Subscription Revenue" value={formatCurrencyPKR(subscriptionRevenue)} helper="Revenue from active subscriptions" icon={CreditCard} />
+            <MetricCard label="Active Subscribers" value={activeSubscriptions.toString()} helper="Shops with active subscription" icon={Users} />
             <MetricCard label="Pending Payouts" value={formatCurrencyPKR(totalPendingPayouts)} helper="Still awaiting release or review" icon={WalletCards} />
             <MetricCard label="Settled Shops" value={paidSettlements.toString()} helper="Successfully paid in the cycle" icon={ArrowDownToLine} />
           </>

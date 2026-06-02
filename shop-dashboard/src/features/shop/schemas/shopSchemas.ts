@@ -19,6 +19,9 @@ export const SHOP_DEFAULTS = {
   loyaltyMinOrderValue: 800,
   minOrderAmount: 0,
   avgPrepTimeMins: 30,
+  taxRate: 0,
+  deliveryFee: 50,
+  freeDeliveryMin: 0,
 } as const;
 
 const shopProfileBaseSchema = z.object({
@@ -55,6 +58,9 @@ const shopProfileBaseSchema = z.object({
   loyaltyMinOrderValue: z.number().min(100).max(5000).default(800),
   minOrderAmount: z.number().min(0).max(50000).default(0),
   avgPrepTimeMins: z.number().int().min(1).max(180).default(30),
+  taxRate: z.number().min(0).max(1).default(0),
+  deliveryFee: z.number().min(0).default(50),
+  freeDeliveryMin: z.number().min(0).default(0),
   updatedAt: z.string().optional(),
 });
 
@@ -86,3 +92,8 @@ export const getShopProfileQuerySchema = z.object({
 
 export type ShopProfilePayload = z.infer<typeof shopProfileSchema>;
 export type UpdateShopProfilePayload = z.infer<typeof updateShopProfileSchema>;
+export type TaxDeliveryPayload = {
+  taxRate: number;
+  deliveryFee: number;
+  freeDeliveryMin: number;
+};

@@ -363,20 +363,84 @@ async function releaseStaleReservedTables(): Promise<void> {
   }
 }
 
+// ── Subscription lifecycle ──────────────────────────────────────────────────
+
+async function expirePastDueSubscriptions(): Promise<void> {
+  try {
+    const result = await prisma.subscription.updateMany({
+      where: {
+        status: "past_due",
+        currentPeriodEnd: { lt: new Date() },
+      },
+      data: { status: "expired" },
+    });
+    if (result.count > 0) {
+      console.info(`[Cron] Expired ${result.count} past-due subscriptions`);
+    }
+  } catch (err) {
+    console.error("[Cron] expirePastDueSubscriptions failed:", err);
+  }
+}
+
+async function markActiveSubscriptionsPastDue(): Promise<void> {
+  try {
+    const result = await prisma.subscription.updateMany({
+      where: {
+        status: "active",
+        billingInterval: { not: "lifetime" },
+        currentPeriodEnd: { lt: new Date() },
+      },
+      data: { status: "past_due" },
+    });
+    if (result.count > 0) {
+      console.info(`[Cron] Marked ${result.count} subscriptions as past_due`);
+    }
+  } catch (err) {
+    console.error("[Cron] markActiveSubscriptionsPastDue failed:", err);
+  }
+}
+
+async function resetMonthlyOrderCounters(): Promise<void> {
+  try {
+    const now = new Date();
+    const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const result = await prisma.subscription.updateMany({
+      where: {
+        billingCycleStart: { lt: firstOfMonth },
+        billingInterval: "monthly",
+        status: { in: ["active", "past_due"] },
+      },
+      data: {
+        orderCount: 0,
+        billingCycleStart: now,
+      },
+    });
+    if (result.count > 0) {
+      console.info(`[Cron] Reset monthly order counters for ${result.count} subscriptions`);
+    }
+  } catch (err) {
+    console.error("[Cron] resetMonthlyOrderCounters failed:", err);
+  }
+}
+
 type CronTask = { name: string; schedule: string; handler: () => Promise<void> };
 
 const tasks: CronTask[] = [
-  { name: "purge-notifications",       schedule: "0 3 * * *",    handler: purgeOldNotifications },
-  { name: "clean-stale-reservations",  schedule: "0 4 * * *",    handler: cleanStaleReservations },
-  { name: "expire-old-invites",        schedule: "30 3 * * *",   handler: expireOldInvites },
-  { name: "sync-inventory-alerts",     schedule: "*/30 * * * *", handler: syncAllInventoryAlerts },
-  { name: "auto-reject-stale-orders",  schedule: "* * * * *",    handler: autoRejectStaleOrders },
-  { name: "archive-old-orders",        schedule: "0 2 * * 0",    handler: archiveOldOrders },
-  { name: "cleanup-abandoned-carts",   schedule: "0 4 * * *",    handler: cleanupAbandonedCarts },
-  { name: "rotate-auth-audit-log",     schedule: "0 3 * * 1",    handler: rotateAuthAuditLog },
-  { name: "deactivate-past-banners",   schedule: "0 5 * * *",    handler: deactivatePastBanners },
-  { name: "cleanup-resolved-alerts",   schedule: "0 4 * * 1",    handler: cleanupResolvedAlerts },
-  { name: "release-stale-reserved-tables", schedule: "*/15 * * * *", handler: releaseStaleReservedTables },
+  { name: "purge-notifications",            schedule: "0 3 * * *",    handler: purgeOldNotifications },
+  { name: "clean-stale-reservations",       schedule: "0 4 * * *",    handler: cleanStaleReservations },
+  { name: "expire-old-invites",             schedule: "30 3 * * *",   handler: expireOldInvites },
+  { name: "sync-inventory-alerts",          schedule: "*/30 * * * *", handler: syncAllInventoryAlerts },
+  { name: "auto-reject-stale-orders",       schedule: "* * * * *",    handler: autoRejectStaleOrders },
+  { name: "archive-old-orders",             schedule: "0 2 * * 0",    handler: archiveOldOrders },
+  { name: "cleanup-abandoned-carts",        schedule: "0 4 * * *",    handler: cleanupAbandonedCarts },
+  { name: "rotate-auth-audit-log",          schedule: "0 3 * * 1",    handler: rotateAuthAuditLog },
+  { name: "deactivate-past-banners",        schedule: "0 5 * * *",    handler: deactivatePastBanners },
+  { name: "cleanup-resolved-alerts",        schedule: "0 4 * * 1",    handler: cleanupResolvedAlerts },
+  { name: "release-stale-reserved-tables",  schedule: "*/15 * * * *", handler: releaseStaleReservedTables },
+  // Subscription lifecycle
+  { name: "mark-active-subscriptions-past-due", schedule: "0 1 * * *", handler: markActiveSubscriptionsPastDue },
+  { name: "expire-past-due-subscriptions",      schedule: "0 2 * * *", handler: expirePastDueSubscriptions },
+  { name: "reset-monthly-order-counters",        schedule: "0 0 1 * *", handler: resetMonthlyOrderCounters },
 ];
 
 interface CronModule {

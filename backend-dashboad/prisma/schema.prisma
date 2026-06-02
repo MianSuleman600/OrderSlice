@@ -124,16 +124,23 @@ model SavedShop {
 }
 
 model Lead {
-  id        String     @id @default(uuid())
-  name      String
-  shopName  String
-  phone     String
-  email     String     @unique
-  createdAt DateTime   @default(now())
-  status    LeadStatus @default(pending)
-  planId    String?
-  invites   Invite[]
-  shop      Shop?
+  id               String        @id @default(uuid())
+  name             String
+  shopName         String
+  phone            String
+  email            String        @unique
+  createdAt        DateTime      @default(now())
+  status           LeadStatus    @default(pending)
+  planId           String?
+  plan             Plan?         @relation("LeadPlan", fields: [planId], references: [id])
+  /// Post-negotiation fields — set by admin when confirming invite
+  finalPlanId      String?
+  finalPlan        Plan?         @relation("LeadFinalPlan", fields: [finalPlanId], references: [id])
+  finalAmount      Decimal?      @db.Decimal(12, 2)
+  billingInterval  BillingInterval?
+  negotiationNote  String?
+  invites          Invite[]
+  shop             Shop?
 }
 
 /// One-time expiring invite token sent to a Lead.
@@ -727,8 +734,10 @@ model PlanHistory {
   id             String           @id
   subscriptionId String
   shopId         String
-  fromTier       PlanTier?
-  toTier         PlanTier
+  fromPlanId     String?
+  fromPlan       Plan?            @relation("FromPlan", fields: [fromPlanId], references: [id])
+  toPlanId       String
+  toPlan         Plan             @relation("ToPlan", fields: [toPlanId], references: [id])
   reason         PlanChangeReason
   changedBy      String?
   note           String?
@@ -814,11 +823,56 @@ model PayoutRequest {
   @@index([status])
 }
 
+/// Dynamically manageable plan definition — replaces hardcoded plan-defaults.ts
+model Plan {
+  id          String   @id // "monthly", "yearly", "lifetime", or any custom id
+  name        String   // "Monthly", "Yearly", "Lifetime"
+  description String
+  popular     Boolean  @default(false)
+  priority    Int      @default(0)
+
+  // Pricing
+  monthlyPrice  Decimal  @default(0) @db.Decimal(12, 2)
+  yearlyPrice   Decimal  @default(0) @db.Decimal(12, 2)
+  lifetimePrice Decimal  @default(0) @db.Decimal(12, 2)
+  currency      String   @default("PKR")
+
+  // Resource limits
+  monthlyOrderLimit Int @default(50) // -1 = unlimited
+  maxBanners       Int @default(0)
+  maxMenuItems     Int @default(0)
+  maxCategories    Int @default(0)
+  maxInventoryItems Int @default(0)
+  maxOrdersPerDay  Int @default(0)
+  maxTeamMembers   Int @default(0)
+
+  // Feature flags
+  pushNotifications  Boolean @default(false)
+  onlinePayments     Boolean @default(true)
+  advancedReports    Boolean @default(false)
+  loyaltyProgram     Boolean @default(false)
+
+  // Display data
+  displayFeatures  Json @default("[]") // [{ text: "...", included: true }]
+  supportedGateways Json @default("[]") // ["cash", "jazzcash", ...]
+
+  // Relations
+  subscriptions    Subscription[]
+  leads            Lead[]              @relation("LeadPlan")
+  leadFinalPlans   Lead[]              @relation("LeadFinalPlan")
+  planHistoryFrom  PlanHistory[]       @relation("FromPlan")
+  planHistoryTo    PlanHistory[]       @relation("ToPlan")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 /// Shop subscription billing — single source of truth for plan and limits
 model Subscription {
   id                       String             @id @default(uuid())
   shopId                   String             @unique
-  planTier                 PlanTier           @default(monthly)
+  planId                   String             @default("monthly")
+  plan                     Plan               @relation(fields: [planId], references: [id])
   status                   SubscriptionStatus @default(active)
   currentPeriodStart       DateTime           @default(now())
   currentPeriodEnd         DateTime?
@@ -1138,8 +1192,4 @@ enum PlanChangeReason {
   correction
 }
 
-enum PlanTier {
-  monthly
-  yearly
-  lifetime
-}
+

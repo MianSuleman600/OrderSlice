@@ -1,9 +1,11 @@
 'use client';
 
+import { useState } from 'react';
 import { ArrowDownToLine, ChartColumnIncreasing, Clock3, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MetricCard from '@/components/admin/MetricCard';
 import PageHeader from '@/components/admin/PageHeader';
+import ShopFilter from '@/components/admin/ShopFilter';
 import { LoadingInline } from '@/components/ui/loading';
 import { extractApiError } from '@/lib/api';
 import { useAdminReports, downloadReport, type AdminReportStatus } from '@/hooks/useAdminReports';
@@ -16,15 +18,16 @@ const STATUS_STYLES: Record<AdminReportStatus, string> = {
 };
 
 export default function ReportsCenter() {
-  const { data: reports = [], isLoading, isError } = useAdminReports();
+  const [selectedShop, setSelectedShop] = useState('all');
+  const { data: reports = [], isLoading, isError } = useAdminReports(selectedShop !== 'all' ? selectedShop : undefined);
 
   const readyReports = reports.filter((report) => report.status === 'ready').length;
   const processingReports = reports.filter((report) => report.status === 'processing').length;
   const failedReports = reports.filter((report) => report.status === 'failed').length;
 
-  const handleDownload = async (downloadType: 'shops' | 'leads' | 'orders' | 'finance') => {
+  const handleDownload = async (downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions') => {
     try {
-      await downloadReport(downloadType);
+      await downloadReport(downloadType, selectedShop !== 'all' ? selectedShop : undefined);
       toast.success('Report downloaded');
     } catch (error) {
       toast.error(extractApiError(error));
@@ -38,6 +41,10 @@ export default function ReportsCenter() {
         title="Reports Center"
         description="Give admins operational, growth, and finance visibility with downloadable reporting across the whole platform."
       />
+
+      <div className="flex items-center gap-4">
+        <ShopFilter value={selectedShop} onChange={setSelectedShop} />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Generated" value={reports.length.toString()} helper="Reports available in the registry" icon={ChartColumnIncreasing} />

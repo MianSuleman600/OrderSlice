@@ -7,7 +7,7 @@ import { CategoryFormDialog } from '@/src/features/menu/components/category/Cate
 import { DeleteCategoryDialog } from '@/src/features/menu/components/category/DeleteCategoryDialog';
 import { Category } from '@/src/features/menu/types';
 import { Button } from '@/components/ui/button';
-import { Plus, FolderKanban, Package, Activity, UtensilsCrossed } from 'lucide-react';
+import { Plus, FolderKanban, Package, Activity, UtensilsCrossed, RefreshCw } from 'lucide-react';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/ui/loading';
@@ -52,7 +52,7 @@ return (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />
-            <p className="text-xs font-black uppercase tracking-wider text-primary">Product Architecture</p>
+            <p className="text-xs font-black uppercase tracking-wider text-primary">Menu Structure</p>
           </div>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold sm:font-black tracking-tight text-foreground uppercase">
             Menu Management
@@ -92,6 +92,16 @@ return (
           accent="amber"
         />
       </div>
+
+      {/* ERROR STATE */}
+      {error && (
+        <div role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive flex items-center justify-between">
+          <span>Failed to load categories: {error instanceof Error ? error.message : 'Unknown error'}</span>
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+            <RefreshCw className="h-3 w-3 mr-1" /> Retry
+          </Button>
+        </div>
+      )}
 
       {/* MAIN GRID */}
       <section className="pt-4">

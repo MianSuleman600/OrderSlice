@@ -94,9 +94,9 @@ export default function LandingHowItWorks() {
               marginBottom: "20px",
             }}
           >
-            Start Taking Online Orders
+            {t('how.headline1')}
             <br />
-            <span style={{ color: "hsl(15 90% 52%)" }}>by Tonight</span>
+            <span style={{ color: "hsl(15 90% 52%)" }}>{t('how.headline2')}</span>
           </h2>
           <p
             data-reveal
@@ -138,7 +138,7 @@ export default function LandingHowItWorks() {
                 marginBottom: "16px",
               }}
             >
-              {t('how.highlight1')}
+              {t('how.setupTitle')}
             </h3>
             <p
               style={{
@@ -149,7 +149,7 @@ export default function LandingHowItWorks() {
                 marginBottom: "28px",
               }}
             >
-              {t('how.highlight1')}
+              {t('how.subtitle')}
             </p>
 
             <ul
@@ -376,7 +376,7 @@ export default function LandingHowItWorks() {
               color: "hsl(210 10% 50%)",
             }}
           >
-            {t('how.subtitle')}
+            {t('how.ctaSubtitle')}
           </p>
           <Link
             href="#access"

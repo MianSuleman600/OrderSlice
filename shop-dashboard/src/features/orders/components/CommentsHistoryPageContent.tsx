@@ -11,10 +11,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { CalendarDays, ChevronDown, MessageSquareText } from 'lucide-react';
+import { CalendarDays, ChevronDown, MessageSquareText, Search, X } from 'lucide-react';
 import { useOrderFeedbackHistory } from '../hooks/useOrderFeedback';
 import type { OrderFeedbackEntry } from '../types/orderFeedback';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
 
 type FilterKey = 'today' | 'last-7-days' | 'this-month' | 'lifetime';
 
@@ -33,6 +34,7 @@ const FILTER_LABELS: Record<FilterKey, string> = {
 export default function CommentsHistoryPageContent() {
   const { entries, feedbackCount } = useOrderFeedbackHistory();
   const [activeFilter, setActiveFilter] = useState<FilterKey>('today');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const filterCounts = useMemo(() => {
     return {
@@ -44,8 +46,15 @@ export default function CommentsHistoryPageContent() {
   }, [entries]);
 
   const filteredEntries = useMemo(
-    () => entries.filter((entry) => matchesFilter(entry.createdAt, activeFilter)),
-    [entries, activeFilter],
+    () => entries.filter((entry) => {
+      if (!matchesFilter(entry.createdAt, activeFilter)) return false;
+      if (!searchQuery) return true;
+      const q = searchQuery.toLowerCase();
+      return entry.message.toLowerCase().includes(q)
+        || entry.author.toLowerCase().includes(q)
+        || entry.orderId.toLowerCase().includes(q);
+    }),
+    [entries, activeFilter, searchQuery],
   );
 
   const groupedThreads = useMemo(() => {
@@ -111,6 +120,24 @@ export default function CommentsHistoryPageContent() {
           </div>
         </div>
       </section>
+
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Input
+          placeholder="Search by message, author, or order ID..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="pl-9 h-10 text-sm"
+        />
+        {searchQuery && (
+          <button
+            onClick={() => setSearchQuery('')}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
 
       <Card className="rounded-[2rem] border-border shadow-sm">
         <CardHeader className="flex flex-row items-center justify-between gap-4 border-b border-border bg-muted/20 pb-4">

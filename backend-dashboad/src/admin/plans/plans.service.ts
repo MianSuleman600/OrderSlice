@@ -1,13 +1,13 @@
 import { PlansRepository } from "./plans.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { QuotaService } from "../../services/quota.service.js";
-import { PLAN_DEFAULTS, planRank, PLAN_PRICING } from "../../config/plan-defaults.js";
+import { PlanService, planRank } from "../../services/plan.service.js";
 import { PaymentRepository } from "../../features/payments/payment.repository.js";
 import type { AssignPlanDTO, UpdateLimitsDTO, GrantGraceDTO } from "./plans.schema.js";
 
 class AdminPlansService {
-  getTierDefaults() {
-    return Object.values(PLAN_PRICING).sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+  async getTierDefaults() {
+    return PlanService.getTierDefaults();
   }
 
   async getShopPlan(shopId: string) {
@@ -25,7 +25,7 @@ class AdminPlansService {
       plan: shop.subscription
         ? {
             id: shop.subscription.id,
-            planTier: shop.subscription.planTier,
+            planTier: shop.subscription.planId,
             status: shop.subscription.status,
             amount: shop.subscription.amount,
             currency: shop.subscription.currency,
@@ -39,8 +39,8 @@ class AdminPlansService {
       usage: usage.usage,
       history: history.map((h: any) => ({
         id: h.id,
-        fromTier: h.fromTier,
-        toTier: h.toTier,
+        fromPlanId: h.fromPlanId,
+        toPlanId: h.toPlanId,
         reason: h.reason,
         changedBy: h.changedBy,
         note: h.note,
@@ -63,7 +63,7 @@ class AdminPlansService {
       status: shop.status,
       subscription: shop.subscription
         ? {
-            planTier: shop.subscription.planTier,
+            planTier: shop.subscription.planId,
             status: shop.subscription.status,
             orderCount: shop.subscription.orderCount,
           }
@@ -76,11 +76,13 @@ class AdminPlansService {
     const shop = await PlansRepository.findShopById(shopId);
     if (!shop) throw new AppError("Shop not found", 404);
 
+    const planDef = await PlanService.getById(dto.tier);
+    if (!planDef) throw new AppError(`Plan "${dto.tier}" not found`, 404);
+
     return PlansRepository.transaction(async (tx: any) => {
       const existing = await PlansRepository.findSubscriptionByShopId(shopId, tx);
-      const baseLimits = PLAN_DEFAULTS[dto.tier] ?? PLAN_DEFAULTS.monthly;
 
-      const isDowngrade = existing && planRank(dto.tier) < planRank(existing.planTier);
+      const isDowngrade = existing && planRank(dto.tier) < planRank(existing.planId);
       const gracePeriodUntil = isDowngrade && dto.graceDays
         ? new Date(Date.now() + dto.graceDays * 86_400_000)
         : null;
@@ -89,7 +91,7 @@ class AdminPlansService {
       const subscription = await PlansRepository.upsertSubscription(
         shopId,
         {
-          planTier: dto.tier,
+          planId: dto.tier,
           status: "active",
           currentPeriodStart: now,
           currentPeriodEnd: gracePeriodUntil && !dto.graceDays ? null
@@ -107,21 +109,21 @@ class AdminPlansService {
       await PlansRepository.createHistory(
         {
           shopId,
-          planId: subscription.id,
-          fromTier: existing?.planTier ?? null,
-          toTier: dto.tier,
+          subscriptionId: subscription.id,
+          fromPlanId: existing?.planId ?? null,
+          toPlanId: dto.tier,
           reason: existing
             ? isDowngrade
               ? "downgrade"
-              : planRank(dto.tier) > planRank(existing.planTier)
+              : planRank(dto.tier) > planRank(existing.planId)
               ? "upgrade"
               : "admin_assigned"
             : "admin_assigned",
           changedBy: adminId,
           note: dto.note ?? null,
           snapshot: {
-            planTier: subscription.planTier,
-            ...baseLimits,
+            planId: dto.tier,
+            ...planDef,
             gracePeriodUntil: gracePeriodUntil?.toISOString() ?? null,
           },
         },
@@ -142,13 +144,13 @@ class AdminPlansService {
       await PlansRepository.createHistory(
         {
           shopId,
-          planId: sub.id,
-          fromTier: existing.planTier,
-          toTier: existing.planTier,
+          subscriptionId: sub.id,
+          fromPlanId: existing.planId,
+          toPlanId: existing.planId,
           reason: "admin_assigned",
           changedBy: adminId,
           note: `Limit override: ${JSON.stringify(dto)}`,
-          snapshot: { planTier: existing.planTier, ...dto },
+          snapshot: { planId: existing.planId, ...dto },
         },
         tx,
       );
@@ -173,13 +175,13 @@ class AdminPlansService {
       await PlansRepository.createHistory(
         {
           shopId,
-          planId: sub.id,
-          fromTier: existing.planTier,
-          toTier: existing.planTier,
+          subscriptionId: sub.id,
+          fromPlanId: existing.planId,
+          toPlanId: existing.planId,
           reason: "grace_period",
           changedBy: adminId,
           note: dto.note ?? `Grace period: ${dto.graceDays} days`,
-          snapshot: { planTier: existing.planTier, gracePeriodUntil: gracePeriodUntil.toISOString() },
+          snapshot: { planId: existing.planId, gracePeriodUntil: gracePeriodUntil.toISOString() },
         },
         tx,
       );
@@ -189,14 +191,14 @@ class AdminPlansService {
   }
 
   async createSubscription(shopId: string, tier: string, billingInterval: "monthly" | "yearly" = "monthly") {
-    const plan = PLAN_PRICING[tier];
-    const amount = billingInterval === "yearly" ? plan?.pricing.yearly ?? 0 : plan?.pricing.monthly ?? 0;
+    const planDef = await PlanService.getById(tier);
+    const amount = billingInterval === "yearly" ? (planDef?.pricing.yearly ?? 0) : (planDef?.pricing.monthly ?? 0);
     const now = new Date();
     const periodEnd = new Date(now);
     periodEnd.setMonth(periodEnd.getMonth() + (billingInterval === "yearly" ? 12 : 1));
 
     const subscription = await PaymentRepository.createOrUpdateSubscription(shopId, {
-      planTier: tier,
+      planId: tier,
       status: "active",
       currentPeriodStart: now,
       currentPeriodEnd: periodEnd,

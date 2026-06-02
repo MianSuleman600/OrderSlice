@@ -139,7 +139,7 @@ export default function LandingDashboardFeatures() {
           </div>
           <div style={{ background: "hsl(25 20% 96%)" }}>
             <Image
-              src="/landing/dashboad.png"
+              src="/landing/dashboard.png"
               alt="OrderSlice dashboard"
               width={1600}
               height={900}

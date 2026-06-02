@@ -117,6 +117,35 @@ export async function revokeInvite(inviteId: string) {
   await InviteRepository.updateInvite(inviteId, { expiresAt: new Date() });
 }
 
+export async function resendInviteEmail(leadId: string): Promise<{ id: string; email: string; expiresAt: Date; inviteUrl: string }> {
+  const lead = await InviteRepository.findLeadById(leadId);
+  if (!lead) throw new AppError("Lead not found", 404);
+  if (lead.status === "converted") throw new AppError("This lead has already registered", 400);
+  if (lead.status === "rejected") throw new AppError("This lead has been rejected", 400);
+
+  const activeInvites = await InviteRepository.findInvitesByLead(leadId);
+  const latestInvite = activeInvites.find((inv) => !inv.used && inv.expiresAt > new Date());
+
+  if (!latestInvite) throw new AppError("No active invite found. Please generate a new invite first.", 400);
+
+  const inviteUrl = buildInviteUrl(latestInvite.token);
+
+  await sendInviteEmail({
+    to: lead.email,
+    ownerName: lead.name,
+    shopName: lead.shopName,
+    inviteUrl,
+    expiresAt: latestInvite.expiresAt,
+  });
+
+  return {
+    id: latestInvite.id,
+    email: latestInvite.email,
+    expiresAt: latestInvite.expiresAt,
+    inviteUrl,
+  };
+}
+
 export async function verifyInviteToken(token: string) {
   const invite = await InviteRepository.findInviteByTokenWithLead(token);
 

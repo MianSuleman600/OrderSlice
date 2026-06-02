@@ -1,8 +1,7 @@
-// src/features/home/services/dashboardService.ts
-import { MetricsApiResponse, GraphApiResponse, AlertsApiResponse, MetricsSchema, GraphSchema, AlertsSchema } from '../schemas/dashboardSchemas';
 import { z } from 'zod';
-const API_BASE = '/api/dashboard';
+import { MetricsApiResponse, GraphApiResponse, AlertsApiResponse, MetricsSchema, GraphSchema, AlertsSchema } from '../schemas/dashboardSchemas';
 
+const API_BASE = '/api/v1/admin';
 
 class DashboardService {
   private socket: WebSocket | null = null;
@@ -12,27 +11,22 @@ class DashboardService {
     onStatusChange?: () => void;
   } = {};
 
-  // ✅ ZOD VALIDATION - Returns validated data or throws
   async getMetrics(): Promise<z.infer<typeof MetricsSchema>> {
-    const response = await fetch(`${API_BASE}/metrics`, {
+    const response = await fetch(`${API_BASE}/overview`, {
       credentials: 'include',
       cache: 'no-store',
     });
-    
     if (!response.ok) throw new Error('Failed to fetch metrics');
-    
     const apiResponse = MetricsApiResponse.parse(await response.json());
-    return MetricsSchema.parse(apiResponse.data); // ✅ Type-safe validated data
+    return MetricsSchema.parse(apiResponse.data);
   }
 
   async getDailyGraph(): Promise<z.infer<typeof GraphSchema>> {
-    const response = await fetch(`${API_BASE}/graph`, {
+    const response = await fetch(`${API_BASE}/income-chart`, {
       credentials: 'include',
       cache: 'default',
     });
-    
     if (!response.ok) throw new Error('Failed to fetch graph data');
-    
     const apiResponse = GraphApiResponse.parse(await response.json());
     return GraphSchema.parse(apiResponse.data);
   }
@@ -41,9 +35,7 @@ class DashboardService {
     const response = await fetch(`${API_BASE}/alerts`, {
       credentials: 'include',
     });
-    
     if (!response.ok) throw new Error('Failed to fetch alerts');
-    
     const apiResponse = AlertsApiResponse.parse(await response.json());
     return AlertsSchema.parse(apiResponse.data);
   }
@@ -55,10 +47,8 @@ class DashboardService {
   }) {
     this.callbacks = callbacks;
     if (this.socket?.readyState === WebSocket.OPEN) return;
-
     this.socket = new WebSocket(`${location.origin.replace('http', 'ws')}/ws/dashboard`);
-
-    this.socket.onopen = () => console.log('✅ WebSocket connected');
+    this.socket.onopen = () => console.log('WebSocket connected');
     this.socket.onmessage = (event) => {
       const data = JSON.parse(event.data);
       switch (data.type) {

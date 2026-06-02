@@ -98,21 +98,6 @@ export default function LandingHero() {
             >
               {t('hero.cta')}
             </Link>
-
-            <Link
-              href="#how-it-works"
-              className={cn(
-                "inline-flex w-full sm:w-auto justify-center items-center font-semibold text-[14px]",
-                "px-8 py-4 rounded-[var(--radius)] transition-all duration-200 hover:-translate-y-0.5"
-              )}
-              style={{
-                background: "rgba(255,255,255,0.08)",
-                border: "1.5px solid rgba(255,255,255,0.28)",
-                color: "rgba(255,255,255,0.90)",
-              }}
-            >
-              {t('hero.secCta')}
-            </Link>
           </div>
         </div>
       </div>

@@ -1,8 +1,9 @@
 import { AdminFinanceRepository } from "./finance.repository.js";
 import { toNumber } from "../shared/admin.utils.js";
+import { prisma } from "../../config/prisma.js";
 
 class AdminFinanceService {
-  async getFinanceHub(dateFrom?: string, dateTo?: string) {
+  async getFinanceHub(dateFrom?: string, dateTo?: string, shopId?: string) {
     const where: Record<string, unknown> = { status: "delivered" };
     if (dateFrom || dateTo) {
       const createdAt: Record<string, Date> = {};
@@ -11,7 +12,10 @@ class AdminFinanceService {
       where.createdAt = createdAt;
     }
 
-    const shops = await AdminFinanceRepository.findShopsWithDeliveredOrders(where);
+    const shopsWhere: Record<string, unknown> = {};
+    if (shopId) shopsWhere.id = shopId;
+
+    const shops = await AdminFinanceRepository.findShopsWithDeliveredOrders(where, shopsWhere);
 
     const settlements = shops
       .map((shop) => {
@@ -35,6 +39,14 @@ class AdminFinanceService {
       .filter((row) => row.totalAmount > 0)
       .sort((a, b) => b.totalAmount - a.totalAmount);
 
+    const subscriptions = await prisma.subscription.findMany({
+      where: { status: "active" },
+      select: { amount: true, planId: true, billingInterval: true },
+    });
+
+    const subscriptionRevenue = subscriptions.reduce((sum, sub) => sum + toNumber(sub.amount ?? 0), 0);
+    const activeSubscriptions = subscriptions.length;
+
     return {
       summary: {
         totalGrossSales: Number(settlements.reduce((sum, row) => sum + row.totalAmount, 0).toFixed(2)),
@@ -43,6 +55,8 @@ class AdminFinanceService {
           settlements.filter((row) => row.status === "pending" || row.status === "processing").reduce((sum, row) => sum + row.totalAmount, 0).toFixed(2),
         ),
         paidSettlements: settlements.filter((row) => row.status === "paid").length,
+        subscriptionRevenue: Number(subscriptionRevenue.toFixed(2)),
+        activeSubscriptions,
       },
       settlements,
     };

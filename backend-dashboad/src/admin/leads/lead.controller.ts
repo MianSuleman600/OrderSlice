@@ -4,6 +4,7 @@ import * as InvitesService from "../invite/invites.service.js";
 import {
   createLeadSchema,
   updateLeadSchema,
+  confirmLeadSchema,
   leadParamsSchema,
   leadQuerySchema,
 } from "./lead.schema.js";
@@ -64,6 +65,20 @@ export const deleteLead = async (
   return res.status(200).json({ success: true, message: "Lead deleted" });
 };
 
+export const confirmLeadAndInvite = async (
+  req: Request,
+  res: Response,
+): Promise<Response> => {
+  const { leadId } = leadParamsSchema.parse(req.params);
+  const body = confirmLeadSchema.parse(req.body);
+  const result = await LeadsService.confirmAndInvite(leadId, body);
+  return res.status(201).json({
+    success: true,
+    message: "Plan confirmed & invite sent successfully",
+    data: result,
+  });
+};
+
 export const createInvite = async (
   req: Request,
   res: Response,
@@ -94,6 +109,19 @@ export const revokeInvite = async (
   const { inviteId } = inviteParamsSchema.parse(req.params);
   await InvitesService.revokeInvite(inviteId);
   return res.status(200).json({ success: true, message: "Invite revoked" });
+};
+
+export const resendInvite = async (
+  req: Request,
+  res: Response,
+): Promise<Response> => {
+  const { leadId } = leadParamsSchema.parse(req.params);
+  const result = await InvitesService.resendInviteEmail(leadId);
+  return res.status(200).json({
+    success: true,
+    message: "Invite email resent successfully",
+    data: result,
+  });
 };
 
 export const verifyInviteToken = async (

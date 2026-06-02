@@ -31,6 +31,7 @@ export default function LandingEarlyAccess() {
   });
   const [state, setState] = useState<FormState>("idle");
   const [errorMessage, setErrorMessage] = useState("");
+  const [showPlanError, setShowPlanError] = useState(false);
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -44,11 +45,14 @@ export default function LandingEarlyAccess() {
     e.preventDefault();
     setState("submitting");
     setErrorMessage("");
+    setShowPlanError(false);
 
     const parsed = createLeadSchema.safeParse(form);
     if (!parsed.success) {
       setState("error");
-      setErrorMessage(parsed.error.issues[0]?.message || "Please check the form fields.");
+      const issue = parsed.error.issues[0];
+      setErrorMessage(issue?.message || "Please check the form fields.");
+      if (issue?.path?.includes("planId")) setShowPlanError(true);
       return;
     }
 
@@ -126,7 +130,7 @@ export default function LandingEarlyAccess() {
               color: "rgba(255,255,255,0.50)",
             }}
           >
-            {t('access.form.success')}
+            {t('access.form.successDetail')}
           </p>
         </div>
       </section>
@@ -251,7 +255,7 @@ export default function LandingEarlyAccess() {
             >
               Prefer WhatsApp?{" "}
               <a
-                href="https://wa.me/923001234567"
+                href="https://wa.me/923407717202"
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ color: "hsl(120 60% 55%)", textDecoration: "none", fontWeight: 600 }}
@@ -303,13 +307,18 @@ export default function LandingEarlyAccess() {
                   fontWeight: 700,
                   textTransform: "uppercase",
                   letterSpacing: "0.12em",
-                  color: "rgba(255,255,255,0.38)",
+                  color: showPlanError ? "hsl(0 80% 65%)" : "rgba(255,255,255,0.38)",
                   marginBottom: "10px",
                 }}
               >
-                Select Plan
+                {showPlanError ? "Please select a plan" : "Select Plan"}
               </label>
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <div style={{
+                display: "flex", flexDirection: "column", gap: "8px",
+                padding: showPlanError ? "4px" : "0",
+                border: showPlanError ? "2px solid hsl(0 80% 65%)" : "2px solid transparent",
+                borderRadius: "12px",
+              }}>
                 {sortedPlans.map((plan) => {
                   const isPopular = plan.popular;
                   const isSelected = form.planId === plan.id;
@@ -358,10 +367,16 @@ export default function LandingEarlyAccess() {
                           </span>
                         )}
                       </span>
-                      <span style={{ fontSize: "13px", color: "rgba(255,255,255,0.50)" }}>
-                        {plan.monthlyOrderLimit === -1 || plan.monthlyOrderLimit === Infinity
-                          ? "Unlimited"
-                          : `${plan.monthlyOrderLimit} /mo`}
+                      <span style={{ fontSize: "13px", color: "rgba(255,255,255,0.60)", fontWeight: 600 }}>
+                        {(() => {
+                          const m = plan.pricing.monthly > 0;
+                          const y = plan.pricing.yearly > 0;
+                          const l = plan.pricing.lifetime > 0;
+                          const price = m ? plan.pricing.monthly : y ? plan.pricing.yearly : l ? plan.pricing.lifetime : 0;
+                          const sym = plan.pricing.currency === "PKR" ? "Rs. " : "$";
+                          const period = m ? "/month" : y ? "/year" : "";
+                          return `${sym}${price.toLocaleString("en-US")}${period}`;
+                        })()}
                       </span>
                     </button>
                   );

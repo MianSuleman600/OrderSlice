@@ -3,7 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { apiGet, apiPost, apiPut, apiDelete, extractApiError } from '@/lib/api';
-import type { Lead } from '@/types/leads';
+import type { Lead, ConfirmInviteResponse } from '@/types/leads';
 
 export function useLeads(status?: string) {
   return useQuery<{ leads: Lead[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>({
@@ -73,6 +73,55 @@ export function useCreateInvite() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leads'] });
       queryClient.invalidateQueries({ queryKey: ['invites'] });
+    },
+    onError: (error) => {
+      toast.error(extractApiError(error));
+    },
+  });
+}
+
+export function useResendInviteEmail() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (leadId: string) =>
+      apiPost<{ id: string; email: string; expiresAt: string; inviteUrl: string }>(
+        `/leads/${leadId}/resend-invite`,
+      ),
+    onSuccess: () => {
+      toast.success('Invite email resent successfully!');
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['invites'] });
+    },
+    onError: (error) => {
+      toast.error(extractApiError(error));
+    },
+  });
+}
+
+export function useConfirmLeadAndInvite() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      leadId,
+      data,
+    }: {
+      leadId: string;
+      data: {
+        finalPlanId: string;
+        finalAmount: number;
+        billingInterval: string;
+        negotiationNote?: string;
+      };
+    }) => apiPost<ConfirmInviteResponse>(`/leads/${leadId}/confirm-invite`, data),
+    onSuccess: (result) => {
+      toast.success('Plan confirmed & invite sent!');
+      navigator.clipboard.writeText(result.invite.inviteUrl);
+      toast.success('Invite URL copied to clipboard!');
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['invites'] });
+      return result;
     },
     onError: (error) => {
       toast.error(extractApiError(error));

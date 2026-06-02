@@ -1,6 +1,10 @@
 import axios from 'axios';
 import apiClient from '@/lib/apiClient';
-import { ShopProfilePayload, UpdateShopProfilePayload } from '../schemas/shopSchemas';
+import {
+  ShopProfilePayload,
+  UpdateShopProfilePayload,
+  TaxDeliveryPayload,
+} from '../schemas/shopSchemas';
 import { validateImageFile } from '@/utils/imageValidation';
 
 const FILEDOG_UPLOAD_URL = process.env.NEXT_PUBLIC_FILEDOG_UPLOAD_URL;
@@ -28,6 +32,17 @@ export const shopService = {
       isAcceptingOrders,
     });
     return response.data.profile;
+  },
+
+  updateTaxDelivery: async (
+    shopId: string,
+    payload: TaxDeliveryPayload,
+  ): Promise<TaxDeliveryPayload> => {
+    const response = await apiClient.patch('/shop/settings/tax-delivery', {
+      shopId,
+      ...payload,
+    });
+    return response.data;
   },
 
   uploadBrandingImage: async (

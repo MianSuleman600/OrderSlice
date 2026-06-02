@@ -6,10 +6,10 @@ import type { FinanceHubData, SettlementStatus, SettlementRecord } from '@/types
 
 export type { FinanceHubData, SettlementStatus, SettlementRecord };
 
-export function useAdminFinance() {
+export function useAdminFinance(shopId?: string) {
   return useQuery<FinanceHubData>({
-    queryKey: ['admin-finance'],
-    queryFn: () => apiGet<FinanceHubData>('/finance'),
+    queryKey: ['admin-finance', shopId],
+    queryFn: () => apiGet<FinanceHubData>('/finance', shopId ? { shopId } : undefined),
     staleTime: 60 * 1000,
   });
 }

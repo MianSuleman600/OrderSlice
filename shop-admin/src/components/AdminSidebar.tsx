@@ -8,6 +8,7 @@ import {
   CreditCard,
   LayoutDashboard,
   LifeBuoy,
+  List,
   Mail,
   ReceiptText,
   ShoppingBag,
@@ -30,6 +31,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/leads', label: 'Leads', icon: Users },
   { href: '/invitations', label: 'Invitations', icon: Mail },
   { href: '/shops', label: 'Shops', icon: Building2 },
+  { href: '/plans/manage',   label: 'Plans',         icon: List },
   { href: '/subscriptions', label: 'Subscriptions', icon: CreditCard },
   { href: '/support', label: 'Support', icon: LifeBuoy },
 ];

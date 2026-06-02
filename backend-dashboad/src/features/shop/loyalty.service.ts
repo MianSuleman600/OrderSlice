@@ -223,6 +223,7 @@ export const LoyaltyService = {
       select: {
         enableLoyaltyProgram:      true,
         pointsRedemptionThreshold: true,
+        pointsRedemptionValue:     true,
       },
     });
 
@@ -263,6 +264,8 @@ export const LoyaltyService = {
       }
     }
 
+    const discountValue = settings.pointsRedemptionValue ?? 150;
+
     // Run the update + transaction ledger entry in a transaction
     const result = await prisma.$transaction(async (tx) => {
       const updated = await tx.customerLoyaltyAccount.update({
@@ -280,16 +283,32 @@ export const LoyaltyService = {
           type:      "redeem",
           points,
           orderId: orderId ?? null,
-          note: `Redeemed ${points} points`,
+          note: `Redeemed ${points} points for PKR ${discountValue} discount`,
         },
       });
+
+      // Apply the monetary discount to the order total
+      if (orderId) {
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          select: { totalAmount: true },
+        });
+        if (order) {
+          const currentTotal = Number(order.totalAmount);
+          const discounted = Math.max(0, currentTotal - discountValue);
+          await tx.order.update({
+            where: { id: orderId },
+            data:  { totalAmount: discounted },
+          });
+        }
+      }
 
       return updated;
     });
 
     log.info(
-      { shopId, customerId, points, balanceAfter: result.pointsBalance },
-      "Loyalty points redeemed",
+      { shopId, customerId, points, discountValue, balanceAfter: result.pointsBalance },
+      "Loyalty points redeemed — discount applied",
     );
 
     return { redeemed: true, points, balanceAfter: result.pointsBalance };

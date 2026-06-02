@@ -3,9 +3,10 @@
 // Type-safe job data interfaces for all background queues.
 
 export interface OrderAutoCancel {
-  type:    "order_auto_cancel";
-  shopId:  string;
-  orderId: string;
+  type:           "order_auto_cancel";
+  shopId:         string;
+  orderId:        string;
+  timeoutMinutes: number;
 }
 
 export interface ReportGeneration {

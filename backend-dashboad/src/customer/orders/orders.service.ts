@@ -71,7 +71,11 @@ class CustomerOrderService {
     const settings = cart.shop.settings;
 
     // ── Enforce: Service Window (timezone-aware) ─────────────────────────────
-    if (settings) {
+    // When allowPreOrders is enabled, skip the closed-hours check so customers
+    // can place orders even when the shop is currently closed.
+    const allowPreOrders = settings?.allowPreOrders ?? false;
+
+    if (settings && !allowPreOrders) {
       const shopOpen = isShopOpenNow(
         settings.openingMinutes,
         settings.closingMinutes,
@@ -238,10 +242,34 @@ class CustomerOrderService {
         })),
       );
 
+      // ── Auto-accept logic ──────────────────────────────────────────────
+      if (settings?.autoAcceptOrders) {
+        const oneHourAgo = new Date(Date.now() - 3_600_000);
+        const recentOrderCount = await tx.order.count({
+          where: {
+            shopId:    cart.shopId,
+            createdAt: { gte: oneHourAgo },
+            status:    { not: "cancelled" },
+          },
+        });
+
+        if (recentOrderCount < (settings.autoAcceptThresholdPerHour ?? 50)) {
+          await tx.order.update({
+            where: { id: newOrder.id },
+            data:  { status: "accepted" },
+          });
+          newOrder.status = "accepted";
+        }
+      }
+
+      const statusLabel = newOrder.status === "accepted"
+        ? "Auto-Accepted"
+        : "New Order Received";
+
       await tx.notification.create({
         data: {
           shopId:        cart.shopId,
-          title:         "New Order Received",
+          title:         statusLabel,
           message:       `Order #${newOrder.id.slice(-6).toUpperCase()} - Rs. ${totalAmount}`,
           type:          "info",
           referenceId:   newOrder.id,
@@ -280,6 +308,22 @@ class CustomerOrderService {
     try {
       emitNewOrder(cart.shopId, order);
     } catch { /* non-fatal */ }
+
+    // Notify customer about order status
+    if (order.status === "accepted") {
+      try {
+        const { default: customerNotificationsService } = await import(
+          "../notifications/notifications.service.js"
+        );
+        customerNotificationsService.sendOrderStatusToCustomer(
+          cart.shopId,
+          customerId,
+          order.id,
+          "accepted",
+          `Your order #${order.id.slice(-6).toUpperCase()} has been placed and auto-accepted!`,
+        );
+      } catch { /* non-fatal */ }
+    }
 
     // If online payment gateway selected, initiate payment
     const onlineGateways: Array<"jazzcash" | "easypaisa"> = ["jazzcash", "easypaisa"];

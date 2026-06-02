@@ -12,8 +12,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'nav.backToSite': 'Back to Site',
 
     // Hero
-    'hero.headline': 'OrderSlice Gives Your Pizza Shop',
-    'hero.headline2': 'Real Online Orders',
+    'hero.headline': 'Turn Your Pizza Shop Into',
+    'hero.headline2': 'An Online Ordering Machine',
     'hero.cta': 'Register Your Shop',
     'hero.secCta': 'See How OrderSlice Works',
     'hero.pricingCta': 'View Pricing',
@@ -37,19 +37,24 @@ export const translations: Record<Locale, Record<string, string>> = {
     'problem.card4.stat': '8 min wasted per payment dispute',
 
     // Trust Bar
-    'trust.shops': '5+ Pizza Shops Onboarded',
-    'trust.orders': '500+ Orders Processed',
-    'trust.payments': 'PKR 1.2M+ Payments Collected',
-    'trust.uptime': '99.5% Uptime',
+    'trust.shops': 'Pizza Shops Onboarded',
+    'trust.orders': 'Orders Processed',
+    'trust.payments': 'Payments Collected',
+    'trust.uptime': 'Uptime',
 
     // Profit Boost
     'profit.label': 'Increase Revenue',
     'profit.title1': 'Stop Losing Orders.',
     'profit.title2': 'Start Earning More.',
     'profit.subtitle': 'Shops using OrderSlice see immediate improvements in order volume and operational efficiency.',
-    'profit.stat1': 'Avg. orders per day',
-    'profit.stat2': 'Revenue increase',
-    'profit.stat3': 'Customer retention boost',
+    'profit.stat1': 'Avg. Daily Orders',
+    'profit.stat2': 'Revenue Increase',
+    'profit.stat3': 'Customer Retention',
+    'profit.stat1.body': 'Average daily orders per shop after going online with OrderSlice',
+    'profit.stat2.body': 'Typical revenue doubles within the first few months',
+    'profit.stat3.body': 'Repeat customers keep coming back for more',
+    'profit.cta': 'Start Accepting Orders Online',
+    'profit.benefitsTitle': 'What You Get with OrderSlice',
     'profit.benefit1': '50 orders/day capacity increase',
     'profit.benefit2': 'Zero missed orders during peak hours',
     'profit.benefit3': 'Automatic payment reconciliation',
@@ -96,20 +101,24 @@ export const translations: Record<Locale, Record<string, string>> = {
 
     // How It Works
     'how.title': 'How It Works',
+    'how.headline1': 'Start Taking Online Orders',
+    'how.headline2': 'by Tonight',
     'how.subtitle': 'From registration to your first online order in less than 24 hours.',
     'how.step1.title': 'Register — Takes 2 Minutes',
     'how.step1.body': 'Fill in your name, shop name and phone number. Our team calls you within 2 hours to understand your shop.',
-    'how.step2.title': 'We Build Your Menu For You',
-    'how.step2.body': 'Share your menu with us. We add all your items, prices, photos and categories. You do not touch a single line of code.',
+    'how.step2.title': 'Set Up Your Menu in the Dashboard',
+    'how.step2.body': 'Add your items, prices, photos and categories directly in your dashboard. Full control, no coding needed.',
     'how.step3.title': 'Go Live — Share Your QR Code',
-    'how.step3.body': 'Put your QR code on your counter or share the link on WhatsApp. Customers order directly. You receive orders instantly on your dashboard.',
-    'how.highlight1': 'Our team handles everything — you just share your menu',
+    'how.step3.body': 'Put your QR code on your counter or share the link on WhatsApp. Customers order directly. You manage everything from your dashboard.',
+    'how.setupTitle': 'Everything you need, right from your dashboard',
+    'how.ctaSubtitle': 'No contracts. No hidden fees. No technical skills required.',
+    'how.highlight1': 'Manage menu, orders and payments from one place',
     'how.highlight2': 'Live in under 24 hours, guaranteed',
     'how.highlight3': 'No technical skills or contracts required',
 
     // Early Access
     'access.title': 'Get Early Access',
-    'access.subtitle': 'Be one of the first pizza shops in Aminpur Bangla to go online with OrderSlice. Limited spots available.',
+    'access.subtitle': 'Be one of the first pizza shops in your area to go online with OrderSlice. Limited spots available.',
     'access.form.name': 'Your Name',
     'access.form.shopName': 'Shop Name',
     'access.form.phone': 'Phone Number',
@@ -117,6 +126,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'access.form.submit': 'Get Early Access',
     'access.form.sending': 'Sending...',
     'access.form.success': 'Thank you! We will call you within 2 hours.',
+    'access.form.successDetail': 'Our team will reach out to set up your shop and get you live on OrderSlice.',
     'access.form.error': 'Something went wrong. Please try again.',
     'access.guarantee': '100% free setup — no credit card required',
 
@@ -162,6 +172,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'footer.support.terms': 'Terms of Service',
     'footer.copyright': '© 2026 OrderSlice. All rights reserved.',
     'footer.whatsapp': 'Chat on WhatsApp',
+    'footer.location': 'Serving pizza shops across Pakistan',
 
     // Language
     'lang.switch': 'اردو',
@@ -180,8 +191,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'nav.backToSite': 'واپس سائٹ پر',
 
     // Hero
-    'hero.headline': 'آرڈر سلیس آپ کی پیزا شاپ کو',
-    'hero.headline2': 'حقیقی آن لائن آرڈر دیتا ہے',
+    'hero.headline': 'اپنی پیزا شاپ کو',
+    'hero.headline2': 'آن لائن آرڈر مشین بنائیں',
     'hero.cta': 'اپنی شاپ رجسٹر کریں',
     'hero.secCta': 'دیکھیں کیسے کام کرتا ہے',
     'hero.pricingCta': 'قیمتیں دیکھیں',
@@ -205,19 +216,24 @@ export const translations: Record<Locale, Record<string, string>> = {
     'problem.card4.stat': '8 منٹ فی ادائیگی تنازعہ ضائع',
 
     // Trust Bar
-    'trust.shops': '5+ پیزا شاپس شامل',
-    'trust.orders': '500+ آرڈرز پروسیس',
-    'trust.payments': '12 لاکھ+ روپے کی ادائیگیاں',
-    'trust.uptime': '99.5% اپ ٹائم',
+    'trust.shops': 'پیزا شاپس شامل',
+    'trust.orders': 'آرڈرز پروسیس',
+    'trust.payments': 'روپے کی ادائیگیاں',
+    'trust.uptime': 'اپ ٹائم',
 
     // Profit Boost
     'profit.label': 'آمدنی بڑھائیں',
     'profit.title1': 'آرڈرز کھونا بند کریں۔',
     'profit.title2': 'زیادہ کمانا شروع کریں۔',
     'profit.subtitle': 'آرڈر سلیس استعمال کرنے والی شاپس آرڈر والیوم اور آپریشنل کارکردگی میں فوری بہتری دیکھتی ہیں۔',
-    'profit.stat1': 'اوسط آرڈرز فی دن',
+    'profit.stat1': 'اوسط یومیہ آرڈرز',
     'profit.stat2': 'آمدنی میں اضافہ',
-    'profit.stat3': 'کسٹمر برقراری میں بہتری',
+    'profit.stat3': 'کسٹمر برقراری',
+    'profit.stat1.body': 'آرڈر سلیس استعمال کرنے کے بعد فی شاپ اوسط یومیہ آرڈرز',
+    'profit.stat2.body': 'عام طور پر چند مہینوں میں آمدنی دگنی ہو جاتی ہے',
+    'profit.stat3.body': 'گاہک بار بار آرڈر کرنے واپس آتے ہیں',
+    'profit.cta': 'آن لائن آرڈرز قبول کرنا شروع کریں',
+    'profit.benefitsTitle': 'آرڈر سلیس کے ساتھ آپ کو کیا ملتا ہے',
     'profit.benefit1': '50 آرڈرز/دن کی گنجائش میں اضافہ',
     'profit.benefit2': 'رش کے اوقات میں صفر ضائع شدہ آرڈرز',
     'profit.benefit3': 'خودکار ادائیگیوں کا ملاپ',
@@ -264,20 +280,24 @@ export const translations: Record<Locale, Record<string, string>> = {
 
     // How It Works
     'how.title': 'یہ کیسے کام کرتا ہے',
+    'how.headline1': 'آج رات سے',
+    'how.headline2': 'آن لائن آرڈرز لینا شروع کریں',
     'how.subtitle': 'رجسٹریشن سے آپ کے پہلے آن لائن آرڈر تک 24 گھنٹے سے کم میں۔',
     'how.step1.title': 'رجسٹر کریں — صرف 2 منٹ',
     'how.step1.body': 'اپنا نام، شاپ کا نام اور فون نمبر درج کریں۔ ہماری ٹیم 2 گھنٹے میں آپ سے رابطہ کرتی ہے۔',
-    'how.step2.title': 'ہم آپ کے لیے مینو بناتے ہیں',
-    'how.step2.body': 'اپنا مینو ہمارے ساتھ شیئر کریں۔ ہم تمام آئٹمز، قیمتیں، تصاویر اور کیٹیگریز شامل کرتے ہیں۔',
+    'how.step2.title': 'ڈیش بورڈ میں اپنا مینو سیٹ اپ کریں',
+    'how.step2.body': 'اپنے ڈیش بورڈ میں براہ راست آئٹمز، قیمتیں، تصاویر اور کیٹیگریز شامل کریں۔ مکمل کنٹرول، کوڈنگ کی ضرورت نہیں۔',
     'how.step3.title': 'لائیو جائیں — اپنا QR کوڈ شیئر کریں',
-    'how.step3.body': 'اپنا QR کوڈ کاؤنٹر پر لگائیں یا واٹس ایپ پر لنک شیئر کریں۔ کسٹمرز براہ راست آرڈر کریں۔',
-    'how.highlight1': 'ہماری ٹیم سب کچھ سنبھالتی ہے — آپ صرف اپنا مینو شیئر کریں',
+    'how.step3.body': 'اپنا QR کوڈ کاؤنٹر پر لگائیں یا واٹس ایپ پر لنک شیئر کریں۔ کسٹمرز براہ راست آرڈر کریں۔ آپ سب کچھ اپنے ڈیش بورڈ سے مینج کریں۔',
+    'how.ctaSubtitle': 'کوئی معاہدہ نہیں۔ کوئی چھپی ہوئی فیس نہیں۔ کوئی تکنیکی مہارت درکار نہیں۔',
+    'how.setupTitle': 'ہر چیز جو آپ کو چاہیے، آپ کے ڈیش بورڈ میں',
+    'how.highlight1': 'مینو، آرڈرز اور ادائیگیاں ایک جگہ سے مینج کریں',
     'how.highlight2': '24 گھنٹے میں لائیو، گارنٹیڈ',
     'how.highlight3': 'کوئی تکنیکی مہارت یا معاہدہ درکار نہیں',
 
     // Early Access
     'access.title': 'جلد رسائی حاصل کریں',
-    'access.subtitle': 'آرڈر سلیس کے ساتھ آن لائن ہونے والی اولین پیزا شاپس میں سے ایک بنیں۔ محدود نشستیں۔',
+    'access.subtitle': 'اپنے علاقے میں آرڈر سلیس کے ساتھ آن لائن ہونے والی اولین پیزا شاپس میں سے ایک بنیں۔ محدود نشستیں۔',
     'access.form.name': 'آپ کا نام',
     'access.form.shopName': 'شاپ کا نام',
     'access.form.phone': 'فون نمبر',
@@ -285,6 +305,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'access.form.submit': 'جلد رسائی حاصل کریں',
     'access.form.sending': 'بھیج رہا ہے...',
     'access.form.success': 'شکریہ! ہم 2 گھنٹے میں آپ سے رابطہ کریں گے۔',
+    'access.form.successDetail': 'ہماری ٹیم آپ سے رابطہ کرے گی تاکہ آپ کی شاپ سیٹ اپ کر سکیں۔',
     'access.form.error': 'کچھ غلط ہو گیا۔ براہ کرم دوبارہ کوشش کریں۔',
     'access.guarantee': '100% مفت سیٹ اپ — کریڈٹ کارڈ کی ضرورت نہیں',
 
@@ -330,6 +351,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'footer.support.terms': 'خدمات کی شرائط',
     'footer.copyright': '© 2026 آرڈر سلیس۔ جملہ حقوق محفوظ ہیں۔',
     'footer.whatsapp': 'واٹس ایپ پر چیٹ کریں',
+    'footer.location': 'پاکستان بھر میں پیزا شاپس کے لیے خدمات',
 
     // Language
     'lang.switch': 'English',

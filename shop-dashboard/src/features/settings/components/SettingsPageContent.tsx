@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Timer,
   Check,
+  Percent,
 } from 'lucide-react';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import { PlanFeatureGate } from '@/components/PlanFeatureGate';
@@ -61,8 +62,10 @@ export default function ShopSettingsPage() {
     isLoading,
     isSaving,
     isUpdatingOrderIntake,
+    isSavingTaxDelivery,
     saveProfile,
     updateOrderIntake,
+    saveTaxDelivery,
   } = useShopProfile(shop?.id);
 
   const { model, update, reset, isDirty } = useSettingsDraft(profile);
@@ -193,26 +196,33 @@ export default function ShopSettingsPage() {
       return;
     }
     try {
-      await saveProfile({
-        openingTime: model.openingTime,
-        closingTime: model.closingTime,
-        autoAcceptOrders: model.autoAcceptOrders,
-        timezone: model.timezone,
-        latitude: model.latitude,
-        longitude: model.longitude,
-        serviceRadiusKm: model.serviceRadiusKm,
-        enabledPaymentMethods: model.enabledPaymentMethods,
-        autoAcceptThresholdPerHour: model.autoAcceptThresholdPerHour,
-        maxConcurrentOrders: model.maxConcurrentOrders,
-        orderRejectionTimeoutMinutes: model.orderRejectionTimeoutMinutes,
-        enableLoyaltyProgram: model.enableLoyaltyProgram,
-        pointsPerRupee: model.pointsPerRupee,
-        pointsRedemptionThreshold: model.pointsRedemptionThreshold,
-        pointsRedemptionValue: model.pointsRedemptionValue,
-        loyaltyMinOrderValue: model.loyaltyMinOrderValue,
-        minOrderAmount: model.minOrderAmount,
-        avgPrepTimeMins: model.avgPrepTimeMins,
-      });
+      await Promise.all([
+        saveProfile({
+          openingTime: model.openingTime,
+          closingTime: model.closingTime,
+          autoAcceptOrders: model.autoAcceptOrders,
+          timezone: model.timezone,
+          latitude: model.latitude,
+          longitude: model.longitude,
+          serviceRadiusKm: model.serviceRadiusKm,
+          enabledPaymentMethods: model.enabledPaymentMethods,
+          autoAcceptThresholdPerHour: model.autoAcceptThresholdPerHour,
+          maxConcurrentOrders: model.maxConcurrentOrders,
+          orderRejectionTimeoutMinutes: model.orderRejectionTimeoutMinutes,
+          enableLoyaltyProgram: model.enableLoyaltyProgram,
+          pointsPerRupee: model.pointsPerRupee,
+          pointsRedemptionThreshold: model.pointsRedemptionThreshold,
+          pointsRedemptionValue: model.pointsRedemptionValue,
+          loyaltyMinOrderValue: model.loyaltyMinOrderValue,
+          minOrderAmount: model.minOrderAmount,
+          avgPrepTimeMins: model.avgPrepTimeMins,
+        }),
+        saveTaxDelivery({
+          taxRate: model.taxRate,
+          deliveryFee: model.deliveryFee,
+          freeDeliveryMin: model.freeDeliveryMin,
+        }),
+      ]);
       reset();
       toast.success('Shop settings updated');
     } catch (error) {
@@ -611,7 +621,86 @@ export default function ShopSettingsPage() {
 
           </section>
 
-          {/* ── 6. Timezone ─────────────────────────────────────────────── */}
+          {/* ── 6. Pricing ──────────────────────────────────────────────── */}
+          <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-sm">
+            <div className="flex items-center gap-3 border-b border-border pb-4">
+              <div className="rounded-lg bg-primary/10 p-2 text-primary">
+                <Percent className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-foreground">Pricing</h2>
+                <p className="text-sm text-muted-foreground">
+                  Tax, delivery fee, and free-delivery threshold
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">
+                  Tax Rate (%)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    className="h-12 rounded-xl bg-muted/30 border-border font-bold"
+                    value={model.taxRate * 100}
+                    onChange={(e) =>
+                      update('taxRate', (parseFloat(e.target.value) || 0) / 100)
+                    }
+                  />
+                  <span className="text-sm text-muted-foreground font-bold">%</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Applied as a percentage of the order subtotal
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">
+                  Delivery Fee (Rs.)
+                </label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="10"
+                  className="h-12 rounded-xl bg-muted/30 border-border font-bold"
+                  value={model.deliveryFee}
+                  onChange={(e) =>
+                    update('deliveryFee', parseFloat(e.target.value) || 0)
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Flat fee charged per delivery order
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest ml-1">
+                  Free Delivery Above (Rs.)
+                </label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="50"
+                  className="h-12 rounded-xl bg-muted/30 border-border font-bold"
+                  value={model.freeDeliveryMin}
+                  onChange={(e) =>
+                    update('freeDeliveryMin', parseFloat(e.target.value) || 0)
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Orders at or above this amount get free delivery. Set to 0 to
+                  always charge the delivery fee.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* ── 7. Timezone ─────────────────────────────────────────────── */}
           <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-sm">
             <div className="flex items-center gap-3 border-b border-border pb-4">
               <div className="rounded-lg bg-primary/10 p-2 text-primary">
@@ -645,7 +734,7 @@ export default function ShopSettingsPage() {
             </div>
           </section>
 
-          {/* ── 7. Advanced Order Settings ──────────────────────────────── */}
+          {/* ── 8. Advanced Order Settings ──────────────────────────────── */}
           <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-sm">
             <div className="flex items-center gap-3 border-b border-border pb-4">
               <div className="rounded-lg bg-primary/10 p-2 text-primary">
@@ -762,7 +851,7 @@ export default function ShopSettingsPage() {
             </div>
           </section>
 
-          {/* ── 8. Loyalty Program ──────────────────────────────────────── */}
+          {/* ── 9. Loyalty Program ──────────────────────────────────────── */}
           <PlanFeatureGate feature="loyaltyProgram">
           <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-sm">
             <div className="flex items-center gap-3 border-b border-border pb-4">
@@ -942,9 +1031,9 @@ export default function ShopSettingsPage() {
               variant="outline"
               className="h-10 sm:h-12 px-4 sm:px-6 rounded-lg sm:rounded-xl font-bold border-border"
               onClick={reset}
-              disabled={!isDirty || isLoading || isSaving}
-            >
-              <RotateCcw className="mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4" />
+               disabled={!isDirty || isLoading || isSaving || isSavingTaxDelivery}
+             >
+               <RotateCcw className="mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span className="sm:hidden text-xs">Reset</span>
               <span className="hidden sm:inline">Reset</span>
             </Button>
@@ -954,7 +1043,8 @@ export default function ShopSettingsPage() {
                 !isDirty ||
                 model.enabledPaymentMethods.length === 0 ||
                 isLoading ||
-                isSaving
+                isSaving ||
+                isSavingTaxDelivery
               }
               onClick={handleApply}
             >

@@ -244,19 +244,20 @@ export function OrderRow({ order, onStatusChange, onViewDetails, isUpdating = fa
         )}
       </TableCell>
 
-      <TableCell className="text-center" onClick={(event) => event.stopPropagation()}>
+      <TableCell className="text-center hidden sm:table-cell" onClick={(event) => event.stopPropagation()}>
         <div className="flex items-center justify-center">
           <Button
             size="icon"
-            variant="ghost"
+            variant="outline"
             disabled={!canPrint}
             onClick={handleRowPrint}
             className={cn(
-              'h-9 w-9 rounded-xl border transition-all',
+              'h-9 w-9 rounded-xl transition-all',
               canPrint
-                ? 'scale-100 border-border text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-white'
-                : 'scale-90 cursor-not-allowed border-transparent opacity-10 grayscale',
+                ? 'border-border text-foreground shadow-sm hover:border-primary hover:bg-primary hover:text-white'
+                : 'opacity-30 cursor-not-allowed border-dashed border-muted-foreground/30 text-muted-foreground/30',
             )}
+            title={canPrint ? 'Print receipt' : 'Cannot print receipt for new/cancelled orders'}
           >
             <Printer className="h-4 w-4" />
           </Button>

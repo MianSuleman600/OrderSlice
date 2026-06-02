@@ -2,14 +2,12 @@ import { prisma } from "../config/prisma.js";
 import { AppError } from "../utils/AppError.js";
 import { logger } from "../lib/logger.js";
 import {
-  PLAN_DEFAULTS,
-  PLAN_FEATURES,
-  PLAN_PRICING,
   RESOURCE_CONFIG,
   type ResourceKey,
   type QuotaLimits,
   type PlanFeatures,
 } from "../config/plan-defaults.js";
+import { PlanService } from "./plan.service.js";
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -30,8 +28,6 @@ export interface UsageSummary {
   features: PlanFeatures;
 }
 
-const defaults = PLAN_DEFAULTS.monthly!;
-
 export class QuotaService {
   static async getEffectivePlan(
     shopId: string,
@@ -42,34 +38,47 @@ export class QuotaService {
       where: { shopId },
     });
 
+    // Fallback defaults when no subscription exists
+    const fallback: EffectivePlan = {
+      maxBanners: 0,
+      maxMenuItems: 0,
+      maxCategories: 0,
+      maxInventoryItems: 0,
+      maxOrdersPerDay: 0,
+      maxTeamMembers: 0,
+      pushNotifications: false,
+      onlinePayments: true,
+      advancedReports: false,
+      loyaltyProgram: false,
+      tier: "monthly",
+      monthlyOrderLimit: 50,
+      warningThresholdPct: 80,
+    };
+
     if (!sub) {
       logger.warn({ shopId }, "No subscription found — applying Monthly defaults");
-      return {
-        ...defaults,
-        ...PLAN_FEATURES.monthly!,
-        tier: "monthly",
-        monthlyOrderLimit: PLAN_PRICING["monthly"]?.monthlyOrderLimit ?? 500,
-        warningThresholdPct: 80,
-      };
+      return fallback;
     }
 
-    const planDefaults = PLAN_DEFAULTS[sub.planTier] ?? defaults;
-    const planFeatures = PLAN_FEATURES[sub.planTier] ?? PLAN_FEATURES.monthly!;
-    const planPricing = PLAN_PRICING[sub.planTier] ?? PLAN_PRICING.monthly!;
+    const planDef = await PlanService.getById(sub.planId);
+    if (!planDef) {
+      logger.warn({ shopId, planId: sub.planId }, "Plan not found in DB — applying fallback");
+      return fallback;
+    }
 
     return {
-      tier: sub.planTier,
-      monthlyOrderLimit: planPricing.monthlyOrderLimit,
-      maxBanners:        sub.maxBanners        ?? planDefaults.maxBanners,
-      maxMenuItems:      sub.maxMenuItems      ?? planDefaults.maxMenuItems,
-      maxCategories:     sub.maxCategories     ?? planDefaults.maxCategories,
-      maxInventoryItems: sub.maxInventoryItems ?? planDefaults.maxInventoryItems,
-      maxOrdersPerDay:   sub.maxOrdersPerDay   ?? planDefaults.maxOrdersPerDay,
-      maxTeamMembers:    sub.maxTeamMembers    ?? planDefaults.maxTeamMembers,
-      pushNotifications: sub.featurePushNotifications ?? planFeatures.pushNotifications,
-      onlinePayments:    sub.featureOnlinePayments    ?? planFeatures.onlinePayments,
-      advancedReports:   sub.featureAdvancedReports   ?? planFeatures.advancedReports,
-      loyaltyProgram:    sub.featureLoyaltyProgram    ?? planFeatures.loyaltyProgram,
+      tier: planDef.id,
+      monthlyOrderLimit: planDef.monthlyOrderLimit,
+      maxBanners:        sub.maxBanners        ?? planDef.maxBanners,
+      maxMenuItems:      sub.maxMenuItems      ?? planDef.maxMenuItems,
+      maxCategories:     sub.maxCategories     ?? planDef.maxCategories,
+      maxInventoryItems: sub.maxInventoryItems ?? planDef.maxInventoryItems,
+      maxOrdersPerDay:   sub.maxOrdersPerDay   ?? planDef.maxOrdersPerDay,
+      maxTeamMembers:    sub.maxTeamMembers    ?? planDef.maxTeamMembers,
+      pushNotifications: sub.featurePushNotifications ?? planDef.pushNotifications,
+      onlinePayments:    sub.featureOnlinePayments    ?? planDef.onlinePayments,
+      advancedReports:   sub.featureAdvancedReports   ?? planDef.advancedReports,
+      loyaltyProgram:    sub.featureLoyaltyProgram    ?? planDef.loyaltyProgram,
       warningThresholdPct: 80,
     };
   }
@@ -134,13 +143,32 @@ export class QuotaService {
         prisma.order.count({ where: { shopId, createdAt: { gte: startOfToday } } }),
       ]);
 
-    const tier = sub?.planTier ?? "monthly";
-    const limits = PLAN_DEFAULTS[tier] ?? defaults;
-    const features = PLAN_FEATURES[tier] ?? PLAN_FEATURES.monthly!;
+    const tier = sub?.planId ?? "monthly";
+    const planDef = await PlanService.getById(tier);
+
+    const limits: QuotaLimits = planDef
+      ? {
+          maxBanners: planDef.maxBanners,
+          maxMenuItems: planDef.maxMenuItems,
+          maxCategories: planDef.maxCategories,
+          maxInventoryItems: planDef.maxInventoryItems,
+          maxOrdersPerDay: planDef.maxOrdersPerDay,
+          maxTeamMembers: planDef.maxTeamMembers,
+        }
+      : { maxBanners: 0, maxMenuItems: 0, maxCategories: 0, maxInventoryItems: 0, maxOrdersPerDay: 0, maxTeamMembers: 0 };
+
+    const features: PlanFeatures = planDef
+      ? {
+          pushNotifications: planDef.pushNotifications,
+          onlinePayments: planDef.onlinePayments,
+          advancedReports: planDef.advancedReports,
+          loyaltyProgram: planDef.loyaltyProgram,
+        }
+      : { pushNotifications: false, onlinePayments: true, advancedReports: false, loyaltyProgram: false };
 
     return {
       plan: sub
-        ? { tier: sub.planTier, status: sub.status, orderCount: sub.orderCount }
+        ? { tier: sub.planId, status: sub.status, orderCount: sub.orderCount }
         : null,
       usage: {
         banners:        { used: banners,      limit: limits.maxBanners        },
@@ -150,12 +178,7 @@ export class QuotaService {
         ordersToday:    { used: todayOrders,  limit: limits.maxOrdersPerDay   },
         teamMembers:    { used: teamMembers,  limit: limits.maxTeamMembers    },
       },
-      features: {
-        pushNotifications: features.pushNotifications,
-        onlinePayments:    features.onlinePayments,
-        advancedReports:   features.advancedReports,
-        loyaltyProgram:    features.loyaltyProgram,
-      },
+      features,
     };
   }
 }

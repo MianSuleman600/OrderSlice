@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal } from '@/src/features/deals/hooks/useDeals';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import { useMenuItems } from '@/src/features/menu/hooks/useMenuItems';
-import { Plus, Percent, Tag, Archive, Pencil, Trash2, GripVertical, Loader2 } from 'lucide-react';
+import { Plus, Percent, Tag, Archive, Pencil, Trash2, GripVertical, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { LoadingState } from '@/components/ui/loading';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import DealFormDialog from '@/src/features/deals/components/DealFormDialog';
@@ -21,14 +23,23 @@ export default function DealsPage() {
   const updateDeal = useUpdateDeal();
   const deleteDeal = useDeleteDeal();
 
+  const [searchQuery, setSearchQuery] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
   const [deletingDealId, setDeletingDealId] = useState<string | null>(null);
 
-  const activeDeals = deals?.filter((d) => d.isActive) ?? [];
-  const inactiveDeals = deals?.filter((d) => !d.isActive) ?? [];
+  const filteredDeals = useMemo(() => {
+    if (!deals) return [];
+    if (!searchQuery.trim()) return deals;
+    const q = searchQuery.toLowerCase();
+    return deals.filter(
+      (d) => d.title.toLowerCase().includes(q) || (d.description?.toLowerCase().includes(q) ?? false)
+    );
+  }, [deals, searchQuery]);
 
-  const totalItemsInDeals = deals?.reduce((sum, d) => sum + d.items.length, 0) ?? 0;
+  const activeDeals = filteredDeals.filter((d) => d.isActive);
+  const inactiveDeals = filteredDeals.filter((d) => !d.isActive);
+  const totalItemsInDeals = filteredDeals.reduce((sum, d) => sum + d.items.length, 0);
 
   const handleCreate = (data: CreateDealData) => {
     createDeal.mutate(data, { onSuccess: () => setFormOpen(false) });
@@ -54,16 +65,34 @@ export default function DealsPage() {
     setFormOpen(true);
   };
 
+  const newDealDisabled = !menuItems?.length;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Deals & Combos</h1>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />
+            <p className="text-xs font-black uppercase tracking-wider text-primary">Deals &amp; Combos</p>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Deals & Combos</h1>
           <p className="text-sm text-muted-foreground">Create bundled deals from your menu items</p>
         </div>
-        <Button onClick={openCreate} disabled={!menuItems?.length}>
-          <Plus className="h-4 w-4 mr-1" /> New Deal
-        </Button>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0}>
+                <Button onClick={openCreate} disabled={newDealDisabled} className="w-full sm:w-auto">
+                  <Plus className="h-4 w-4 mr-1" /> New Deal
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {newDealDisabled && (
+              <TooltipContent>Add menu items first before creating a deal.</TooltipContent>
+            )}
+          </Tooltip>
+        </TooltipProvider>
       </div>
 
       {/* Stats */}
@@ -88,23 +117,63 @@ export default function DealsPage() {
         </Card>
       </div>
 
+      {/* Search */}
+      {!isLoading && deals && deals.length > 0 && (
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search deals by name or description..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+      )}
+
       {/* Deals list */}
       {isLoading ? (
-        <LoadingState label="Loading deals..." />
-      ) : !deals?.length ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <Card key={i}>
+              <CardContent className="pt-4 pb-4 space-y-3 animate-pulse">
+                <div className="h-5 w-2/3 bg-muted rounded" />
+                <div className="h-3 w-full bg-muted rounded" />
+                <div className="h-6 w-1/3 bg-muted rounded" />
+                <div className="space-y-1.5">
+                  <div className="h-3 w-1/4 bg-muted rounded" />
+                  <div className="h-3 w-1/2 bg-muted rounded" />
+                  <div className="h-3 w-2/3 bg-muted rounded" />
+                </div>
+                <div className="flex gap-2 pt-2">
+                  <div className="h-8 flex-1 bg-muted rounded" />
+                  <div className="h-8 flex-1 bg-muted rounded" />
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : !filteredDeals.length ? (
         <Card>
           <CardContent className="py-16 text-center">
             <Percent className="w-12 h-12 mx-auto text-muted-foreground/40 mb-4" />
-            <p className="text-lg font-medium text-muted-foreground">No deals yet</p>
-            <p className="text-sm text-muted-foreground/60 mt-1">Create your first combo deal from menu items</p>
-            <Button className="mt-4" onClick={openCreate} disabled={!menuItems?.length}>
-              <Plus className="h-4 w-4 mr-1" /> Create Deal
-            </Button>
+            <p className="text-lg font-medium text-muted-foreground">
+              {searchQuery ? 'No deals match your search' : 'No deals yet'}
+            </p>
+            <p className="text-sm text-muted-foreground/60 mt-1">
+              {searchQuery
+                ? 'Try a different search term.'
+                : 'Create your first combo deal from menu items'}
+            </p>
+            {!searchQuery && (
+              <Button className="mt-4" onClick={openCreate} disabled={newDealDisabled}>
+                <Plus className="h-4 w-4 mr-1" /> Create Deal
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {deals.map((deal) => {
+          {filteredDeals.map((deal) => {
             const retailTotal = deal.items.reduce((sum, item) => {
               const price = item.variant ? Number(item.variant.sellingPrice) : Number(item.menuItem.sellingPrice);
               return sum + price * item.quantity;

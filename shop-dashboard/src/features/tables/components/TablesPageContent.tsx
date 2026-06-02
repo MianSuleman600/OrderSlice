@@ -1,15 +1,27 @@
 'use client';
 
 import { useState } from 'react';
-import { CircleCheck, CircleX, CircleAlert, Wrench, Plus, Sofa, Trees, Star, SunDim } from 'lucide-react';
+import { CircleCheck, CircleX, CircleAlert, Wrench, Plus, Sofa, Trees, Star, SunDim, RefreshCw, Table2 } from 'lucide-react';
 import { useTables } from '../hooks/useTables';
 import type { TableSection, TableStatus } from '../types';
+import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { cn } from '@/lib/utils';
 
 const STATUS_ICON: Record<TableStatus, { icon: React.ReactNode; color: string; label: string }> = {
-  available:   { icon: <CircleCheck className="h-4 w-4 text-green-600" />, color: 'bg-green-100 border-green-400 text-green-800', label: 'Available' },
-  occupied:    { icon: <CircleX className="h-4 w-4 text-red-600" />, color: 'bg-red-100 border-red-400 text-red-800', label: 'Occupied' },
-  reserved:    { icon: <CircleAlert className="h-4 w-4 text-yellow-600" />, color: 'bg-yellow-100 border-yellow-400 text-yellow-800', label: 'Reserved' },
-  maintenance: { icon: <Wrench className="h-4 w-4 text-gray-500" />, color: 'bg-gray-200 border-gray-400 text-gray-600', label: 'Maintenance' },
+  available:   { icon: <CircleCheck className="h-4 w-4" />, color: 'border-green-400 bg-green-50 text-green-800', label: 'Available' },
+  occupied:    { icon: <CircleX className="h-4 w-4" />, color: 'border-red-400 bg-red-50 text-red-800', label: 'Occupied' },
+  reserved:    { icon: <CircleAlert className="h-4 w-4" />, color: 'border-yellow-400 bg-yellow-50 text-yellow-800', label: 'Reserved' },
+  maintenance: { icon: <Wrench className="h-4 w-4" />, color: 'border-gray-400 bg-gray-100 text-gray-600', label: 'Maintenance' },
 };
 
 const SECTIONS: { key: TableSection | 'All'; label: string; icon: React.ReactNode }[] = [
@@ -20,18 +32,22 @@ const SECTIONS: { key: TableSection | 'All'; label: string; icon: React.ReactNod
   { key: 'Balcony', label: 'Balcony', icon: <SunDim className="h-4 w-4" /> },
 ];
 
+const STATUS_ORDER: TableStatus[] = ['available', 'occupied', 'reserved', 'maintenance'];
+
+type SectionKey = TableSection | 'All';
+
 export default function TablesPageContent() {
-  const [section, setSection] = useState<TableSection | 'All'>('All');
+  const [section, setSection] = useState<SectionKey>('All');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [showBulkAdd, setShowBulkAdd] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [confirmStatusTable, setConfirmStatusTable] = useState<{ id: string; current: TableStatus; next: TableStatus; label: string } | null>(null);
 
   const {
-    tables, stats, isLoading,
+    tables, stats, isLoading, isError, error, refetch,
     createTable, isCreating,
     bulkCreateTables, isBulkCreating,
     updateStatus, isUpdatingStatus,
-    deleteTable,
   } = useTables({
     section: section === 'All' ? undefined : section,
     status: statusFilter || undefined,
@@ -48,140 +64,222 @@ export default function TablesPageContent() {
     return acc;
   }, {});
 
-  const cycleStatus = (table: typeof tables[0]) => {
-    const order: TableStatus[] = ['available', 'occupied', 'reserved', 'maintenance'];
-    const idx = order.indexOf(table.status);
-    const next = order[(idx + 1) % order.length];
-    updateStatus({ tableId: table.id, status: next });
+  const hasSectionFilter = section !== 'All';
+  const sectionKeys = Object.keys(grouped);
+  const hasTablesInView = sectionKeys.length > 0;
+
+  const handleTableClick = (table: typeof tables[0]) => {
+    const idx = STATUS_ORDER.indexOf(table.status);
+    const next = STATUS_ORDER[(idx + 1) % STATUS_ORDER.length];
+    const nextLabel = STATUS_ICON[next].label;
+    setConfirmStatusTable({ id: table.id, current: table.status, next, label: nextLabel });
   };
 
+  const confirmStatusChange = () => {
+    if (!confirmStatusTable) return;
+    updateStatus({ tableId: confirmStatusTable.id, status: confirmStatusTable.next });
+    setConfirmStatusTable(null);
+  };
+
+  const statCards = [
+    { label: 'Total', value: stats.total, className: 'bg-card border-border' },
+    { label: 'Available', value: stats.available, className: 'border-green-200 bg-green-50', icon: CircleCheck, iconColor: 'text-green-600' },
+    { label: 'Occupied', value: stats.occupied, className: 'border-red-200 bg-red-50', icon: CircleX, iconColor: 'text-red-600' },
+    { label: 'Reserved', value: stats.reserved, className: 'border-yellow-200 bg-yellow-50', icon: CircleAlert, iconColor: 'text-yellow-600' },
+    { label: 'Maintenance', value: stats.maintenance, className: 'border-gray-200 bg-gray-50', icon: Wrench, iconColor: 'text-gray-500' },
+  ];
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6 sm:space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Tables</h1>
-          <p className="text-sm text-muted-foreground">Manage your dining tables</p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />
+            <p className="text-xs font-black uppercase tracking-wider text-primary">Floor Management</p>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Tables</h1>
+          <p className="text-sm text-muted-foreground">Manage your dining tables and seating sections.</p>
         </div>
-        <div className="flex gap-3">
-          <button
-            onClick={() => { setShowBulkAdd(true); setShowAdd(false); }}
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition"
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAdd(true)}
+            className="w-full sm:w-auto"
           >
-            + Bulk Add
-          </button>
-          <button
-            onClick={() => { setShowAdd(true); setShowBulkAdd(false); }}
-            className="px-4 py-2 border border-input rounded-lg hover:bg-accent transition"
+            <Plus className="h-4 w-4 mr-1.5" /> Add Table
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setShowBulkAdd(true)}
+            className="w-full sm:w-auto"
           >
-            + Add Single
-          </button>
+            <Plus className="h-4 w-4 mr-1.5" /> Bulk Add
+          </Button>
         </div>
       </div>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="rounded-xl border bg-card p-3 text-center">
-          <span className="text-xs text-muted-foreground">Total</span>
-          <p className="text-xl font-bold">{stats.total}</p>
-        </div>
-        <div className="rounded-xl border border-green-200 bg-green-50 p-3 text-center">
-          <span className="text-xs text-green-600 flex items-center justify-center gap-1"><CircleCheck className="h-3.5 w-3.5" /> Available</span>
-          <p className="text-xl font-bold text-green-700">{stats.available}</p>
-        </div>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-center">
-          <span className="text-xs text-red-600 flex items-center justify-center gap-1"><CircleX className="h-3.5 w-3.5" /> Occupied</span>
-          <p className="text-xl font-bold text-red-700">{stats.occupied}</p>
-        </div>
-        <div className="rounded-xl border border-yellow-200 bg-yellow-50 p-3 text-center">
-          <span className="text-xs text-yellow-600 flex items-center justify-center gap-1"><CircleAlert className="h-3.5 w-3.5" /> Reserved</span>
-          <p className="text-xl font-bold text-yellow-700">{stats.reserved}</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-center">
-          <span className="text-xs text-gray-500 flex items-center justify-center gap-1"><Wrench className="h-3.5 w-3.5" /> Maintenance</span>
-          <p className="text-xl font-bold text-gray-600">{stats.maintenance}</p>
-        </div>
-      </div>
-
-      {/* Section tabs */}
-      <div className="flex gap-2 flex-wrap border-b pb-2">
-        {SECTIONS.map((s) => (
-          <button
-            key={s.key}
-            onClick={() => setSection(s.key)}
-            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition ${
-              section === s.key
-                ? 'bg-primary text-primary-foreground'
-                : 'hover:bg-accent'
-            }`}
-          >
-            {s.icon} {s.label}
-          </button>
+        {statCards.map((s) => (
+          <div key={s.label} className={cn('rounded-xl border p-3 text-center transition', s.className)}>
+            <span className={cn('text-xs text-muted-foreground flex items-center justify-center gap-1', s.icon && 'font-medium')}>
+              {s.icon && <s.icon className={cn('h-3.5 w-3.5', s.iconColor)} />}
+              {s.label}
+            </span>
+            <p className={cn('text-xl font-bold mt-0.5', s.icon && s.iconColor)}>{s.value}</p>
+          </div>
         ))}
-        <div className="flex-1" />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="text-sm border rounded px-2 py-1"
-        >
-          <option value="">All status</option>
-          <option value="available">Available</option>
-          <option value="occupied">Occupied</option>
-          <option value="reserved">Reserved</option>
-          <option value="maintenance">Maintenance</option>
-        </select>
       </div>
 
-      {/* Loading */}
-      {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full" />
+      {/* Section tabs + filter */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 border-b pb-3">
+        <div className="flex gap-1.5 flex-wrap">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.key}
+              onClick={() => setSection(s.key)}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-colors border',
+                section === s.key
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-card text-muted-foreground border-border hover:bg-muted'
+              )}
+            >
+              {s.icon} {s.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 sm:ml-auto">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-8 rounded-lg border border-border bg-card px-2 text-xs font-bold text-muted-foreground uppercase tracking-wider"
+          >
+            <option value="">All status</option>
+            <option value="available">Available</option>
+            <option value="occupied">Occupied</option>
+            <option value="reserved">Reserved</option>
+            <option value="maintenance">Maintenance</option>
+          </select>
+          <Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Error state */}
+      {isError && (
+        <div role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive flex items-center justify-between">
+          <span>Failed to load tables: {error || 'Unknown error'}</span>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="h-3 w-3 mr-1" /> Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Loading state */}
+      {isLoading && !isError && (
+        <div className="space-y-8">
+          {[1, 2].map((secIdx) => (
+            <div key={secIdx}>
+              <div className="h-4 w-24 bg-muted rounded animate-pulse mb-3" />
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="rounded-xl border-2 border-border/50 bg-card p-4 animate-pulse">
+                    <div className="h-5 w-12 bg-muted rounded mx-auto mb-2" />
+                    <div className="h-3 w-8 bg-muted rounded mx-auto mb-2" />
+                    <div className="h-4 w-16 bg-muted rounded mx-auto" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
       {/* Floor grid */}
-      {!isLoading && (
+      {!isLoading && !isError && (
         <div className="space-y-8">
-          {Object.entries(grouped).map(([sectionName, sectionTables]) => (
-            <div key={sectionName}>
-              <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                {SECTIONS.find((s) => s.key === sectionName)?.icon} {sectionName}
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-                {sectionTables.map((table) => {
-                  const st = STATUS_ICON[table.status];
-                  return (
-                    <div
-                      key={table.id}
-                      className={`relative flex flex-col items-center justify-center gap-1 rounded-xl border-2 p-3 cursor-pointer transition-all hover:scale-105 hover:shadow-lg active:scale-95 ${st.color}`}
-                      onClick={() => cycleStatus(table)}
-                      title={`Click to cycle status (currently: ${st.label})`}
-                    >
-                      <span className="text-lg font-bold">{table.tableNumber}</span>
-                      <span className="text-[11px] text-muted-foreground">{table.capacity} pax</span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium mt-0.5">
-                        {st.icon} {st.label}
-                      </span>
-                      {table.activeOrderCount > 0 && (
-                        <span className="absolute -top-2 -right-2 bg-red-500 text-white text-[10px] font-bold rounded-full h-5 w-5 flex items-center justify-center shadow">
-                          {table.activeOrderCount}
+          {hasTablesInView ? (
+            sectionKeys.map((sectionName) => (
+              <div key={sectionName}>
+                <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  {SECTIONS.find((s) => s.key === sectionName)?.icon} {sectionName}
+                  <span className="text-muted-foreground/40 font-normal ml-1">({grouped[sectionName].length})</span>
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+                  {grouped[sectionName].map((table) => {
+                    const st = STATUS_ICON[table.status];
+                    return (
+                      <div
+                        key={table.id}
+                        className={cn(
+                          'relative flex flex-col items-center justify-center gap-1 rounded-xl border-2 p-4 cursor-pointer transition-all hover:shadow-lg active:scale-95 select-none',
+                          st.color
+                        )}
+                        onClick={() => handleTableClick(table)}
+                      >
+                        <span className="text-lg font-bold">{table.tableNumber}</span>
+                        <span className="text-[11px] text-muted-foreground">{table.capacity} pax</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium mt-0.5">
+                          {st.icon} {st.label}
                         </span>
-                      )}
-                    </div>
-                  );
-                })}
+                        {table.activeOrderCount > 0 && (
+                          <span className="absolute -top-2 -right-2 bg-red-500 text-white text-[10px] font-bold rounded-full h-5 w-5 flex items-center justify-center shadow">
+                            {table.activeOrderCount}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
-
-          {filteredTables.length === 0 && (
-            <div className="text-center py-20 text-muted-foreground">
-              <p className="text-4xl mb-2">—</p>
-              <p>No tables found. Add your first table!</p>
+            ))
+          ) : (
+            <div className="flex flex-col items-center justify-center py-20 text-center">
+              <Table2 className="h-12 w-12 text-muted-foreground/30 mb-4" />
+              <p className="text-lg font-bold text-foreground">
+                {hasSectionFilter ? `No tables in "${section}" section` : 'No tables found'}
+              </p>
+              <p className="text-sm text-muted-foreground mt-1 max-w-sm">
+                {hasSectionFilter
+                  ? 'Try selecting a different section or add a table to this section.'
+                  : 'Add your first table to start managing your floor layout.'}
+              </p>
+              <Button
+                variant="outline"
+                className="mt-4"
+                onClick={() => setShowAdd(true)}
+              >
+                <Plus className="h-4 w-4 mr-1" /> Add Table
+              </Button>
             </div>
           )}
         </div>
       )}
+
+      {/* Status change confirmation */}
+      <AlertDialog open={!!confirmStatusTable} onOpenChange={(open) => !open && setConfirmStatusTable(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Change table status?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will mark this table as <strong>{confirmStatusTable?.label}</strong>.
+              {confirmStatusTable?.next === 'available' && confirmStatusTable?.current === 'occupied' && (
+                <span className="block mt-2 text-amber-600 font-medium">Make sure the order is settled before marking as available.</span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmStatusChange} disabled={isUpdatingStatus}>
+              {isUpdatingStatus ? 'Updating...' : `Mark as ${confirmStatusTable?.label}`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Bulk Add Dialog */}
       {showBulkAdd && (
@@ -285,16 +383,10 @@ function BulkAddDialog({
         </div>
 
         <div className="flex justify-end gap-3 pt-2">
-          <button onClick={onClose} className="px-4 py-2 border rounded-lg text-sm hover:bg-accent">
-            Cancel
-          </button>
-          <button
-            onClick={() => onSubmit({ tables: generatePreview() })}
-            disabled={isSubmitting}
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm hover:opacity-90 disabled:opacity-50"
-          >
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" onClick={() => onSubmit({ tables: generatePreview() })} disabled={isSubmitting}>
             {isSubmitting ? 'Adding...' : `Add ${count} Tables`}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -344,11 +436,10 @@ function SingleAddDialog({
           </label>
         </div>
         <div className="flex justify-end gap-3 pt-2">
-          <button onClick={onClose} className="px-4 py-2 border rounded-lg text-sm hover:bg-accent">Cancel</button>
-          <button onClick={handleSubmit} disabled={isSubmitting || !tableNumber.trim()}
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm hover:opacity-90 disabled:opacity-50">
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" onClick={handleSubmit} disabled={isSubmitting || !tableNumber.trim()}>
             {isSubmitting ? 'Adding...' : 'Add Table'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -7,6 +7,10 @@ export interface Lead {
   status: 'pending' | 'invited' | 'converted' | 'rejected';
   planId?: string | null;
   planName?: string;
+  finalPlanId?: string | null;
+  finalAmount?: number | null;
+  billingInterval?: string | null;
+  negotiationNote?: string | null;
   createdAt: string;
   inviteUrl?: string;
 }
@@ -16,4 +20,9 @@ export interface InviteResponse {
   email: string;
   expiresAt: string;
   inviteUrl: string;
+}
+
+export interface ConfirmInviteResponse {
+  lead: Lead;
+  invite: InviteResponse;
 }

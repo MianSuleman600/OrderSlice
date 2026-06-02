@@ -107,7 +107,7 @@ class AdminShopsService {
         maxConcurrentOrders: shop.settings.maxConcurrentOrders,
       } : null,
       subscription: shop.subscription ? {
-        planTier: shop.subscription.planTier,
+        planTier: shop.subscription.planId,
         status: shop.subscription.status,
         orderCount: shop.subscription.orderCount,
         billingCycleStart: shop.subscription.billingCycleStart.toISOString(),

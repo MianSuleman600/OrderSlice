@@ -1,25 +1,22 @@
 import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../utils/AppError.js";
-import {
-  PLAN_DEFAULTS,
-  PLAN_FEATURES,
-  type PlanFeatures,
-} from "../config/plan-defaults.js";
+import { PlanService } from "../services/plan.service.js";
 
-export type PlanTier = "monthly" | "yearly" | "lifetime";
+export type PlanTier = string;
 
 /**
  * Middleware that loads the shop's plan limits and features onto the request.
  * Must be called after `authenticate` + `requireShop`.
  */
-export function loadPlan(req: Request, _res: Response, next: NextFunction): void {
+export async function loadPlan(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const shopId = (req as any).shopId;
   if (!shopId) {
     throw new AppError("Shop context required for plan check", 400);
   }
-  (req as any)._planTier = "monthly";
-  (req as any)._planLimits = PLAN_DEFAULTS.monthly;
-  (req as any)._planFeatures = PLAN_FEATURES.monthly;
+  // Try to get effective plan; fall back to monthly defaults
+  const plan = await PlanService.getById("monthly");
+  (req as any)._planTier = plan?.id ?? "monthly";
+  (req as any)._planLimits = plan ?? null;
   next();
 }
 
@@ -45,13 +42,13 @@ export function requirePlan(allowedPlans: PlanTier[]) {
  * Usage function receives the request and returns the current count.
  */
 export function requireLimit(
-  limitKey: keyof typeof PLAN_DEFAULTS.monthly,
+  limitKey: string,
   getUsage: (req: Request) => Promise<number>,
 ) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     const shopPlan = ((req as any).shopPlan ?? "monthly") as PlanTier;
-    const limits = PLAN_DEFAULTS[shopPlan] ?? PLAN_DEFAULTS.monthly!;
-    const limit = limits[limitKey];
+    const plan = await PlanService.getById(shopPlan);
+    const limit = (plan as any)?.[limitKey] ?? 0;
 
     if (limit === -1) { next(); return; }
 
@@ -70,11 +67,11 @@ export function requireLimit(
 /**
  * Reject if a boolean feature flag is not enabled for the plan.
  */
-export function requireFeature(featureKey: keyof PlanFeatures) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+export function requireFeature(featureKey: string) {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     const shopPlan = ((req as any).shopPlan ?? "monthly") as PlanTier;
-    const features = PLAN_FEATURES[shopPlan] ?? PLAN_FEATURES.monthly!;
-    const enabled = features[featureKey];
+    const plan = await PlanService.getById(shopPlan);
+    const enabled = (plan as any)?.[featureKey] ?? false;
 
     if (!enabled) {
       const label = featureKey.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());

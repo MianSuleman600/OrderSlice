@@ -98,7 +98,7 @@ return (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />
-            <p className="text-xs font-black uppercase tracking-wider text-primary">Marketing Hub</p>
+            <p className="text-xs font-black uppercase tracking-wider text-primary">Banners &amp; Promotions</p>
           </div>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold sm:font-black tracking-tight text-foreground uppercase">
             Promotions

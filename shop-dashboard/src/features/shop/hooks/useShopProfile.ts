@@ -7,6 +7,7 @@ import { getRealtimeSupabaseClient } from '@/lib/realtimeSupabase';
 import {
   ShopProfilePayload,
   UpdateShopProfilePayload,
+  TaxDeliveryPayload,
 } from '../schemas/shopSchemas';
 import { shopService } from '../services/shopService';
 
@@ -31,6 +32,14 @@ export function useShopProfile(shopId?: string) {
     },
     enabled: Boolean(shopId),
     staleTime: 30_000,
+  });
+
+  // ── Tax / Delivery mutation ────────────────────────────────────────────────
+  const taxDeliveryMutation = useMutation({
+    mutationFn: async (updates: TaxDeliveryPayload) => {
+      if (!shopId) throw new Error('Missing shop id');
+      return shopService.updateTaxDelivery(shopId, updates);
+    },
   });
 
   // ── Save profile mutation ─────────────────────────────────────────────────
@@ -79,6 +88,12 @@ export function useShopProfile(shopId?: string) {
     async (isAcceptingOrders: boolean) =>
       orderIntakeMutation.mutateAsync(isAcceptingOrders),
     [orderIntakeMutation],
+  );
+
+  const saveTaxDelivery = useCallback(
+    async (updates: TaxDeliveryPayload) =>
+      taxDeliveryMutation.mutateAsync(updates),
+    [taxDeliveryMutation],
   );
 
   // ── Realtime subscription ─────────────────────────────────────────────────
@@ -135,9 +150,11 @@ export function useShopProfile(shopId?: string) {
     isFetching,
     isSaving: saveMutation.isPending,
     isUpdatingOrderIntake: orderIntakeMutation.isPending,
+    isSavingTaxDelivery: taxDeliveryMutation.isPending,
     error: error instanceof Error ? error.message : null,
     refetch: fetchProfile,
     saveProfile,
     updateOrderIntake,
+    saveTaxDelivery,
   };
 }

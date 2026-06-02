@@ -3,7 +3,8 @@ import { LeadStatus } from "../../../generated/prisma/enums.js";
 import { LeadRepository } from "./lead.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { buildInviteUrl } from "../shared/admin.utils.js";
-import type { CreateLeadDTO, UpdateLeadDTO } from "./lead.schema.js";
+import { createInvite } from "../invite/invites.service.js";
+import type { CreateLeadDTO, UpdateLeadDTO, ConfirmLeadDTO } from "./lead.schema.js";
 
 const mapLead = (lead: {
   id: string;
@@ -13,6 +14,10 @@ const mapLead = (lead: {
   email: string;
   status: string;
   planId: string | null;
+  finalPlanId?: string | null;
+  finalAmount?: unknown;
+  billingInterval?: string | null;
+  negotiationNote?: string | null;
   createdAt: Date;
   invites?: Array<{ token: string; used: boolean; expiresAt: Date }>;
 }) => {
@@ -26,6 +31,10 @@ const mapLead = (lead: {
     email: lead.email,
     status: lead.status,
     planId: lead.planId,
+    finalPlanId: lead.finalPlanId ?? null,
+    finalAmount: lead.finalAmount != null ? Number(lead.finalAmount) : null,
+    billingInterval: lead.billingInterval ?? null,
+    negotiationNote: lead.negotiationNote ?? null,
     createdAt: lead.createdAt.toISOString(),
     ...(latestActiveInvite ? { inviteUrl: buildInviteUrl(latestActiveInvite.token) } : {}),
   };
@@ -73,6 +82,28 @@ export async function getLeadById(leadId: string) {
 
   if (!lead) throw new AppError("Lead not found", 404);
   return mapLead(lead);
+}
+
+export async function confirmAndInvite(leadId: string, data: ConfirmLeadDTO) {
+  const lead = await LeadRepository.findByIdSimple(leadId);
+  if (!lead) throw new AppError("Lead not found", 404);
+  if (lead.status === "converted") throw new AppError("This lead has already registered", 400);
+  if (lead.status === "rejected") throw new AppError("This lead has been rejected", 400);
+
+  const updated = await LeadRepository.update(leadId, {
+    finalPlanId: data.finalPlanId,
+    finalAmount: data.finalAmount,
+    billingInterval: data.billingInterval,
+    negotiationNote: data.negotiationNote ?? null,
+    status: "invited",
+  } as any);
+
+  const invite = await createInvite(leadId, { expiresInDays: data.expiresInDays });
+
+  return {
+    lead: mapLead(updated),
+    invite,
+  };
 }
 
 export async function updateLead(leadId: string, data: UpdateLeadDTO) {

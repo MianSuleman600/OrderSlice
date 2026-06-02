@@ -9,7 +9,7 @@ const SEEDED_FEEDBACK: OrderFeedbackEntry[] = [
   {
     id: 'FDB-201',
     orderId: 'ORD-1251',
-    author: 'Customer',
+    author: 'Ahmed Khan',
     kind: 'customer-comment',
     message: 'Please ask the rider to use the side entrance because the main gate closes after 8 PM.',
     createdAt: '2026-03-29T09:00:00Z',
@@ -18,7 +18,7 @@ const SEEDED_FEEDBACK: OrderFeedbackEntry[] = [
     id: 'FDB-202',
     orderId: 'ORD-1251',
     parentId: 'FDB-201',
-    author: 'Pizza Palace',
+    author: 'Urban Pizza',
     kind: 'shop-comment',
     message: 'Noted. We have shared this with the rider.',
     createdAt: '2026-03-29T09:05:00Z',
@@ -26,7 +26,7 @@ const SEEDED_FEEDBACK: OrderFeedbackEntry[] = [
   {
     id: 'FDB-203',
     orderId: 'ORD-1250',
-    author: 'Pizza Palace',
+    author: 'Urban Pizza',
     kind: 'shop-comment',
     message: 'Extra ketchup packed and pickup team informed.',
     createdAt: '2026-03-29T09:20:00Z',

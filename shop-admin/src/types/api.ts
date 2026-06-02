@@ -110,6 +110,8 @@ export type FinanceHubData = {
     totalOrders: number;
     totalPendingPayouts: number;
     paidSettlements: number;
+    subscriptionRevenue: number;
+    activeSubscriptions: number;
   };
   settlements: SettlementRecord[];
 };
@@ -156,7 +158,7 @@ export type AdminReportRecord = {
   generatedAt: string;
   rows: number;
   status: AdminReportStatus;
-  downloadType: 'shops' | 'leads' | 'orders' | 'finance';
+  downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions';
 };
 
 // ---------------------------------------------------------------------------
@@ -210,4 +212,5 @@ export const DOWNLOAD_TYPE_BY_ID: Record<string, AdminReportRecord['downloadType
   'leads-pipeline': 'leads',
   'orders-monitor': 'orders',
   'finance-settlement': 'finance',
+  'subscriptions-registry': 'subscriptions',
 };

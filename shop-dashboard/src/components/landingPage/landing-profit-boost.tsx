@@ -2,14 +2,25 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { TrendingUp, Users, Clock } from "lucide-react";
+import { TrendingUp, ShoppingCart, Users } from "lucide-react";
 import Image from "next/image";
 import { useLanguage } from '@/src/lib/i18n/LanguageContext';
+import { useCountUp } from '@/src/hooks/useCountUp';
 
-const STATS = [
-  { icon: TrendingUp, num: "27%", labelKey: "profit.stat1" },
-  { icon: Users, num: "2×", labelKey: "profit.stat2" },
-  { icon: Clock, num: "Max Hours", labelKey: "profit.stat3" },
+interface StatConfig {
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number; style?: React.CSSProperties }>;
+  number: number;
+  suffix: string;
+  prefix?: string;
+  decimals?: number;
+  labelKey: string;
+  bodyKey: string;
+}
+
+const STATS: StatConfig[] = [
+  { icon: ShoppingCart, number: 47, suffix: '', labelKey: "profit.stat1", bodyKey: "profit.stat1.body" },
+  { icon: TrendingUp, number: 2, suffix: '×', labelKey: "profit.stat2", bodyKey: "profit.stat2.body" },
+  { icon: Users, number: 89, suffix: '%', labelKey: "profit.stat3", bodyKey: "profit.stat3.body" },
 ];
 
 const BENEFITS = [
@@ -45,6 +56,86 @@ function useFadeUpOnScroll(ref: React.RefObject<HTMLElement | null>) {
     items.forEach((item) => observer.observe(item));
     return () => observer.disconnect();
   }, [ref]);
+}
+
+function StatCard({ config }: { config: StatConfig }) {
+  const { t } = useLanguage();
+  const Icon = config.icon;
+  const { ref, displayValue } = useCountUp({
+    end: config.number,
+    suffix: config.suffix,
+    prefix: config.prefix || '',
+    decimals: config.decimals || 0,
+    duration: 2200,
+  });
+
+  return (
+    <div
+      style={{
+        background: "#fff",
+        border: "1.5px solid hsl(15 30% 92%)",
+        borderRadius: "20px",
+        padding: "32px 28px",
+        display: "flex",
+        flexDirection: "column",
+        gap: "16px",
+      }}
+    >
+      <div
+        style={{
+          width: "46px",
+          height: "46px",
+          borderRadius: "12px",
+          background: "hsl(15 90% 55% / 0.08)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Icon size={22} style={{ color: "hsl(15 90% 52%)" }} />
+      </div>
+      <div>
+        <span
+          ref={ref}
+          style={{
+            fontFamily: "Merriweather, Georgia, serif",
+            fontWeight: 900,
+            fontSize: "clamp(30px, 3.5vw, 44px)",
+            color: "hsl(15 90% 52%)",
+            lineHeight: 1,
+            letterSpacing: "-0.02em",
+            display: "block",
+            marginBottom: "8px",
+          }}
+        >
+          {displayValue}
+        </span>
+        <h3
+          style={{
+            fontFamily: "DM Sans, Inter, sans-serif",
+            fontWeight: 700,
+            fontSize: "13px",
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+            color: "hsl(210 25% 20%)",
+            marginBottom: "10px",
+          }}
+        >
+          {t(config.labelKey)}
+        </h3>
+        <p
+          style={{
+            fontFamily: "DM Sans, Inter, sans-serif",
+            fontSize: "14.5px",
+            lineHeight: 1.65,
+            color: "hsl(210 10% 45%)",
+          }}
+        >
+          {t(config.bodyKey)}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export default function LandingProfitBoost() {
@@ -134,7 +225,7 @@ export default function LandingProfitBoost() {
               border: "1.5px solid hsl(15 30% 88%)",
             }}
           >
-          
+           
              <Image
     src="/landing/resturant.avif"
     alt="Happy customers at a pizza shop"
@@ -166,77 +257,11 @@ export default function LandingProfitBoost() {
             marginBottom: "60px",
           }}
         >
-          {STATS.map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <div
-                key={stat.labelKey}
-                data-reveal
-                style={{
-                  background: "#fff",
-                  border: "1.5px solid hsl(15 30% 92%)",
-                  borderRadius: "20px",
-                  padding: "32px 28px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
-                <div
-                  style={{
-                    width: "46px",
-                    height: "46px",
-                    borderRadius: "12px",
-                    background: "hsl(15 90% 55% / 0.08)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Icon size={22} style={{ color: "hsl(15 90% 52%)" }} />
-                </div>
-                <div>
-                  <span
-                    style={{
-                      fontFamily: "Merriweather, Georgia, serif",
-                      fontWeight: 900,
-                      fontSize: "clamp(30px, 3.5vw, 44px)",
-                      color: "hsl(15 90% 52%)",
-                      lineHeight: 1,
-                      letterSpacing: "-0.02em",
-                      display: "block",
-                      marginBottom: "8px",
-                    }}
-                  >
-                    {stat.num}
-                  </span>
-                  <h3
-                    style={{
-                      fontFamily: "DM Sans, Inter, sans-serif",
-                      fontWeight: 700,
-                      fontSize: "13px",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.06em",
-                      color: "hsl(210 25% 20%)",
-                      marginBottom: "10px",
-                    }}
-                  >
-                    {t(stat.labelKey)}
-                  </h3>
-                  <p
-                    style={{
-                      fontFamily: "DM Sans, Inter, sans-serif",
-                      fontSize: "14.5px",
-                      lineHeight: 1.65,
-                      color: "hsl(210 10% 45%)",
-                    }}
-                  >
-                    {t(stat.labelKey)}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
+          {STATS.map((stat) => (
+            <div key={stat.labelKey} data-reveal>
+              <StatCard config={stat} />
+            </div>
+          ))}
         </div>
 
         {/* ── Benefits panel ── */}
@@ -265,7 +290,7 @@ export default function LandingProfitBoost() {
                 margin: 0,
               }}
             >
-              What You Get with OrderSlice
+              {t('profit.benefitsTitle')}
             </h3>
           </div>
 
@@ -310,18 +335,6 @@ export default function LandingProfitBoost() {
                     {t(b.titleKey)}
                   </h4>
                 </div>
-                <p
-                  style={{
-                    fontFamily: "DM Sans, Inter, sans-serif",
-                    fontSize: "14px",
-                    lineHeight: 1.68,
-                    color: "hsl(210 10% 45%)",
-                    margin: 0,
-                    paddingLeft: "18px",
-                  }}
-                >
-                  {t(b.titleKey)}
-                </p>
               </div>
             ))}
           </div>
@@ -357,7 +370,7 @@ export default function LandingProfitBoost() {
                 "0 8px 28px hsl(15 90% 52% / 0.32)";
             }}
           >
-            {t('pwa.cta')} →
+            {t('profit.cta')} →
           </Link>
         </div>
       </div>

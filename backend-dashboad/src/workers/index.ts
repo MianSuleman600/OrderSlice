@@ -14,7 +14,7 @@ export async function startWorkers(): Promise<void> {
         const data = job.data;
         switch (data.type) {
           case "order_auto_cancel":
-            await processOrderAutoCancel(data.shopId, data.orderId, 15);
+            await processOrderAutoCancel(data.shopId, data.orderId, data.timeoutMinutes);
             break;
         }
       },

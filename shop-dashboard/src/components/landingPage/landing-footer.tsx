@@ -1,19 +1,20 @@
 ﻿// landing-footer.tsx
 "use client"
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { useLanguage } from '@/src/lib/i18n/LanguageContext';
 import LanguageSwitcher from '@/src/components/LanguageSwitcher';
 
 const LINKS = {
   product: [
-    { key: "footer.product.dashboard", href: "#dashboard" },
-    { key: "footer.product.features", href: "#features" },
+    { key: "footer.product.dashboard", hash: "dashboard" },
+    { key: "footer.product.features", hash: "features" },
     { key: "footer.product.pricing", href: "/pricing" },
-    { key: "nav.howItWorks", href: "#how-it-works" },
+    { key: "nav.howItWorks", hash: "how-it-works" },
   ],
   company: [
-    { key: "nav.registerShop", href: "#access" },
+    { key: "nav.registerShop", hash: "access" },
     { key: "nav.backToSite", href: "/login" },
     { key: "footer.support.privacy", href: "/privacy" },
     { key: "footer.support.terms", href: "/terms" },
@@ -21,8 +22,15 @@ const LINKS = {
   ],
 };
 
+function linkHref(link: { href?: string; hash?: string }, pathname: string) {
+  if (link.href) return link.href;
+  const isHome = pathname === '/';
+  return isHome ? `#${link.hash}` : `/#${link.hash}`;
+}
+
 export default function LandingFooter() {
   const { t } = useLanguage();
+  const pathname = usePathname();
   const year = new Date().getFullYear();
 
   return (
@@ -89,14 +97,14 @@ export default function LandingFooter() {
                 color: "rgba(255,255,255,0.42)",
               }}
             >
-              {t('footer.tagline')}
+              {t('footer.location')}
             </span>
           </div>
 
           {/* WhatsApp CTA */}
           <div>
             <a
-              href="https://wa.me/923001234567"
+              href="https://wa.me/923407717202"
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -157,7 +165,7 @@ export default function LandingFooter() {
             {LINKS.product.map((link) => (
               <a
                 key={link.key}
-                href={link.href}
+                href={linkHref(link, pathname)}
                 style={{
                   fontFamily: "DM Sans, Inter, sans-serif",
                   fontSize: "14px",
@@ -191,23 +199,39 @@ export default function LandingFooter() {
             {t('footer.company')}
           </span>
           <nav style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-            {LINKS.company.map((link) => (
-              <Link
-                key={link.key}
-                href={link.href}
-                style={{
+            {LINKS.company.map((link) => {
+              const href = linkHref(link, pathname);
+              if (link.href) {
+                return (
+                  <Link key={link.key} href={href} style={{
+                    fontFamily: "DM Sans, Inter, sans-serif",
+                    fontSize: "14px",
+                    color: "rgba(255,255,255,0.42)",
+                    textDecoration: "none",
+                    transition: "color 0.15s",
+                  }}
+                    onMouseEnter={(e) => ((e.target as HTMLElement).style.color = "rgba(255,255,255,0.80)")}
+                    onMouseLeave={(e) => ((e.target as HTMLElement).style.color = "rgba(255,255,255,0.42)")}
+                  >
+                    {t(link.key)}
+                  </Link>
+                );
+              }
+              return (
+                <a key={link.key} href={href} style={{
                   fontFamily: "DM Sans, Inter, sans-serif",
                   fontSize: "14px",
                   color: "rgba(255,255,255,0.42)",
                   textDecoration: "none",
                   transition: "color 0.15s",
                 }}
-                onMouseEnter={(e) => ((e.target as HTMLElement).style.color = "rgba(255,255,255,0.80)")}
-                onMouseLeave={(e) => ((e.target as HTMLElement).style.color = "rgba(255,255,255,0.42)")}
-              >
-                {t(link.key)}
-              </Link>
-            ))}
+                  onMouseEnter={(e) => ((e.target as HTMLElement).style.color = "rgba(255,255,255,0.80)")}
+                  onMouseLeave={(e) => ((e.target as HTMLElement).style.color = "rgba(255,255,255,0.42)")}
+                >
+                  {t(link.key)}
+                </a>
+              );
+            })}
           </nav>
         </div>
 

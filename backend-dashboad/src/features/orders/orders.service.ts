@@ -123,7 +123,11 @@ class OrdersService {
     const settings = shop.settings;
 
     // ── Enforce: Service Window (timezone-aware) ─────────────────────────────
-    if (settings) {
+    // When allowPreOrders is enabled, skip the closed-hours check so orders
+    // can be accepted even when the shop is currently closed.
+    const allowPreOrders = settings?.allowPreOrders ?? false;
+
+    if (settings && !allowPreOrders) {
       const shopOpen = isShopOpenNow(
         settings.openingMinutes,
         settings.closingMinutes,
@@ -346,7 +350,7 @@ class OrdersService {
       await tx.subscription.upsert({
         where:  { shopId: data.shopId },
         update: { orderCount: { increment: 1 } },
-        create: { shopId: data.shopId, planTier: "monthly", status: "active", orderCount: 1 },
+        create: { shopId: data.shopId, planId: "monthly", status: "active", orderCount: 1 },
       });
 
       // ── Persist order + items in one create ───────────────────────────────
@@ -477,6 +481,7 @@ class OrdersService {
         type: "order_auto_cancel",
         shopId: data.shopId,
         orderId: order.id,
+        timeoutMinutes: settings.orderRejectionTimeoutMinutes,
       }, {
         delay: settings.orderRejectionTimeoutMinutes * 60 * 1000,
         attempts: 3,

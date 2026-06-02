@@ -8,11 +8,11 @@ import { DOWNLOAD_TYPE_BY_ID as downloadTypeMap } from '@/types/api';
 
 export type { AdminReportRecord, AdminReportStatus };
 
-export function useAdminReports() {
+export function useAdminReports(shopId?: string) {
   return useQuery<AdminReportRecord[]>({
-    queryKey: ['admin-reports'],
+    queryKey: ['admin-reports', shopId],
     queryFn: async () => {
-      const reports = await apiGet<Omit<AdminReportRecord, 'downloadType'>[]>('/reports');
+      const reports = await apiGet<Omit<AdminReportRecord, 'downloadType'>[]>('/reports', shopId ? { shopId } : undefined);
       return reports.map((report) => ({
         ...report,
         downloadType: downloadTypeMap[report.id] ?? 'orders',
@@ -22,8 +22,9 @@ export function useAdminReports() {
   });
 }
 
-export async function downloadReport(downloadType: 'shops' | 'leads' | 'orders' | 'finance') {
+export async function downloadReport(downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions', shopId?: string) {
   const response = await adminApi.get(`/reports/${downloadType}/download`, {
+    params: shopId ? { shopId } : undefined,
     responseType: 'blob',
   });
 
