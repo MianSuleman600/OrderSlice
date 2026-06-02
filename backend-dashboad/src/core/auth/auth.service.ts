@@ -757,7 +757,13 @@ export async function socialLogin(
   }
 
   // ── Identity-based user resolution ─────────────────────────────────────────
-  let internalUser = await findUserByIdentity(data.provider, supabaseUserId);
+  // Identities are keyed on the SUPABASE user id under the "supabase" provider
+  // in EVERY flow (login/otp/register/getAuthUser/refresh). The upstream OAuth
+  // provider ("google") is only recorded in the audit log — using it as the
+  // identity provider here would store ("google", uid) while every lookup uses
+  // ("supabase", uid), causing getAuthUser to 404. So we use "supabase".
+  const IDENTITY_PROVIDER = "supabase";
+  let internalUser = await findUserByIdentity(IDENTITY_PROVIDER, supabaseUserId);
   if (!internalUser) {
     // Backward compat: check if user exists with id = supabaseUid (old schema)
     const oldUser = await prisma.user.findUnique({
@@ -765,7 +771,7 @@ export async function socialLogin(
       select: { id: true, email: true, role: true },
     });
     if (oldUser) {
-      await createIdentity(data.provider, supabaseUserId, oldUser.id, email);
+      await createIdentity(IDENTITY_PROVIDER, supabaseUserId, oldUser.id, email);
       internalUser = oldUser;
     }
   }
@@ -818,8 +824,9 @@ export async function socialLogin(
                 ?? email.split("@")[0]
                 ?? "User";
 
-  // Step 1: find or create user by identity (handles email-based linking internally)
-  internalUser = await findOrCreateUser(data.provider, supabaseUserId, email, "customer");
+  // Step 1: find or create user by identity (handles email-based linking
+  // internally). Uses "supabase" — see IDENTITY_PROVIDER note above.
+  internalUser = await findOrCreateUser(IDENTITY_PROVIDER, supabaseUserId, email, "customer");
 
   // Step 2: ensure customer profile exists
   const existingProfile = await prisma.profile.findUnique({
