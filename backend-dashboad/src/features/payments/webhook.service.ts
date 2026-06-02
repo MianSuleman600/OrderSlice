@@ -2,6 +2,34 @@ import type { Request, Response } from "express";
 import { PaymentRepository } from "./payment.repository.js";
 import { GatewayAdapterRegistry, resolveCredentials } from "./gateway.adapter.js";
 import { prisma } from "../../config/prisma.js";
+import { env } from "../../config/env.js";
+import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
+
+/**
+ * Defense-in-depth amount check. Gateways echo the settled amount in MINOR
+ * units (paisa/cents = rupees × 100). When that field is present on a
+ * signature-verified payload, it MUST equal the amount we stored for this
+ * transaction — otherwise a partial/over settlement would silently flip the
+ * order to "paid". If the field is absent or unparseable we return true (the
+ * signature already covers payload integrity, so we don't block a legitimate
+ * settlement just because the gateway omitted the echo).
+ */
+function gatewayAmountMatches(
+  storedAmount: { toString(): string } | number,
+  reported: unknown,
+  unit: "minor" | "major" = "minor",
+): boolean {
+  if (reported === undefined || reported === null || reported === "") {
+    return true;
+  }
+  const num = Number(reported);
+  if (!Number.isFinite(num)) return true;
+  // Normalise both sides to minor units (paisa). JazzCash reports paisa
+  // ("minor"); EasyPaisa reports rupees ("major").
+  const reportedMinor = unit === "minor" ? Math.round(num) : Math.round(num * 100);
+  const expectedMinor = Math.round(Number(storedAmount.toString()) * 100);
+  return reportedMinor === expectedMinor;
+}
 
 /**
  * Keeps a webhook-settled transaction's linked Order paymentStatus in sync.
@@ -29,7 +57,7 @@ async function syncOrderPaymentStatus(
 }
 
 export async function handleJazzCashWebhook(req: Request, res: Response) {
-  const { pp_TxnRefNo, pp_ResponseCode, pp_ResponseMessage, pp_SecureHash } = req.body;
+  const { pp_TxnRefNo, pp_ResponseCode, pp_ResponseMessage, pp_SecureHash, pp_Amount } = req.body;
 
   if (!pp_TxnRefNo || !pp_SecureHash) {
     return res.status(400).json({ success: false, message: "Missing required parameters" });
@@ -73,7 +101,20 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
       return res.status(200).json({ success: true });
     }
 
-    // Signature matched
+    // Signature matched — reconcile the authenticated amount before settling.
+    if (pp_ResponseCode === "000" && !gatewayAmountMatches(transaction.amount, pp_Amount)) {
+      console.error(
+        `[JazzCash webhook] AMOUNT MISMATCH for txn ${pp_TxnRefNo}: gateway pp_Amount=${pp_Amount} (paisa) vs stored=${transaction.amount} (Rs). Refusing to mark paid.`,
+      );
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "failed",
+        errorMessage: "Amount mismatch between gateway and stored transaction",
+        gatewayResponse: req.body as any,
+      });
+      await syncOrderPaymentStatus(transaction.orderId, "failed");
+      return res.status(409).json({ success: false, message: "Amount mismatch" });
+    }
+
     if (pp_ResponseCode === "000") {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "succeeded",
@@ -99,7 +140,13 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
 
 export async function handleEasyPaisaWebhook(req: Request, res: Response) {
   const signature = req.headers["x-signature"] as string;
-  const { orderRef, status, transactionRef } = req.body;
+  // Easypaisa's authoritative IPN uses snake_case fields; accept the older
+  // camelCase names too for backward compatibility.
+  const b = req.body ?? {};
+  const orderRef = b.order_id ?? b.orderRef ?? b.orderRefNumber;
+  const status = b.transaction_status ?? b.status;
+  const transactionRef = b.transaction_id ?? b.transactionRef;
+  const reportedAmount = b.transaction_amount ?? b.amount;
 
   if (!orderRef) {
     return res.status(400).json({ status: "FAIL", message: "Missing order reference" });
@@ -147,8 +194,23 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
       return res.status(200).json({ status: "OK", message: "IPN received" });
     }
 
-    // Signature matched
-    if (status === "success" || status === "OK") {
+    const isSuccess = status === "PAID" || status === "success" || status === "OK";
+
+    // Reconcile the reported amount before settling (EasyPaisa reports rupees).
+    if (isSuccess && !gatewayAmountMatches(transaction.amount, reportedAmount, "major")) {
+      console.error(
+        `[EasyPaisa webhook] AMOUNT MISMATCH for txn ${orderRef}: gateway amount=${reportedAmount} (cents) vs stored=${transaction.amount} (Rs). Refusing to mark paid.`,
+      );
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "failed",
+        errorMessage: "Amount mismatch between gateway and stored transaction",
+        gatewayResponse: req.body as any,
+      });
+      await syncOrderPaymentStatus(transaction.orderId, "failed");
+      return res.status(409).json({ status: "FAIL", message: "Amount mismatch" });
+    }
+
+    if (isSuccess) {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "succeeded",
         processedAt: new Date(),
@@ -170,5 +232,98 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
     console.error("[EasyPaisa webhook] processing error:", error);
     res.status(500).json({ status: "FAIL", message: "Processing error" });
   }
+}
+
+// ── Browser return endpoints (hosted-checkout landing) ───────────────────────
+// The gateway sends the customer's BROWSER here after payment (form POST for
+// JazzCash, redirect for EasyPaisa). We verify, settle, then 302-redirect the
+// browser to the customer-app result page carrying ?status & ?orderId.
+
+function firstStr(v: unknown): string | undefined {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v) && typeof v[0] === "string") return v[0];
+  return undefined;
+}
+
+async function processGatewayReturn(provider: PaymentGatewayProvider, req: Request, res: Response) {
+  const txnRef = firstStr(req.query.txnRef);
+  const redirectBase = firstStr(req.query.redirect) || env.frontend.url;
+
+  const finish = (status: "success" | "failed" | "pending" | "error", orderId?: string | null) => {
+    const sep = redirectBase.includes("?") ? "&" : "?";
+    const tail = `status=${status}${orderId ? `&orderId=${encodeURIComponent(orderId)}` : ""}`;
+    return res.redirect(302, `${redirectBase}${sep}${tail}`);
+  };
+
+  if (!txnRef) return finish("error");
+
+  const transaction = await PaymentRepository.getTransaction(txnRef);
+  if (!transaction) return finish("error");
+  if (transaction.status === "succeeded") return finish("success", transaction.orderId);
+
+  // Gateway result params arrive in the body (form POST) and/or query (redirect).
+  const rawData = { ...(req.query as Record<string, unknown>), ...(req.body as Record<string, unknown>) } as Record<string, string>;
+
+  try {
+    const adapter = GatewayAdapterRegistry.get(transaction.provider);
+    const credentials = await resolveCredentials(transaction.shopId, transaction.provider);
+
+    const verified = await adapter.verifyPayment(
+      {
+        gatewayTxnId: transaction.transactionId ?? "",
+        rawData,
+        rawBody: (req as { rawBody?: string }).rawBody,
+        signature: req.headers["x-signature"] as string | undefined,
+      },
+      credentials,
+    );
+
+    if (verified) {
+      // JazzCash echoes pp_Amount in paisa ("minor"); EasyPaisa in rupees ("major").
+      const reported = provider === "jazzcash" ? rawData.pp_Amount : (rawData.transaction_amount ?? rawData.amount);
+      const unit = provider === "jazzcash" ? "minor" : "major";
+      if (!gatewayAmountMatches(transaction.amount, reported, unit)) {
+        await PaymentRepository.updateTransaction(transaction.id, {
+          status: "failed",
+          errorMessage: "Amount mismatch on gateway return",
+          gatewayResponse: rawData as any,
+        });
+        await syncOrderPaymentStatus(transaction.orderId, "failed");
+        return finish("failed", transaction.orderId);
+      }
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "succeeded",
+        processedAt: new Date(),
+        gatewayResponse: rawData as any,
+      });
+      await syncOrderPaymentStatus(transaction.orderId, "paid");
+      return finish("success", transaction.orderId);
+    }
+
+    // Not verified. For JazzCash the ReturnURL POST IS the callback → it failed.
+    // For EasyPaisa the IPN webhook is authoritative → leave pending; the IPN (or
+    // the reconciliation cron) will settle it. The customer still sees a result.
+    if (provider === "jazzcash") {
+      await PaymentRepository.updateTransaction(transaction.id, {
+        status: "failed",
+        errorMessage: firstStr(rawData.pp_ResponseMessage) ?? "Payment was not completed",
+        gatewayResponse: rawData as any,
+      });
+      await syncOrderPaymentStatus(transaction.orderId, "failed");
+      return finish("failed", transaction.orderId);
+    }
+    return finish("pending", transaction.orderId);
+  } catch (error) {
+    console.error(`[${provider} return] processing error:`, error);
+    return finish("pending", transaction.orderId);
+  }
+}
+
+export function handleJazzCashReturn(req: Request, res: Response) {
+  return processGatewayReturn("jazzcash", req, res);
+}
+
+export function handleEasyPaisaReturn(req: Request, res: Response) {
+  return processGatewayReturn("easypaisa", req, res);
 }
 

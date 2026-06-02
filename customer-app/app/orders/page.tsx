@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useOrders } from '@/features/orders/hooks/useOrders';
-import { ClipboardList, ChevronRight, ShoppingBag, Package, Clock, XCircle } from 'lucide-react';
+import { ClipboardList, ChevronRight, Package, AlertCircle, RefreshCw } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { ORDER_STATUS_LABELS } from '@/features/orders/types';
 import type { OrderStatus } from '@/features/orders/types';
@@ -54,7 +54,7 @@ function StatusBadge({ status }: { status: OrderStatus }) {
 }
 
 export default function OrdersPage() {
-  const { data, isLoading } = useOrders();
+  const { data, isLoading, isError, refetch, isFetching } = useOrders();
 
   const orders = data?.orders ?? [];
   const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status));
@@ -99,6 +99,22 @@ export default function OrdersPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : isError ? (
+            <div role="alert" className="mt-8 flex flex-col items-center gap-4 rounded-2xl border border-border bg-card p-8 text-center">
+              <AlertCircle className="h-10 w-10 text-destructive" />
+              <div>
+                <p className="text-base font-bold text-foreground">Couldn&apos;t load your orders</p>
+                <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+              >
+                <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} /> Retry
+              </button>
             </div>
           ) : orders.length === 0 ? (
             <EmptyState

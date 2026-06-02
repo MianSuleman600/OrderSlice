@@ -39,12 +39,6 @@ import { cn } from '@/lib/utils';
 import { ButtonLoadingContent } from '@/components/ui/loading';
 
 
-const INBOUND_TYPES = new Set<InventoryMovementType>([
-  'purchase',
-  'return',
-  'transfer_in',
-]);
-
 const OUTBOUND_TYPES = new Set<InventoryMovementType>([
   'consumption',
   'waste',
@@ -52,9 +46,12 @@ const OUTBOUND_TYPES = new Set<InventoryMovementType>([
 ]);
 
 const getStockDelta = (type: InventoryMovementType, quantity: number): number => {
-  if (INBOUND_TYPES.has(type)) return Math.abs(quantity);
+  // The schema requires a positive quantity for every movement type, so the
+  // sign is derived purely from the movement type (never from a negative input).
+  // `adjustment` is treated as inbound here to match the backend / optimistic
+  // update in useInventory; use waste / transfer_out to decrease stock.
   if (OUTBOUND_TYPES.has(type)) return -Math.abs(quantity);
-  return quantity; // adjustment â€” signed
+  return Math.abs(quantity);
 };
 
 interface StockAdjustmentDialogProps {
@@ -201,10 +198,13 @@ export function StockAdjustmentDialog({
                         <Input
                           type="number"
                           step="0.001"
-                          min={isAdjustmentType ? undefined : 0}
+                          min={0}
                           className="h-11 rounded-xl bg-muted/40 border-border font-bold"
                           {...field}
-                          onChange={(e) => field.onChange(Number(e.target.value))}
+                          onChange={(e) => {
+                            const parsed = Number(e.target.value);
+                            field.onChange(Number.isFinite(parsed) ? parsed : 0);
+                          }}
                         />
                       </FormControl>
                       <FormMessage className="text-[10px] ml-1" />

@@ -363,9 +363,11 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
   const [validationError, setValidationError] = useState('');
 
   const txnRef = searchParams.get('txnRef');
+  const returnStatus = searchParams.get('status');
 
   useEffect(() => {
     if (txnRef) {
+      // Legacy flow: the gateway returned to the frontend with a txnRef to confirm.
       const gatewayData: Record<string, string> = {};
       searchParams.forEach((value, key) => { gatewayData[key] = value; });
       confirmPayment.mutate({ transactionId: txnRef, providerData: gatewayData }, {
@@ -373,8 +375,16 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
           refetchPayment();
         },
       });
+    } else if (returnStatus) {
+      // Hosted-checkout return: the backend already verified & settled the
+      // payment, then redirected here with ?status. Just refresh and inform.
+      refetchPayment();
+      if (returnStatus === 'success') toast.success('Payment successful!');
+      else if (returnStatus === 'failed') toast.error('Payment failed or was cancelled.');
+      else if (returnStatus === 'pending') toast('Payment is being confirmed — we\'ll update this shortly.');
     }
-  }, [txnRef]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [txnRef, returnStatus]);
 
   const status = paymentStatus?.status;
   const isPending = status === 'pending' || status === 'no_payment' || !status;
@@ -402,12 +412,14 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
     initiatePayment.mutate({
       orderId,
       provider: paymentType,
-      returnUrl: `${window.location.origin}/orders/${orderId}`,
+      returnUrl: `${window.location.origin}/order-success?orderId=${orderId}`,
       customerMobile: mobileNumber || undefined,
     }, {
       onSuccess: (result) => {
         refetchPayment();
-        if (!result?.redirectUrl) {
+        // When a hosted-checkout redirect/form-POST is returned, the browser
+        // navigates to the gateway (handled by the hook) — don't flash a toast.
+        if (!result?.redirectUrl && !result?.formPost) {
           toast.success("Payment request sent successfully!");
         }
       }

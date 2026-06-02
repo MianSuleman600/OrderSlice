@@ -68,6 +68,13 @@ const envSchema = z.object({
   EASYPAISA_SECRET_KEY:       z.string().optional(),
   EASYPAISA_SANDBOX_API_URL:  z.string().optional(),
   EASYPAISA_PROD_API_URL:     z.string().optional(),
+  EASYPAISA_SANDBOX_CONFIRM_URL: z.string().optional(),
+  EASYPAISA_PROD_CONFIRM_URL:    z.string().optional(),
+
+  // Publicly-reachable base URL of THIS backend — the gateways POST the
+  // payment result back to <PUBLIC_API_URL>/api/v1/payments/return/<provider>.
+  // For sandbox testing behind localhost, expose it via a tunnel (ngrok, etc.).
+  PUBLIC_API_URL: z.string().optional(),
 
   PAYMENT_ENCRYPTION_KEY: z.string().optional(),
 
@@ -164,20 +171,27 @@ export const env = {
     autoApproveShops:   v.ADMIN_AUTO_APPROVE_SHOPS,
   },
 
+  // Public base URL of this backend (used to build gateway return URLs).
+  publicApiUrl: v.PUBLIC_API_URL || `http://localhost:${v.PORT}`,
+
   payment: {
     encryptionKey: v.PAYMENT_ENCRYPTION_KEY || "dev-encryption-key-change-in-prod-32bytes!",
     jazzcash: {
       merchantId:     v.JAZZCASH_MERCHANT_ID,
       secretKey:      v.JAZZCASH_SECRET_KEY,
-      sandboxApiUrl:  v.JAZZCASH_SANDBOX_API_URL || v.JAZZCASH_API_URL || "https://sandbox.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction",
-      prodApiUrl:     v.JAZZCASH_PROD_API_URL || "https://payments.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction",
+      // Hosted "Page Redirection" checkout — the browser form-POSTs here.
+      sandboxApiUrl:  v.JAZZCASH_SANDBOX_API_URL || v.JAZZCASH_API_URL || "https://sandbox.jazzcash.com.pk/CustomerPortal/transactionmanagement/merchantform",
+      prodApiUrl:     v.JAZZCASH_PROD_API_URL || "https://payments.jazzcash.com.pk/CustomerPortal/transactionmanagement/merchantform",
       isConfigured:   !!(v.JAZZCASH_MERCHANT_ID && v.JAZZCASH_SECRET_KEY),
     },
     easypaisa: {
       merchantId:     v.EASYPAISA_MERCHANT_ID,
       secretKey:      v.EASYPAISA_SECRET_KEY,
-      sandboxApiUrl:  v.EASYPAISA_SANDBOX_API_URL ?? "https://sandbox.easypaisa.com.pk/ejab/merchant/initiate",
-      prodApiUrl:     v.EASYPAISA_PROD_API_URL ?? "https://easypaisa.com.pk/ejab/merchant/initiate",
+      // Easypay hosted checkout — the browser form-POSTs to Index.jsf.
+      sandboxApiUrl:  v.EASYPAISA_SANDBOX_API_URL ?? "https://easypaystg.easypaisa.com.pk/easypay/Index.jsf",
+      prodApiUrl:     v.EASYPAISA_PROD_API_URL ?? "https://easypay.easypaisa.com.pk/easypay/Index.jsf",
+      sandboxConfirmUrl: v.EASYPAISA_SANDBOX_CONFIRM_URL ?? "https://easypaystg.easypaisa.com.pk/easypay/Confirm.jsf",
+      prodConfirmUrl:    v.EASYPAISA_PROD_CONFIRM_URL ?? "https://easypay.easypaisa.com.pk/easypay/Confirm.jsf",
       isConfigured:   !!(v.EASYPAISA_MERCHANT_ID && v.EASYPAISA_SECRET_KEY),
     },
     payout: {

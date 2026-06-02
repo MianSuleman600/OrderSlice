@@ -3,6 +3,8 @@ import { syncInventoryAlertNotifications } from "../features/inventory/inventory
 import { broadcastShopEvent } from "../core/realtime/shopBroadcast.js";
 import { maintenanceQueue } from "../queues/queues.js";
 import customerNotificationsService from "../customer/notifications/notifications.service.js";
+import { PaymentRepository } from "../features/payments/payment.repository.js";
+import { GatewayAdapterRegistry, resolveCredentials } from "../features/payments/gateway.adapter.js";
 
 async function purgeOldNotifications(): Promise<void> {
   const cutoff = new Date();
@@ -425,6 +427,102 @@ async function resetMonthlyOrderCounters(): Promise<void> {
   }
 }
 
+// ── Payment reconciliation ──────────────────────────────────────────────────
+
+/**
+ * Safety net for payments that were initiated but whose webhook never arrived
+ * (customer abandoned the gateway page, IPN lost, etc.) — without this they sit
+ * `pending` forever and the order stays in limbo.
+ *
+ * For each stale transaction we re-query the gateway via the authenticated S2S
+ * status inquiry (the same fallback the webhook uses) and settle it if the
+ * gateway confirms payment. We only HARD-FAIL after a long TTL so a transient
+ * gateway/network outage never wrongly fails a payment that actually succeeded.
+ */
+const RECONCILE_AFTER_MIN = 30; // start reconciling pendings older than this
+const HARD_FAIL_AFTER_HRS = 24; // give up and mark failed past this age
+
+async function reconcileStalePendingPayments(): Promise<void> {
+  const reconcileCutoff = new Date(Date.now() - RECONCILE_AFTER_MIN * 60_000);
+  const hardFailCutoff = new Date(Date.now() - HARD_FAIL_AFTER_HRS * 60 * 60_000);
+
+  try {
+    const stale = await prisma.paymentTransaction.findMany({
+      where: {
+        status: { in: ["pending", "processing"] },
+        createdAt: { lt: reconcileCutoff },
+      },
+      select: { id: true, shopId: true, provider: true, transactionId: true, orderId: true, createdAt: true },
+      take: 200,
+    });
+
+    if (stale.length === 0) return;
+
+    let settled = 0;
+    let failed = 0;
+
+    for (const txn of stale) {
+      try {
+        let isSettled = false;
+
+        // Only the gateway can tell us the real outcome; needs the gateway id.
+        if (txn.transactionId) {
+          const adapter = GatewayAdapterRegistry.get(txn.provider);
+          const credentials = await resolveCredentials(txn.shopId, txn.provider);
+          const status = await adapter.checkStatus(txn.transactionId, credentials);
+          isSettled = status.isSettled;
+        }
+
+        if (isSettled) {
+          await PaymentRepository.updateTransaction(txn.id, {
+            status: "succeeded",
+            processedAt: new Date(),
+          });
+          if (txn.orderId) {
+            await prisma.order.updateMany({
+              where: { id: txn.orderId },
+              data: { paymentStatus: "paid" },
+            });
+          }
+          settled++;
+        } else if (txn.createdAt < hardFailCutoff) {
+          await PaymentRepository.updateTransaction(txn.id, {
+            status: "failed",
+            errorMessage: `Expired: no gateway settlement within ${HARD_FAIL_AFTER_HRS}h`,
+          });
+          if (txn.orderId) {
+            await prisma.order.updateMany({
+              where: { id: txn.orderId, NOT: { paymentStatus: "paid" } },
+              data: { paymentStatus: "failed" },
+            });
+          }
+          failed++;
+        }
+        // Between RECONCILE_AFTER_MIN and HARD_FAIL_AFTER_HRS with no settlement:
+        // leave pending and retry on the next run.
+      } catch (err) {
+        // Transient (gateway/network/credentials) — leave for the next run unless
+        // the transaction is ancient, in which case fail it so it doesn't linger.
+        if (txn.createdAt < hardFailCutoff) {
+          await PaymentRepository.updateTransaction(txn.id, {
+            status: "failed",
+            errorMessage: `Expired: unreconcilable after ${HARD_FAIL_AFTER_HRS}h`,
+          }).catch(() => {});
+          failed++;
+        } else {
+          console.error(`[Cron] reconcile payment ${txn.id} failed (will retry):`, err);
+        }
+      }
+    }
+
+    if (settled > 0 || failed > 0) {
+      console.info(`[Cron] Payment reconciliation: ${settled} settled, ${failed} expired (of ${stale.length} stale)`);
+    }
+  } catch (err) {
+    console.error("[Cron] reconcileStalePendingPayments failed:", err);
+  }
+}
+
 type CronTask = { name: string; schedule: string; handler: () => Promise<void> };
 
 const tasks: CronTask[] = [
@@ -443,6 +541,8 @@ const tasks: CronTask[] = [
   { name: "mark-active-subscriptions-past-due", schedule: "0 1 * * *", handler: markActiveSubscriptionsPastDue },
   { name: "expire-past-due-subscriptions",      schedule: "0 2 * * *", handler: expirePastDueSubscriptions },
   { name: "reset-monthly-order-counters",        schedule: "0 0 1 * *", handler: resetMonthlyOrderCounters },
+  // Payment reconciliation
+  { name: "reconcile-stale-pending-payments",   schedule: "0 * * * *", handler: reconcileStalePendingPayments },
 ];
 
 interface CronModule {

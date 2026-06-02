@@ -37,6 +37,8 @@ import tablesRouter                                        from "../features/tab
 import {
   handleJazzCashWebhook,
   handleEasyPaisaWebhook,
+  handleJazzCashReturn,
+  handleEasyPaisaReturn,
 } from "../features/payments/webhook.service.js";
 
 export function setupRoutes(app: Express): void {
@@ -65,6 +67,12 @@ export function setupRoutes(app: Express): void {
   // Legacy webhook paths (registered in some JazzCash merchant portals)
   app.post("/api/payments/jazzcash-webhook",    asyncHandler(handleJazzCashWebhook));
   app.post("/api/payments/easypaisa-webhook",   asyncHandler(handleEasyPaisaWebhook));
+
+  // ── Gateway browser-return endpoints (no auth) ─────────────────────────────
+  // JazzCash POSTs its result here; EasyPaisa redirects (GET). Both then 302 the
+  // customer's browser to the customer-app result page.
+  app.all("/api/v1/payments/return/jazzcash",   asyncHandler(handleJazzCashReturn));
+  app.all("/api/v1/payments/return/easypaisa",  asyncHandler(handleEasyPaisaReturn));
 
   // ── Customer routes (must mount BEFORE owner catch-all) ────────────────────
   app.use("/api/v1/customer", customerRouter);

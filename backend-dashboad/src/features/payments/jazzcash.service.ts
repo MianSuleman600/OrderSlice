@@ -2,185 +2,152 @@ import crypto from "node:crypto";
 import { AppError } from "../../utils/AppError.js";
 import type { PaymentGatewayAdapter, DecryptedCredentials, InitiateParams, InitiateResult, VerifyParams, StatusResult } from "./gateway.adapter.js";
 
-/** Status inquiry still uses the legacy hybrid format */
+/**
+ * JazzCash — Hosted "Page Redirection" checkout (the Daraz-style flow).
+ *
+ * The customer's browser form-POSTs the pp_* fields to the JazzCash merchant
+ * form URL, authenticates (MPIN + OTP) on JazzCash's hosted page, and JazzCash
+ * POSTs the result back to pp_ReturnURL. We never see the customer's wallet PIN.
+ *
+ * Credential mapping (see DecryptedCredentials):
+ *   merchantId → pp_MerchantID,  secretKey → pp_Password,  apiKey → Integrity Salt.
+ * The Integrity Salt is the HMAC-SHA256 key for pp_SecureHash and is never sent.
+ */
+
 const JC_VERSION = "1.1";
 
-function isV2Url(apiUrl: string): boolean {
-  return apiUrl.includes("2.0");
-}
-
-function formatDate(date?: Date): string {
-  const now = date ?? new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  const h = String(now.getHours()).padStart(2, "0");
-  const min = String(now.getMinutes()).padStart(2, "0");
-  const s = String(now.getSeconds()).padStart(2, "0");
-  return `${y}${m}${d}${h}${min}${s}`;
-}
-
-function formatExpiryDate(): string {
-  const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  return formatDate(expiry);
+/** Format a Date as yyyyMMddHHmmss in Asia/Karachi (PKT, UTC+5, no DST). */
+function formatPKTDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Karachi",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "00";
+  let hour = get("hour");
+  if (hour === "24") hour = "00"; // some runtimes emit "24" at midnight
+  return `${get("year")}${get("month")}${get("day")}${hour}${get("minute")}${get("second")}`;
 }
 
 /**
- * JazzCash secure hash:
- * 1. Sort all params alphabetically (except pp_SecureHash)
- * 2. Concatenate as key=value&key=value&...
- * 3. Append Integrity Salt (pp_Password) at the end
- * 4. SHA-256 → HEX → UPPER CASE
+ * pp_SecureHash (official algorithm):
+ *  1. Take all request fields (pp_ and ppmpf_) except pp_SecureHash.
+ *  2. Sort field keys alphabetically (ASCII); take VALUES only, skipping empties.
+ *  3. stringToSign = IntegritySalt + "&" + value1 + "&" + ... + "&" + valueN
+ *  4. HMAC-SHA256(message = stringToSign, key = IntegritySalt) → UPPERCASE hex.
  */
-function generateSecureHash(request: Record<string, string>, secretKey: string): string {
-  const sortedKeys = Object.keys(request).sort();
-  const concatenated = sortedKeys.map((key) => `${key}=${request[key]}`).join("&");
-  const hashData = `${concatenated}${secretKey}`;
-  return crypto.createHash("sha256").update(hashData, "utf8").digest("hex").toUpperCase();
+function generateSecureHash(fields: Record<string, string>, integritySalt: string): string {
+  const values = Object.keys(fields)
+    .filter((k) => k !== "pp_SecureHash")
+    .sort()
+    .map((k) => fields[k])
+    .filter((val) => val !== undefined && val !== null && val !== "");
+
+  const stringToSign = `${integritySalt}&${values.join("&")}`;
+  return crypto.createHmac("sha256", integritySalt).update(stringToSign, "utf8").digest("hex").toUpperCase();
 }
 
 function generateTxnRef(): string {
-  const ts = Date.now().toString(36).toUpperCase();
-  const rand = Math.random().toString(36).substring(2, 8).toUpperCase();
-  return `JC${ts}${rand}`;
+  // T + yyyyMMddHHmmss (PKT) + short random — unique per attempt, JazzCash convention.
+  const ts = formatPKTDate(new Date());
+  const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
+  return `T${ts}${rand}`;
 }
 
 function sanitizeBillRef(ref: string): string {
-  return ref.replace(/[^a-zA-Z0-9]/g, "").substring(0, 20).toUpperCase();
+  return ref.replace(/[^a-zA-Z0-9]/g, "").substring(0, 20).toUpperCase() || "ORDER";
 }
 
-function formatPakistaniMobile(mobile?: string): string {
-  if (!mobile) return "";
-  // Keep only digits
-  let digits = mobile.replace(/\D/g, "");
-  // If it starts with 923, replace 92 with 0
-  if (digits.startsWith("923") && digits.length === 12) {
-    digits = "0" + digits.substring(2);
-  }
-  // If it starts with 3, prepend 0
-  if (digits.startsWith("3") && digits.length === 10) {
-    digits = "0" + digits;
-  }
-  return digits;
+/** Inquiry API base differs from the hosted-form URL — derive it from the env. */
+function inquiryUrl(formUrl: string): string {
+  return formUrl.includes("sandbox")
+    ? "https://sandbox.jazzcash.com.pk/ApplicationAPI/API/PaymentInquiry/Inquire"
+    : "https://payments.jazzcash.com.pk/ApplicationAPI/API/PaymentInquiry/Inquire";
 }
 
-/**
- * REST v1.1 Mobile Account API (Daraz-style).
- * Request body matches the JazzCash REST v1.1 specification exactly.
- */
 async function initiatePayment(params: InitiateParams, credentials: DecryptedCredentials): Promise<InitiateResult> {
+  const integritySalt = credentials.apiKey || credentials.secretKey;
   const txnRefNo = generateTxnRef();
-  const txnDateTime = formatDate();
+  const now = new Date();
+  const txnDateTime = formatPKTDate(now);
+  const expiryDateTime = formatPKTDate(new Date(now.getTime() + 24 * 60 * 60 * 1000));
 
-  // Amount in paisas (×100)
+  // pp_Amount is in the lowest unit (paisa) = rupees × 100, integer, no decimals.
   const amount = String(Math.round(params.amount * 100));
+  const description = params.description.replace(/[^a-zA-Z0-9 ]/g, "").substring(0, 30) || "Order payment";
 
-  const description = params.description.replace(/[^a-zA-Z0-9 ]/g, "").substring(0, 30);
-
-  const request: Record<string, string> = {
+  const fields: Record<string, string> = {
+    pp_Version: JC_VERSION,
+    pp_TxnType: "",
     pp_Language: "EN",
     pp_MerchantID: credentials.merchantId,
     pp_SubMerchantID: "",
     pp_Password: credentials.secretKey,
     pp_TxnRefNo: txnRefNo,
-    pp_MobileNumber: formatPakistaniMobile(params.customerMobile),
-    pp_CNIC: "",
     pp_Amount: amount,
-    pp_DiscountedAmount: "",
     pp_TxnCurrency: "PKR",
     pp_TxnDateTime: txnDateTime,
     pp_BillReference: sanitizeBillRef(params.orderRef),
     pp_Description: description,
-    pp_TxnExpiryDateTime: formatExpiryDate(),
+    pp_TxnExpiryDateTime: expiryDateTime,
+    pp_ReturnURL: params.returnUrl,
+    ppmpf_1: params.orderRef.substring(0, 50),
   };
 
-  const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
+  fields.pp_SecureHash = generateSecureHash(fields, integritySalt);
 
-  console.log("[JazzCash] Sending to:", credentials.apiUrl);
-  console.log("[JazzCash] pp_MobileNumber:", request["pp_MobileNumber"]);
-  console.log("[JazzCash] pp_Amount:", request["pp_Amount"]);
-
-  const response = await fetch(credentials.apiUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...request, pp_SecureHash }),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => "Unknown error");
-    throw new AppError(
-      `JazzCash API error (${response.status}): ${errorBody}`,
-      502,
-      "GATEWAY_ERROR",
-    );
-  }
-
-  const data = await response.json() as Record<string, unknown>;
-
-  if (data.pp_ResponseCode !== "000") {
-    const errorMsg = typeof data.pp_ResponseMessage === "string" ? data.pp_ResponseMessage : "JazzCash payment initiation failed";
-    console.log("[JazzCash] FAILED. Response code:", data["pp_ResponseCode"], "Message:", data["pp_ResponseMessage"]);
-    console.log("[JazzCash] Full response:", JSON.stringify(data));
-    throw new AppError(errorMsg, 400, "GATEWAY_REJECTED");
-  }
-
-  // REST v1.1 Mobile Account API: no redirect URL; MPIN sent directly to customer's phone
-  console.log("[JazzCash] SUCCESS. Response:", JSON.stringify(data));
-
-  return { gatewayTxnId: txnRefNo, rawResponse: data };
+  // Browser auto-submits this form to JazzCash's hosted page.
+  return {
+    gatewayTxnId: txnRefNo,
+    formPost: { url: credentials.apiUrl, fields },
+    rawResponse: { initiated: true, txnRefNo },
+  };
 }
 
 async function verifyPayment(params: VerifyParams, credentials: DecryptedCredentials): Promise<boolean> {
-  const { pp_SecureHash, ...returnedParams } = params.rawData;
+  const integritySalt = credentials.apiKey || credentials.secretKey;
+  const { pp_SecureHash, ...returned } = params.rawData;
   if (!pp_SecureHash) return false;
 
-  // Hash all returned params (minus pp_SecureHash) sorted alphabetically
-  // Formula: SHA256(sorted_key=value&...&key=value + INTEGRITY_SALT)
-  const sortedKeys = Object.keys(returnedParams).sort();
-  const concatenated = sortedKeys.map((key) => `${key}=${returnedParams[key]}`).join("&");
-  const hashData = `${concatenated}${credentials.secretKey}`;
-  const expectedHash = crypto.createHash("sha256").update(hashData, "utf8").digest("hex").toUpperCase();
+  const expected = generateSecureHash(returned, integritySalt);
+  // Constant-time compare of equal-length hex strings.
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(pp_SecureHash.toUpperCase(), "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
 
-  if (expectedHash !== pp_SecureHash.toUpperCase()) return false;
-
-  return returnedParams.pp_ResponseCode === "000";
+  return returned.pp_ResponseCode === "000";
 }
 
 async function checkStatus(gatewayTxnId: string, credentials: DecryptedCredentials): Promise<StatusResult> {
-  const dateTime = formatDate();
+  const integritySalt = credentials.apiKey || credentials.secretKey;
 
   const request: Record<string, string> = {
     pp_Version: JC_VERSION,
-    pp_TxnType: "INQUIRY",
-    pp_Language: "EN",
+    pp_TxnRefNo: gatewayTxnId,
     pp_MerchantID: credentials.merchantId,
     pp_Password: credentials.secretKey,
-    pp_TxnRefNo: gatewayTxnId,
-    pp_TxnDateTime: dateTime,
   };
+  request.pp_SecureHash = generateSecureHash(request, integritySalt);
 
-  if (isV2Url(credentials.apiUrl)) {
-    request.pp_TxnExpiryDateTime = formatExpiryDate();
-  }
-
-  const pp_SecureHash = generateSecureHash(request, credentials.secretKey);
-
-  const statusUrl = isV2Url(credentials.apiUrl) ? credentials.apiUrl : `${credentials.apiUrl}/Status`;
-  const response = await fetch(statusUrl, {
+  const response = await fetch(inquiryUrl(credentials.apiUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...request, pp_SecureHash }),
+    body: JSON.stringify(request),
   });
 
   if (!response.ok) {
     throw new AppError("JazzCash status inquiry failed", 502, "GATEWAY_INQUIRY_FAILED");
   }
 
-  const data = await response.json() as Record<string, unknown>;
-  const txnStatus = typeof data.pp_ResponseCode === "string" ? data.pp_ResponseCode : "";
-  const isSettled = txnStatus === "000";
-
-  return { isSettled, status: txnStatus, gatewayData: data };
+  const data = (await response.json()) as Record<string, unknown>;
+  // The inquiry echoes the actual payment outcome in pp_PaymentResponseCode
+  // (falling back to pp_ResponseCode); "000" == settled.
+  const paymentCode =
+    (typeof data.pp_PaymentResponseCode === "string" && data.pp_PaymentResponseCode) ||
+    (typeof data.pp_ResponseCode === "string" && data.pp_ResponseCode) ||
+    "";
+  return { isSettled: paymentCode === "000", status: paymentCode, gatewayData: data };
 }
 
 export const jazzcashAdapter: PaymentGatewayAdapter = {

@@ -130,10 +130,17 @@ export type PlaceOrderPayload = {
   customerMobile?: string;
 };
 
+export type GatewayFormPost = {
+  url: string;
+  fields: Record<string, string>;
+};
+
 export type PaymentInitResult = {
   transactionId: string;
-  provider: string;
-  redirectUrl: string | null;
+  provider?: string;
+  redirectUrl?: string | null;
+  /** Hosted-checkout form-POST (JazzCash/EasyPaisa) — auto-submitted by the browser. */
+  formPost?: GatewayFormPost | null;
 };
 
 export type OrderPaymentStatus = {

@@ -14,6 +14,8 @@ import {
   MapPin,
   Flame,
   ChevronRight,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -310,6 +312,7 @@ export default function HomePageClient() {
   );
 
   const isLoading = shopQuery.isLoading;
+  const isError = shopQuery.isError;
   const isFiltering = activeCuisine !== 'all' || !!deferredSearch;
 
   const clearFilters = () => {
@@ -334,6 +337,25 @@ export default function HomePageClient() {
 
         {/* Shop listings */}
         <div ref={shopsRef} className="mt-12 space-y-16">
+          {isError ? (
+            <section className="mx-auto max-w-7xl px-4 md:px-10">
+              <div role="alert" className="flex flex-col items-center gap-4 rounded-2xl border border-border/40 bg-muted/30 p-10 text-center">
+                <AlertCircle className="h-10 w-10 text-destructive" />
+                <div>
+                  <p className="text-[16px] font-bold text-foreground">Couldn&apos;t load shops</p>
+                  <p className="mt-1 text-[14px] text-muted-foreground">Check your connection and try again.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => shopQuery.refetch()}
+                  disabled={shopQuery.isFetching}
+                  className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-[14px] font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-4 w-4 ${shopQuery.isFetching ? 'animate-spin' : ''}`} /> Retry
+                </button>
+              </div>
+            </section>
+          ) : (
           <AnimatePresence mode="wait">
             {isFiltering ? (
               <motion.div
@@ -376,6 +398,7 @@ export default function HomePageClient() {
               </motion.div>
             )}
           </AnimatePresence>
+          )}
         </div>
       </main>
 

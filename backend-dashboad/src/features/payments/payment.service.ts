@@ -84,6 +84,29 @@ export class PaymentService {
       throw new AppError("Invalid payment amount", 400, "INVALID_AMOUNT");
     }
 
+    // ── Tenant + amount integrity ─────────────────────────────────────────────
+    // The order MUST belong to this shop (prevents an owner from initiating a
+    // payment that references another shop's order) and the charged amount MUST
+    // equal the server-side order total (prevents a client-supplied `amount`
+    // from under/over-charging). Both the owner POS path and the customer path
+    // funnel through here, so this is the single authoritative guard.
+    const order = await prisma.order.findFirst({
+      where: { id: orderId, shopId },
+      select: { totalAmount: true },
+    });
+    if (!order) {
+      throw new AppError("Order not found for this shop", 404, "ORDER_NOT_FOUND");
+    }
+    const orderTotal = Number(order.totalAmount);
+    // Compare to 2-decimal precision to absorb float representation noise.
+    if (Math.abs(Math.round(amount * 100) - Math.round(orderTotal * 100)) > 0) {
+      throw new AppError(
+        `Payment amount (Rs ${amount.toFixed(2)}) does not match the order total (Rs ${orderTotal.toFixed(2)}).`,
+        400,
+        "AMOUNT_MISMATCH",
+      );
+    }
+
     const credentials = await resolveCredentials(shopId, provider);
 
     const transaction = await PaymentRepository.createTransaction({
@@ -96,8 +119,11 @@ export class PaymentService {
       metadata: { orderId },
     });
 
+    // The gateway sends the customer's browser to the frontend `returnUrl`
+    // (carrying our txnRef so the page can confirm), and POSTs the authoritative
+    // result server-to-server to the IPN webhook, which verifies + settles.
     const sep = returnUrl.includes("?") ? "&" : "?";
-    const callbackReturnUrl = `${returnUrl}${sep}txnRef=${transaction.id}`;
+    const gatewayReturnUrl = `${returnUrl}${sep}txnRef=${transaction.id}`;
 
     try {
       const adapter = GatewayAdapterRegistry.get(provider);
@@ -107,7 +133,7 @@ export class PaymentService {
           amount,
           orderRef: orderId,
           description: `Order ${orderId.slice(0, 8)}`,
-          returnUrl: callbackReturnUrl,
+          returnUrl: gatewayReturnUrl,
           customerEmail,
           customerMobile,
           customerName,
@@ -115,8 +141,9 @@ export class PaymentService {
         credentials,
       );
 
-      if (result.redirectUrl) {
-        // Hosted checkout flow — mark pending, frontend will redirect
+      if (result.formPost || result.redirectUrl) {
+        // Hosted checkout — mark pending; the frontend auto-submits the form
+        // (formPost) or navigates (redirectUrl) to the gateway's hosted page.
         await PaymentRepository.updateTransaction(transaction.id, {
           transactionId: result.gatewayTxnId,
           gatewayResponse: result.rawResponse as any,
@@ -126,6 +153,7 @@ export class PaymentService {
           transactionId: transaction.id,
           gatewayTxnId: result.gatewayTxnId,
           redirectUrl: result.redirectUrl,
+          formPost: result.formPost,
         };
       }
 
