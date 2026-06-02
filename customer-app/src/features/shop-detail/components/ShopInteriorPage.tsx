@@ -855,24 +855,43 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
             </div>
           </div>
 
-          {ratingStats && (
-            <div className="grid grid-cols-5 gap-2 mb-4">
-              {[5, 4, 3, 2, 1].map((star) => {
-                const count = ratingStats.distribution[star] ?? 0;
-                const pct = ratingStats.total > 0 ? (count / ratingStats.total) * 100 : 0;
-                return (
-                  <div key={star} className="flex flex-col items-center gap-1 rounded-xl bg-card border border-border/40 p-3">
-                    <div className="flex items-center gap-0.5">
-                      <Star className="h-3.5 w-3.5 fill-yellow-500 text-yellow-500" />
-                      <span className="text-xs font-bold">{star}</span>
-                    </div>
-                    <span className="text-lg font-extrabold text-foreground">{count}</span>
-                    <div className="w-full h-1.5 rounded-full bg-muted/60 overflow-hidden">
-                      <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${pct}%` }} />
-                    </div>
+          {ratingStats && ratingStats.total > 0 && (
+            <div className="flex flex-col sm:flex-row items-stretch gap-5 rounded-2xl bg-card border border-border/40 p-5 mb-4">
+              {/* Average score */}
+              <div className="flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1 sm:border-r border-border/40 sm:pr-6 sm:min-w-[120px]">
+                <span className="text-4xl font-extrabold leading-none text-foreground">{ratingStats.average.toFixed(1)}</span>
+                <div className="flex flex-col sm:items-center gap-1">
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        className={`h-4 w-4 ${s <= Math.round(ratingStats.average) ? 'fill-yellow-500 text-yellow-500' : 'fill-neutral-200 text-neutral-200 dark:fill-neutral-700 dark:text-neutral-700'}`}
+                      />
+                    ))}
                   </div>
-                );
-              })}
+                  <span className="text-xs text-muted-foreground">{ratingStats.total} review{ratingStats.total !== 1 ? 's' : ''}</span>
+                </div>
+              </div>
+
+              {/* Distribution bars */}
+              <div className="flex-1 flex flex-col justify-center gap-1.5">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count = ratingStats.distribution[star] ?? 0;
+                  const pct = ratingStats.total > 0 ? (count / ratingStats.total) * 100 : 0;
+                  return (
+                    <div key={star} className="flex items-center gap-2">
+                      <span className="flex w-6 items-center justify-end gap-0.5 text-xs font-semibold text-muted-foreground">
+                        {star}
+                        <Star className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+                      </span>
+                      <div className="flex-1 h-2 rounded-full bg-muted/60 overflow-hidden">
+                        <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="w-6 text-right text-xs tabular-nums text-muted-foreground">{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
