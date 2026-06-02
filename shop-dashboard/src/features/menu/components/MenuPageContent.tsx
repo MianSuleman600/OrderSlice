@@ -17,6 +17,7 @@ export default function MenuPage() {
   const {
     categories,
     isLoading,
+    error,
     createCategory,
     updateCategory,
     deleteCategory,

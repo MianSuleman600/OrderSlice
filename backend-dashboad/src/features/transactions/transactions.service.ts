@@ -1,81 +1,144 @@
 // src/features/transactions/transactions.service.ts
 //
-// Business logic layer — delegates DB access to the repository.
+// Builds the owner transaction hub from REAL records (no fabricated fees):
+//   - online payments  → PaymentTransaction (real status + amount + refund)
+//   - cash payments    → Order (no gateway ledger exists for cash)
+//   - settlements      → PayoutRequest
+// "Processing fee" uses the order's real platformFee, not an invented percentage.
 
 import { TransactionsRepository } from "./transactions.repository.js";
 import { toNumber } from "../../admin/shared/admin.utils.js";
 
-const formatMethod = (paymentType: string | null): string => {
-  if (paymentType === "jazzcash" || paymentType === "easypaisa") return "wallet";
-  return "cash";
-};
+type HubStatus = "completed" | "pending" | "failed" | "refunded";
+
+interface HubTransaction {
+  id: string;
+  orderId: string | null;
+  customer: string;
+  dateIso: string;
+  method: "wallet" | "cash" | "bank-transfer";
+  kind: "order-payment" | "payout";
+  status: HubStatus;
+  grossAmount: number;
+  processingFee: number;
+  netAmount: number;
+}
+
+/** Maps the real gateway transaction status to the hub's display status. */
+function mapPaymentStatus(status: string): HubStatus {
+  switch (status) {
+    case "succeeded":
+      return "completed";
+    case "refunded":
+    case "partially_refunded":
+      return "refunded";
+    case "failed":
+    case "cancelled":
+      return "failed";
+    default:
+      return "pending"; // pending / processing / unknown
+  }
+}
+
+/** Maps a cash order's lifecycle to a payment status. */
+function mapCashOrderStatus(orderStatus: string): HubStatus {
+  if (orderStatus === "delivered") return "completed";
+  if (orderStatus === "cancelled") return "failed";
+  return "pending";
+}
+
+function mapPayoutStatus(status: string): HubStatus {
+  if (status === "completed") return "completed";
+  if (status === "failed" || status === "cancelled" || status === "rejected") return "failed";
+  return "pending"; // pending / processing
+}
 
 class OwnerTransactionsService {
   async getTransactionsHub(shopId: string) {
-    const orders = await TransactionsRepository.findOrdersWithCustomer(shopId);
+    const [payments, cashOrders, payouts] = await Promise.all([
+      TransactionsRepository.findPaymentTransactions(shopId),
+      TransactionsRepository.findCashOrders(shopId),
+      TransactionsRepository.findPayouts(shopId),
+    ]);
 
-    const orderTransactions = orders.map((order) => {
-      const grossAmount = toNumber(order.totalAmount);
-      const method = formatMethod(order.paymentType);
-      const processingFee = method === "card" ? grossAmount * 0.022 : method === "wallet" ? grossAmount * 0.015 : 0;
-      const status = order.status === "cancelled"
-        ? (method === "card" || method === "wallet" ? "refunded" : "failed")
-        : order.status === "delivered"
-          ? "completed"
-          : "pending";
-      const netAmount = status === "completed" ? grossAmount - processingFee : status === "refunded" ? -grossAmount : 0;
-
+    // ── Online (gateway) payments — real records ────────────────────────────
+    const onlineTransactions: HubTransaction[] = payments.map((p) => {
+      const gross = toNumber(p.amount);
+      const status = mapPaymentStatus(p.status);
+      const fee = p.order ? toNumber(p.order.platformFee) : 0;
+      const refunded = toNumber(p.refundedAmount);
+      const net =
+        status === "completed" ? gross - fee
+          : status === "refunded" ? -(refunded || gross)
+            : 0;
       return {
-        id: `TXN-${order.id.slice(0, 8).toUpperCase()}`,
-        orderId: order.id,
-        customer: order.customer?.profile.fullName ?? order.tableNumber ?? "Guest customer",
-        dateIso: order.createdAt.toISOString(),
-        method,
+        id: `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+        orderId: p.orderId,
+        customer: p.customer?.profile?.fullName ?? "Online customer",
+        dateIso: (p.processedAt ?? p.createdAt).toISOString(),
+        method: "wallet",
         kind: "order-payment",
         status,
-        grossAmount: Number(grossAmount.toFixed(2)),
-        processingFee: Number(processingFee.toFixed(2)),
-        netAmount: Number(netAmount.toFixed(2)),
+        grossAmount: Number(gross.toFixed(2)),
+        processingFee: Number(fee.toFixed(2)),
+        netAmount: Number(net.toFixed(2)),
       };
     });
 
-    const payoutBuckets = new Map<string, { gross: number; fees: number; deliveredAt: Date }>();
-    for (const order of orders) {
-      if (order.status !== "delivered") continue;
-      const grossAmount = toNumber(order.totalAmount);
-      const method = formatMethod(order.paymentType);
-      const processingFee = method === "card" ? grossAmount * 0.022 : method === "wallet" ? grossAmount * 0.015 : 0;
-      const key = `${order.createdAt.getUTCFullYear()}-${String(order.createdAt.getUTCMonth() + 1).padStart(2, "0")}`;
-      const current = payoutBuckets.get(key) ?? { gross: 0, fees: 0, deliveredAt: order.createdAt };
-      current.gross += grossAmount;
-      current.fees += processingFee;
-      if (order.createdAt > current.deliveredAt) current.deliveredAt = order.createdAt;
-      payoutBuckets.set(key, current);
-    }
+    // ── Cash payments — derived from orders (no gateway ledger) ─────────────
+    const cashTransactions: HubTransaction[] = cashOrders.map((order) => {
+      const gross = toNumber(order.totalAmount);
+      const status = mapCashOrderStatus(order.status);
+      const fee = toNumber(order.platformFee);
+      const net = status === "completed" ? gross - fee : 0;
+      return {
+        id: `CASH-${order.id.slice(0, 8).toUpperCase()}`,
+        orderId: order.id,
+        customer: order.customer?.profile?.fullName ?? order.tableNumber ?? "Walk-in customer",
+        dateIso: order.createdAt.toISOString(),
+        method: "cash",
+        kind: "order-payment",
+        status,
+        grossAmount: Number(gross.toFixed(2)),
+        processingFee: Number(fee.toFixed(2)),
+        netAmount: Number(net.toFixed(2)),
+      };
+    });
 
-    const payoutTransactions = Array.from(payoutBuckets.entries()).map(([period, row]) => ({
-      id: `PAY-${period.replace('-', '')}`,
-      orderId: `SETTLEMENT-${period}`,
-      customer: 'Platform settlement',
-      dateIso: row.deliveredAt.toISOString(),
-      method: 'bank-transfer' as const,
-      kind: 'payout' as const,
-      status: row.deliveredAt.getTime() < Date.now() - 3 * 24 * 60 * 60 * 1000 ? 'completed' as const : 'pending' as const,
-      grossAmount: Number(row.gross.toFixed(2)),
-      processingFee: Number(row.fees.toFixed(2)),
-      netAmount: Number((row.gross - row.fees).toFixed(2)),
-    }));
+    // ── Settlements / withdrawals — real payout requests ────────────────────
+    const payoutTransactions: HubTransaction[] = payouts.map((p) => {
+      const gross = toNumber(p.amount);
+      const status = mapPayoutStatus(p.status);
+      return {
+        id: `PAY-${p.id.slice(0, 8).toUpperCase()}`,
+        orderId: null,
+        customer: `Payout · ${p.bankName}`,
+        dateIso: (p.processedAt ?? p.createdAt).toISOString(),
+        method: "bank-transfer",
+        kind: "payout",
+        status,
+        grossAmount: Number(gross.toFixed(2)),
+        processingFee: 0,
+        netAmount: Number(gross.toFixed(2)),
+      };
+    });
 
-    const transactions = [...orderTransactions, ...payoutTransactions].sort((a, b) =>
-      new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime(),
+    const transactions = [...onlineTransactions, ...cashTransactions, ...payoutTransactions].sort(
+      (a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime(),
     );
 
-    const totalVolume = transactions.reduce((sum, record) => sum + record.grossAmount, 0);
-    const netSettled = transactions.filter((record) => record.status === "completed").reduce((sum, record) => sum + record.netAmount, 0);
-    const pendingAmount = transactions.filter((record) => record.status === "pending").reduce((sum, record) => sum + record.grossAmount, 0);
-    const failedCount = transactions.filter((record) => record.status === "failed").length;
-    const successCount = transactions.filter((record) => record.status === "completed").length;
-    const successRate = transactions.length > 0 ? Math.round((successCount / transactions.length) * 100) : 0;
+    // ── Summary (over payment transactions only; payouts are outflows) ──────
+    const payments_ = transactions.filter((t) => t.kind === "order-payment");
+    const totalVolume = payments_.reduce((sum, t) => sum + t.grossAmount, 0);
+    const netSettled = payments_
+      .filter((t) => t.status === "completed")
+      .reduce((sum, t) => sum + t.netAmount, 0);
+    const pendingAmount = payments_
+      .filter((t) => t.status === "pending")
+      .reduce((sum, t) => sum + t.grossAmount, 0);
+    const failedCount = payments_.filter((t) => t.status === "failed").length;
+    const successCount = payments_.filter((t) => t.status === "completed").length;
+    const successRate = payments_.length > 0 ? Math.round((successCount / payments_.length) * 100) : 0;
 
     return {
       summary: {

@@ -22,6 +22,7 @@ import orderRouter                                        from "../features/orde
 import uploadRouter                                       from "../features/Upload/upload.routes.js";
 import bannerRouter                                       from "../features/banners/banners.route.js";
 import dealRouter                                         from "../features/deals/deals.route.js";
+import commentsRouter                                     from "../features/comments/comments.route.js";
 import notificationsRouter                                from "../features/notifications/notifications.route.js";
 import shopRouter                                         from "../features/shop/shop.route.js";
 import reportsRouter                                      from "../features/reports/reports.route.js";
@@ -78,6 +79,7 @@ export function setupRoutes(app: Express): void {
   app.use("/api/v1/inventory",   ...ownerAuth, inventoryRouter);
   app.use("/api/v1",             ...ownerAuth, bannerRouter);
   app.use("/api/v1",             ...ownerAuth, dealRouter);
+  app.use("/api/v1",             ...ownerAuth, commentsRouter);
   app.use("/api/v1",             ...ownerAuth, notificationsRouter);
   app.use("/api/v1",             ...ownerAuth, shopRouter);
   app.use("/api/v1",             ...ownerAuth, reportsRouter);

@@ -12,7 +12,9 @@ export async function confirmOrderPayment(req: Request, res: Response) {
   const providerData = req.body;
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 
-  const result = await paymentService.confirmPayment(transactionId, providerData);
+  // Scope to the authenticated customer so one customer cannot confirm another's payment.
+  const customerId = getCustomerId(req);
+  const result = await paymentService.confirmPayment(transactionId, providerData, { customerId });
   res.status(200).json({ success: true, data: result });
 }
 

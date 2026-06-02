@@ -21,6 +21,14 @@ export const updateShopStatus = async (req: Request, res: Response) => {
   const body = updateShopStatusSchema.parse(req.body);
 
   const data = await shopsService.updateShopStatus(shopId, body);
+
+  auditLog("admin.shop.status_changed", {
+    userId: req.user?.id,
+    shopId,
+    ...requestContext(req),
+    metadata: { status: body.status },
+  });
+
   res.status(200).json({ success: true, message: "Shop status updated", data });
 };
 

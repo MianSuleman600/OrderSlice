@@ -55,6 +55,24 @@ export const CustomerOrdersRepository = {
     });
   },
 
+  /** Load menu items by id, scoped to a shop, for server-side re-pricing. */
+  async findMenuItemsInTx(tx: Prisma.TransactionClient, shopId: string, menuItemIds: string[]) {
+    if (menuItemIds.length === 0) return [];
+    return tx.menuItem.findMany({
+      where:  { shopId, id: { in: menuItemIds } },
+      select: { id: true, name: true, hasVariants: true, isActive: true, sellingPrice: true },
+    });
+  },
+
+  /** Load variants by id, scoped to a shop, for server-side re-pricing. */
+  async findVariantsInTx(tx: Prisma.TransactionClient, shopId: string, variantIds: string[]) {
+    if (variantIds.length === 0) return [];
+    return tx.variant.findMany({
+      where:  { shopId, id: { in: variantIds } },
+      select: { id: true, menuItemId: true, sizeName: true, isAvailable: true, sellingPrice: true },
+    });
+  },
+
   async createOrderInTx(tx: Prisma.TransactionClient, data: Prisma.OrderCreateInput) {
     return tx.order.create({ data });
   },

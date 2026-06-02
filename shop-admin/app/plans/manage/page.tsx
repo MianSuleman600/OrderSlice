@@ -5,6 +5,17 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, Loader2, Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 
 import { Switch } from '@/components/ui/switch';
@@ -191,14 +202,29 @@ export default function ManagePlansPage() {
                     <Button variant="outline" size="sm" onClick={() => startEdit(plan)}>
                       <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
                     </Button>
-                    <Button variant="destructive" size="sm"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (confirm('Delete this plan?')) deleteMutation.mutate(plan.id as string);
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
-                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="destructive" size="sm" disabled={deleteMutation.isPending}>
+                          <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Delete “{plan.name as string}” plan?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            This permanently deletes the plan definition and cannot be undone.
+                            Shops currently on this plan must be reassigned first, or the
+                            deletion will be rejected.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => deleteMutation.mutate(plan.id as string)}>
+                            Delete plan
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </div>
               </CardHeader>

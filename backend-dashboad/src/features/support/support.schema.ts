@@ -5,6 +5,7 @@ export const createSupportTicketSchema = z.object({
   description: z.string().min(1, "Description is required").max(2000).trim(),
   category: z.enum(["order_issue", "payment_issue", "technical", "account", "other"]).default("other"),
   priority: z.enum(["low", "medium", "high"]).default("medium"),
+  relatedOrderId: z.string().uuid("Invalid order ID").optional(),
 });
 
 export const supportTicketParamsSchema = z.object({

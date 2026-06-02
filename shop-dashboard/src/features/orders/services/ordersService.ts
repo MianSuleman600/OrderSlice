@@ -28,6 +28,8 @@ type BackendOrder = {
   orderType: string;
   paymentType?: string | null;
   totalAmount: number | string;
+  taxAmount?: number | string | null;
+  deliveryFee?: number | string | null;
   notes?: string | null;
   tableNumber?: string | null;
   createdAt: string;
@@ -108,8 +110,8 @@ export const normalizeBackendOrder = (order: BackendOrder): Order => {
       variantKey: item.variantId || undefined,
     })),
     subtotal: order.items.reduce((sum, item) => sum + toNumber(item.subtotal), 0),
-    tax: 0,
-    deliveryFee: 0,
+    tax: toNumber(order.taxAmount),
+    deliveryFee: toNumber(order.deliveryFee),
     discount: 0,
     amount: toNumber(order.totalAmount),
     paymentType: normalizePaymentType(order.paymentType),

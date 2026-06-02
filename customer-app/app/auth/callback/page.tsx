@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 
 export default function AuthCallbackPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<'loading' | 'error'>('loading');
 
   useEffect(() => {
@@ -43,6 +45,7 @@ export default function AuthCallbackPage() {
     // Exchange for backend session
     fetch('/api/v1/customer/auth/social-login', {
       method: 'POST',
+      credentials: 'include', // accept the backend's HttpOnly Set-Cookie
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         provider: 'google',
@@ -54,15 +57,18 @@ export default function AuthCallbackPage() {
     })
       .then(async (res) => {
         if (!res.ok) throw new Error(await res.text());
-        const setCookie = res.headers.get('set-cookie');
-        if (setCookie) document.cookie = setCookie;
+        // The backend sets the session via an HttpOnly Set-Cookie (sent because
+        // credentials are included). We can't (and shouldn't) read or set that
+        // cookie from JS, so we just invalidate the auth-user query to re-fetch
+        // the now-authenticated session, then continue.
+        await queryClient.invalidateQueries({ queryKey: ['auth-user'] });
         router.replace(next);
       })
       .catch((err) => {
         console.error('Backend exchange failed:', err);
         setStatus('error');
       });
-  }, [router]);
+  }, [router, queryClient]);
 
   if (status === 'error') {
     return (

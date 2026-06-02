@@ -10,7 +10,6 @@ import { Toaster } from 'react-hot-toast';
 import SplashScreenGate from '@/src/components/SplashScreenGate';
 import { NotificationProvider } from '@/src/providers/NotificationProvider';
 import { NotificationPermissionPrompt } from '@/src/components/NotificationPermissionPrompt';
-import GroupOrderBar from '@/features/orders/components/GroupOrderBar';
 import './globals.css';
 
 const inter = Inter({
@@ -42,7 +41,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <meta name="theme-color" content="#FF4F18" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <link rel="manifest" href="/manifest.json" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -78,7 +76,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   <NotificationProvider>
                     <LocationProvider>
                       {children}
-                      <GroupOrderBar />
                       <NotificationPermissionPrompt />
                     </LocationProvider>
                   </NotificationProvider>

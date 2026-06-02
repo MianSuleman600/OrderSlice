@@ -363,10 +363,6 @@ export default function HomePageClient() {
                   title="Popular Near You"
                   shops={featured}
                   isLoading={isLoading}
-                  onSeeAll={() => {
-                    // No op for now
-                  }}
-                  seeAllLabel="View all"
                 />
 
                 {/* Quickest section */}
@@ -375,8 +371,6 @@ export default function HomePageClient() {
                     title="Quickest Near You"
                     shops={fastest}
                     isLoading={isLoading}
-                    onSeeAll={() => { }}
-                    seeAllLabel="View all"
                   />
                 </div>
               </motion.div>

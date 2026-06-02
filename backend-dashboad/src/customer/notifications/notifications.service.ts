@@ -185,7 +185,7 @@ class CustomerNotificationsService {
     for (let i = 0; i < customerIds.length; i += batchSize) {
       const batch = customerIds.slice(i, i + batchSize);
       const notificationData = batch.map((customerId) => ({
-        shopId: "",  // system-wide notification, no shop context
+        shopId: null,  // system-wide notification, no shop context
         customerId,
         title,
         message,

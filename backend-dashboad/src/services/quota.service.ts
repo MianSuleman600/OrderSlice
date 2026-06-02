@@ -15,6 +15,10 @@ interface EffectivePlan extends QuotaLimits, PlanFeatures {
   tier: string;
   monthlyOrderLimit: number;
   warningThresholdPct: number;
+  status: string;
+  orderCount: number;
+  /** True while a downgrade grace period is still active. */
+  inGrace: boolean;
 }
 
 export interface UsageEntry {
@@ -53,6 +57,9 @@ export class QuotaService {
       tier: "monthly",
       monthlyOrderLimit: 50,
       warningThresholdPct: 80,
+      status: "active",
+      orderCount: 0,
+      inGrace: false,
     };
 
     if (!sub) {
@@ -60,14 +67,24 @@ export class QuotaService {
       return fallback;
     }
 
-    const planDef = await PlanService.getById(sub.planId);
+    // During a downgrade grace period, the previous (higher) plan's LIMITS stay
+    // effective until gracePeriodUntil, even though planId already points to the
+    // lower plan. Features/limits resolve from the grace plan; the tier label and
+    // billing still reflect the real (new) plan.
+    const now = new Date();
+    const inGrace = Boolean(
+      sub.gracePeriodUntil && sub.gracePlanId && new Date(sub.gracePeriodUntil) > now,
+    );
+    const limitsPlanId = inGrace ? sub.gracePlanId! : sub.planId;
+
+    const planDef = await PlanService.getById(limitsPlanId);
     if (!planDef) {
-      logger.warn({ shopId, planId: sub.planId }, "Plan not found in DB — applying fallback");
-      return fallback;
+      logger.warn({ shopId, planId: limitsPlanId }, "Plan not found in DB — applying fallback");
+      return { ...fallback, status: sub.status, orderCount: sub.orderCount };
     }
 
     return {
-      tier: planDef.id,
+      tier: sub.planId,
       monthlyOrderLimit: planDef.monthlyOrderLimit,
       maxBanners:        sub.maxBanners        ?? planDef.maxBanners,
       maxMenuItems:      sub.maxMenuItems      ?? planDef.maxMenuItems,
@@ -80,7 +97,46 @@ export class QuotaService {
       advancedReports:   sub.featureAdvancedReports   ?? planDef.advancedReports,
       loyaltyProgram:    sub.featureLoyaltyProgram    ?? planDef.loyaltyProgram,
       warningThresholdPct: 80,
+      status: sub.status,
+      orderCount: sub.orderCount,
+      inGrace,
     };
+  }
+
+  /**
+   * Order-time subscription gate (HARD BLOCK + grace).
+   *
+   * - `expired` → blocked (subscription lapsed; renew required).
+   * - `cancelled` → blocked.
+   * - `past_due` → allowed (this IS the grace window before expiry).
+   * - monthly order limit reached (limit !== -1) → blocked.
+   *
+   * Fails OPEN on a DB error so a transient outage never halts the whole shop.
+   */
+  static async assertOrderAllowed(shopId: string): Promise<void> {
+    let plan: EffectivePlan;
+    try {
+      plan = await QuotaService.getEffectivePlan(shopId);
+    } catch (err) {
+      logger.error({ err, shopId }, "Order gate DB error — failing open");
+      return;
+    }
+
+    if (plan.status === "expired" || plan.status === "cancelled") {
+      throw new AppError(
+        `Your subscription is ${plan.status}. Please renew your plan to keep accepting orders.`,
+        403,
+        "SUBSCRIPTION_INACTIVE",
+      );
+    }
+
+    if (plan.monthlyOrderLimit !== -1 && plan.orderCount >= plan.monthlyOrderLimit) {
+      throw new AppError(
+        `You have reached your monthly order limit (${plan.monthlyOrderLimit}) on the ${plan.tier} plan. Upgrade for more.`,
+        403,
+        "ORDER_LIMIT_REACHED",
+      );
+    }
   }
 
   static async assertWithinQuota(

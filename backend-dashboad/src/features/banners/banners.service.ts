@@ -58,6 +58,9 @@ async function assertLinkTargetExists(
 import { QuotaService } from "../../services/quota.service.js";
 import { prisma } from "../../config/prisma.js";
 
+/** Max simultaneously-active banners per shop (mirrors the dashboard UI cap). */
+const MAX_ACTIVE_BANNERS = 3;
+
 class BannersService {
   async createBanner(data: CreateBannerDTO) {
     await assertLinkTargetExists(data.shopId, data.linkType, data.linkId);
@@ -65,6 +68,20 @@ class BannersService {
     return prisma.$transaction(async (tx) => {
       const currentCount = await tx.banner.count({ where: { shopId: data.shopId } });
       await QuotaService.assertWithinQuota(data.shopId, "banners", currentCount, tx);
+
+      if (data.isActive) {
+        const activeCount = await tx.banner.count({
+          where: { shopId: data.shopId, isActive: true },
+        });
+        if (activeCount >= MAX_ACTIVE_BANNERS) {
+          throw new AppError(
+            `You can have at most ${MAX_ACTIVE_BANNERS} active banners. Deactivate one first.`,
+            400,
+            "ACTIVE_BANNER_LIMIT",
+          );
+        }
+      }
+
       return tx.banner.create({ data: buildBannerData(data) as any });
     });
   }
@@ -124,6 +141,20 @@ class BannersService {
     });
 
     await assertLinkTargetExists(parsed.shopId, parsed.linkType, parsed.linkId);
+
+    // Enforce the active-banner cap when activating a previously-inactive banner.
+    if (parsed.isActive && !existing.isActive) {
+      const activeCount = await prisma.banner.count({
+        where: { shopId, isActive: true, id: { not: bannerId } },
+      });
+      if (activeCount >= MAX_ACTIVE_BANNERS) {
+        throw new AppError(
+          `You can have at most ${MAX_ACTIVE_BANNERS} active banners. Deactivate one first.`,
+          400,
+          "ACTIVE_BANNER_LIMIT",
+        );
+      }
+    }
 
     return BannersRepository.update(bannerId, buildBannerData(parsed) as any);
   }

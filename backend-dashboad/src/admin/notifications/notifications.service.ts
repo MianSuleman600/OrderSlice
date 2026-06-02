@@ -23,7 +23,7 @@ class AdminNotificationsService {
       referenceId: notification.referenceId,
       referenceType: notification.referenceType,
       shopId: notification.shopId,
-      shopName: notification.shop.profile?.shopName ?? "Unnamed shop",
+      shopName: notification.shop?.profile?.shopName ?? "Unnamed shop",
     }));
   }
 

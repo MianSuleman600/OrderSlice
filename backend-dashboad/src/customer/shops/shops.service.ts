@@ -11,8 +11,15 @@ class CustomerShopService {
    * List all active shops with their public profiles.
    * No auth required — this is the customer discovery feed.
    */
-  async listShops(query: { search?: string; cuisineType?: string }) {
+  async listShops(query: {
+    search?: string;
+    cuisineType?: string;
+    limit?: number;
+    offset?: number;
+  }) {
     const { search, cuisineType } = query;
+    const limit  = query.limit  ?? 20;
+    const offset = query.offset ?? 0;
 
     // Build profile filter separately to satisfy exactOptionalPropertyTypes
     const profileFilter: Record<string, unknown> = { isNot: null };
@@ -27,7 +34,12 @@ class CustomerShopService {
       profileFilter.cuisineType = { contains: cuisineType, mode: "insensitive" };
     }
 
-    return CustomerShopsRepository.findActiveShops(profileFilter);
+    const [shops, total] = await CustomerShopsRepository.findActiveShops(profileFilter, {
+      skip: offset,
+      take: limit,
+    });
+
+    return { shops, pagination: { limit, offset, total } };
   }
 
   /**

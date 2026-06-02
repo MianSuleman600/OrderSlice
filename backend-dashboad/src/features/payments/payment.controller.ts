@@ -3,9 +3,20 @@ import { prisma } from "../../config/prisma.js";
 import paymentService from "./payment.service.js";
 import { PaymentRepository } from "./payment.repository.js";
 import { AppError } from "../../utils/AppError.js";
+import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 const VALID_PROVIDERS: PaymentGatewayProvider[] = ["jazzcash", "easypaisa"];
+
+/**
+ * Business timezone for analytics bucketing. Defaults to Pakistan (Asia/Karachi).
+ * Validated against an IANA-style pattern as defence-in-depth (it is also bound
+ * as a query parameter, never string-interpolated into SQL).
+ */
+const ANALYTICS_TIMEZONE = (() => {
+  const tz = process.env.APP_TIMEZONE?.trim();
+  return tz && /^[A-Za-z_]+\/[A-Za-z0-9_+\-/]+$/.test(tz) ? tz : "Asia/Karachi";
+})();
 
 function parseProvider(provider: string): PaymentGatewayProvider {
   if (!VALID_PROVIDERS.includes(provider as PaymentGatewayProvider)) {
@@ -40,25 +51,34 @@ export async function createOrderPayment(req: Request, res: Response) {
 export async function confirmPayment(req: Request, res: Response) {
   const transactionId = req.params.transactionId as string;
   const providerData = req.body;
+  const shopId = req.shopId;
+  if (!shopId) throw new AppError("Missing shop context", 400);
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 
-  const result = await paymentService.confirmPayment(transactionId, providerData);
+  const result = await paymentService.confirmPayment(transactionId, providerData, { shopId });
   res.status(200).json({ success: true, data: result });
 }
 
 export async function refundPayment(req: Request, res: Response) {
   const transactionId = req.params.transactionId as string;
   const { amount } = req.body;
+  const shopId = req.shopId;
+  if (!shopId) throw new AppError("Missing shop context", 400);
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 
-  const result = await paymentService.refundPayment(transactionId, amount);
+  const result = await paymentService.refundPayment(transactionId, amount, shopId);
   res.status(200).json({ success: true, data: result });
 }
 
 export async function getTransaction(req: Request, res: Response) {
   const transactionId = req.params.transactionId as string;
+  const shopId = req.shopId;
+  if (!shopId) throw new AppError("Missing shop context", 400);
   const transaction = await PaymentRepository.getTransaction(transactionId);
-  if (!transaction) throw new AppError("Transaction not found", 404);
+  // 404 (not 403) on cross-tenant access so we don't leak existence.
+  if (!transaction || transaction.shopId !== shopId) {
+    throw new AppError("Transaction not found", 404);
+  }
   res.status(200).json({ success: true, data: transaction });
 }
 
@@ -211,7 +231,11 @@ export async function getAllTransactionsAdmin(req: Request, res: Response) {
 
 export async function getAllPayoutsAdmin(req: Request, res: Response) {
   const status = req.query.status as string | undefined;
-  const payouts = await PaymentRepository.listPayouts(undefined, { status: status as string });
+  const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
+  const payouts = await PaymentRepository.listPayouts(undefined, {
+    status: status as string,
+    limit,
+  });
   res.status(200).json({ success: true, data: payouts });
 }
 
@@ -220,6 +244,18 @@ export async function processPayoutAdmin(req: Request, res: Response) {
   if (!payoutId) throw new AppError("Payout ID required", 400);
 
   const result = await paymentService.processPayout(payoutId);
+
+  // Audit: marking money as paid is the most sensitive admin action.
+  auditLog("admin.payout.processed", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: {
+      payoutId,
+      shopId: result?.shopId,
+      amount: result?.amount != null ? Number(result.amount) : undefined,
+    },
+  });
+
   res.status(200).json({ success: true, data: result });
 }
 
@@ -234,39 +270,46 @@ export async function getDashboardAnalytics(req: Request, res: Response) {
   since.setDate(since.getDate() - days);
   since.setHours(0, 0, 0, 0);
 
-  const revenueAgg = await prisma.order.groupBy({
-    by: ["createdAt"],
-    where: {
-      shopId,
-      createdAt: { gte: since },
-      status: { not: "cancelled" },
-    },
-    _sum: { totalAmount: true },
-    _count: { id: true },
-  });
+  // All day/hour bucketing is done in the shop's business timezone so the trend,
+  // heatmap and summary always reconcile. createdAt is stored as a naive UTC
+  // timestamp, so we re-interpret it as UTC then convert to the business zone.
+  const tz = ANALYTICS_TIMEZONE;
+
+  // ── Daily revenue + order count (aggregated in SQL, in business tz) ──────
+  const dailyRows = await prisma.$queryRaw<
+    Array<{ day: string; revenue: number; orders: bigint }>
+  >`
+    SELECT to_char(date_trunc('day', "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${tz}), 'YYYY-MM-DD') AS day,
+           COALESCE(SUM("totalAmount"), 0)::float8 AS revenue,
+           COUNT(*) AS orders
+    FROM "Order"
+    WHERE "shopId" = ${shopId}
+      AND "createdAt" >= ${since}
+      AND "status" <> 'cancelled'
+    GROUP BY day
+    ORDER BY day ASC
+  `;
 
   const dailyMap = new Map<string, { revenue: number; orders: number }>();
+  for (const row of dailyRows) {
+    dailyMap.set(row.day, { revenue: Number(row.revenue), orders: Number(row.orders) });
+  }
+
+  // Fill missing days with zeros so the chart has a continuous x-axis.
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const revenueTrend: Array<{ date: string; revenue: number; orders: number }> = [];
   for (let i = 0; i < days; i++) {
     const d = new Date(since);
     d.setDate(d.getDate() + i);
-    const key = d.toISOString().slice(0, 10);
-    dailyMap.set(key, { revenue: 0, orders: 0 });
+    const key = fmt.format(d); // YYYY-MM-DD in business tz
+    const v = dailyMap.get(key) ?? { revenue: 0, orders: 0 };
+    revenueTrend.push({ date: key, revenue: v.revenue, orders: v.orders });
   }
-  for (const row of revenueAgg) {
-    const key = row.createdAt.toISOString().slice(0, 10);
-    if (dailyMap.has(key)) {
-      dailyMap.set(key, {
-        revenue: Number(row._sum.totalAmount ?? 0),
-        orders: row._count.id,
-      });
-    }
-  }
-
-  const revenueTrend = Array.from(dailyMap.entries()).map(([date, v]) => ({
-    date,
-    revenue: v.revenue,
-    orders: v.orders,
-  }));
 
   const topItemsRaw = await prisma.orderItem.groupBy({
     by: ["name"],
@@ -284,24 +327,27 @@ export async function getDashboardAnalytics(req: Request, res: Response) {
     revenue: Number(item._sum.subtotal ?? 0),
   }));
 
-  const ordersWithHour = await prisma.order.findMany({
-    where: {
-      shopId,
-      createdAt: { gte: since },
-      status: { not: "cancelled" },
-    },
-    select: { createdAt: true },
-  });
+  // ── Peak hours heatmap (day-of-week × hour, aggregated in SQL, business tz) ──
+  const hourRows = await prisma.$queryRaw<
+    Array<{ dow: number; hour: number; count: bigint }>
+  >`
+    SELECT EXTRACT(DOW  FROM "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${tz})::int AS dow,
+           EXTRACT(HOUR FROM "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${tz})::int AS hour,
+           COUNT(*) AS count
+    FROM "Order"
+    WHERE "shopId" = ${shopId}
+      AND "createdAt" >= ${since}
+      AND "status" <> 'cancelled'
+    GROUP BY dow, hour
+  `;
 
   const DAYS_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const hourCounts: number[] = new Array(7 * 24).fill(0);
-
-  for (const row of ordersWithHour) {
-    const dayIdx = row.createdAt.getDay();
-    const hour = row.createdAt.getHours();
+  for (const row of hourRows) {
+    const dayIdx = Number(row.dow);
+    const hour = Number(row.hour);
     if (dayIdx >= 0 && dayIdx <= 6 && hour >= 0 && hour <= 23) {
-      const idx = dayIdx * 24 + hour;
-      hourCounts[idx] = (hourCounts[idx] ?? 0) + 1;
+      hourCounts[dayIdx * 24 + hour] = Number(row.count);
     }
   }
 

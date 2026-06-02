@@ -38,6 +38,10 @@ export interface StatusResult {
 export interface VerifyParams {
   gatewayTxnId: string;
   rawData: Record<string, string>;
+  /** Exact raw request body bytes (string) — required for HMAC verification. */
+  rawBody?: string;
+  /** Signature supplied by the gateway (e.g. X-Signature header). */
+  signature?: string;
 }
 
 export interface PaymentGatewayAdapter {

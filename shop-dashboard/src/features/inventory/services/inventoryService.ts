@@ -158,11 +158,84 @@ const stripUnsafeStockFields = (data: InventoryItemUpdateFormData): InventoryIte
   return safeData;
 };
 
+export interface InventoryItemsPage {
+  items: InventoryItem[];
+  nextCursor: string | null;
+}
+
+export interface InventoryStatsSummary {
+  totalItems: number;
+  inStock: number;
+  lowStock: number;
+  outOfStock: number;
+  totalStockValue: number;
+}
+
+export interface ForecastEntry {
+  id: string;
+  name: string;
+  sku: string;
+  currentStock: number;
+  reorderPoint: number;
+  parLevel: number;
+  dailyConsumption: number;
+  estimatedDaysRemaining: number | null;
+  suggestedReorder: number;
+}
+
 export const inventoryService = {
-  getInventoryItems: async (shopId: string, filters?: InventoryFilters): Promise<InventoryItem[]> => {
-    const response = await apiClient.get('/inventory/items', { params: mapFiltersToApiParams(filters) });
-    const payload = unwrapData<{ items: unknown[] }>(response.data);
-    return Array.isArray(payload.items) ? payload.items.map(normalizeInventoryItem) : [];
+  getInventoryItems: async (
+    shopId: string,
+    filters?: InventoryFilters,
+    cursor?: string,
+    limit?: number
+  ): Promise<InventoryItemsPage> => {
+    const response = await apiClient.get('/inventory/items', {
+      params: {
+        ...mapFiltersToApiParams(filters),
+        ...(cursor ? { cursor } : {}),
+        ...(limit ? { limit } : {}),
+      },
+    });
+    const payload = unwrapData<{ items?: unknown[]; nextCursor?: string | null }>(response.data);
+    return {
+      items: Array.isArray(payload.items) ? payload.items.map(normalizeInventoryItem) : [],
+      nextCursor: payload.nextCursor ?? null,
+    };
+  },
+
+  /** Shop-wide inventory stats from the authoritative backend endpoint (not the
+   *  paginated/filtered list), so headline counts are always accurate. */
+  getInventoryStats: async (): Promise<InventoryStatsSummary> => {
+    const response = await apiClient.get('/inventory/stats');
+    const p = unwrapData<Record<string, unknown>>(response.data);
+    return {
+      totalItems: toNumber(p.totalItems),
+      inStock: toNumber(p.inStock),
+      lowStock: toNumber(p.lowStock),
+      outOfStock: toNumber(p.outOfStock),
+      totalStockValue: toNumber(p.totalStockValue),
+    };
+  },
+
+  /** Consumption-based forecast (avg daily usage from real consumption
+   *  movements). estimatedDaysRemaining is null when there's no recent usage. */
+  getInventoryForecast: async (): Promise<ForecastEntry[]> => {
+    const response = await apiClient.get('/inventory/forecast');
+    const rows = unwrapData<unknown[]>(response.data);
+    return Array.isArray(rows)
+      ? rows.map((r: any) => ({
+          id: String(r.id),
+          name: String(r.name ?? ''),
+          sku: String(r.sku ?? ''),
+          currentStock: toNumber(r.currentStock),
+          reorderPoint: toNumber(r.reorderPoint),
+          parLevel: toNumber(r.parLevel),
+          dailyConsumption: toNumber(r.dailyConsumption),
+          estimatedDaysRemaining: r.estimatedDaysRemaining == null ? null : toNumber(r.estimatedDaysRemaining),
+          suggestedReorder: toNumber(r.suggestedReorder),
+        }))
+      : [];
   },
 
   getInventoryMovements: async (shopId: string, itemId?: string): Promise<InventoryMovement[]> => {

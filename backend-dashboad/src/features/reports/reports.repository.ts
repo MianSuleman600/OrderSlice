@@ -1,5 +1,9 @@
 import { prisma } from "../../config/prisma.js";
 
+// Hard cap on rows pulled into a single CSV export to bound memory. The newest
+// REPORT_ROW_CAP rows are returned; callers note when truncation may apply.
+export const REPORT_ROW_CAP = 10_000;
+
 export const OwnerReportsRepository = {
   async countOrders(shopId: string) { return prisma.order.count({ where: { shopId } }); },
   async countDeliveredOrders(shopId: string) { return prisma.order.count({ where: { shopId, status: "delivered" } }); },
@@ -10,11 +14,12 @@ export const OwnerReportsRepository = {
     return prisma.order.findMany({
       where:   { shopId, status: "delivered" },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 
   async findInventoryItems(shopId: string) {
-    return prisma.inventoryItem.findMany({ where: { shopId }, orderBy: { updatedAt: "desc" } });
+    return prisma.inventoryItem.findMany({ where: { shopId }, orderBy: { updatedAt: "desc" }, take: REPORT_ROW_CAP });
   },
 
   async findOrdersWithCustomer(shopId: string) {
@@ -22,6 +27,7 @@ export const OwnerReportsRepository = {
       where: { shopId },
       include: { customer: { include: { profile: true } } },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 
@@ -30,6 +36,7 @@ export const OwnerReportsRepository = {
       where: { shopId, paymentType: { not: null } },
       include: { customer: { include: { profile: true } } },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 };

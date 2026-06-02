@@ -116,9 +116,8 @@ export function useConfirmLeadAndInvite() {
       };
     }) => apiPost<ConfirmInviteResponse>(`/leads/${leadId}/confirm-invite`, data),
     onSuccess: (result) => {
-      toast.success('Plan confirmed & invite sent!');
       navigator.clipboard.writeText(result.invite.inviteUrl);
-      toast.success('Invite URL copied to clipboard!');
+      toast.success('Plan confirmed & invite sent — URL copied to clipboard');
       queryClient.invalidateQueries({ queryKey: ['leads'] });
       queryClient.invalidateQueries({ queryKey: ['invites'] });
       return result;

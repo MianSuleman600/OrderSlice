@@ -2,45 +2,98 @@ import { AdminFinanceRepository } from "./finance.repository.js";
 import { toNumber } from "../shared/admin.utils.js";
 import { prisma } from "../../config/prisma.js";
 
+type SettlementStatus = "pending" | "processing" | "paid" | "failed";
+
 class AdminFinanceService {
   async getFinanceHub(dateFrom?: string, dateTo?: string, shopId?: string) {
-    const where: Record<string, unknown> = { status: "delivered" };
-    if (dateFrom || dateTo) {
-      const createdAt: Record<string, Date> = {};
-      if (dateFrom) createdAt.gte = new Date(dateFrom);
-      if (dateTo) createdAt.lte = new Date(dateTo);
-      where.createdAt = createdAt;
+    const from = dateFrom ? new Date(dateFrom) : undefined;
+    const to = dateTo ? new Date(dateTo) : undefined;
+    const opts = { shopId, dateFrom: from, dateTo: to };
+
+    // All figures below come from REAL tables aggregated in SQL:
+    //  - gross revenue  -> succeeded PaymentTransactions (+ delivered cash orders)
+    //  - settlement state -> PayoutRequest records (not order age)
+    const [txnByShop, cashByShop, payoutByShopStatus, lastPayoutByShop] = await Promise.all([
+      AdminFinanceRepository.sumSucceededTransactionsByShop(opts),
+      AdminFinanceRepository.sumDeliveredCashOrdersByShop(opts),
+      AdminFinanceRepository.sumPayoutsByShopAndStatus({ shopId }),
+      AdminFinanceRepository.latestProcessedPayoutByShop({ shopId }),
+    ]);
+
+    // Per-shop accumulator keyed by shopId.
+    type ShopAgg = {
+      gross: number;
+      orders: number;
+      paidOut: number; // completed payouts
+      pendingPayout: number; // pending + processing payouts
+      hasFailedPayout: boolean;
+      lastPayoutAt: Date | null;
+    };
+    const byShop = new Map<string, ShopAgg>();
+    const ensure = (id: string): ShopAgg => {
+      let agg = byShop.get(id);
+      if (!agg) {
+        agg = { gross: 0, orders: 0, paidOut: 0, pendingPayout: 0, hasFailedPayout: false, lastPayoutAt: null };
+        byShop.set(id, agg);
+      }
+      return agg;
+    };
+
+    for (const row of txnByShop) {
+      const agg = ensure(row.shopId);
+      agg.gross += toNumber(row._sum.amount ?? 0);
+      agg.orders += row._count._all;
+    }
+    for (const row of cashByShop) {
+      const agg = ensure(row.shopId);
+      agg.gross += toNumber(row._sum.totalAmount ?? 0);
+      agg.orders += row._count._all;
+    }
+    for (const row of payoutByShopStatus) {
+      const agg = ensure(row.shopId);
+      const amount = toNumber(row._sum.amount ?? 0);
+      if (row.status === "completed") agg.paidOut += amount;
+      else if (row.status === "pending" || row.status === "processing") agg.pendingPayout += amount;
+      else if (row.status === "failed") agg.hasFailedPayout = true;
+    }
+    for (const row of lastPayoutByShop) {
+      const agg = ensure(row.shopId);
+      agg.lastPayoutAt = row._max.processedAt ?? null;
     }
 
-    const shopsWhere: Record<string, unknown> = {};
-    if (shopId) shopsWhere.id = shopId;
+    const nameRows = await AdminFinanceRepository.findShopNames([...byShop.keys()]);
+    const nameById = new Map(nameRows.map((r) => [r.id, r.profile?.shopName ?? "Unnamed shop"]));
 
-    const shops = await AdminFinanceRepository.findShopsWithDeliveredOrders(where, shopsWhere);
+    // Derive REAL settlement status from PayoutRequest state, never from order age.
+    const deriveStatus = (agg: ShopAgg): SettlementStatus => {
+      if (agg.pendingPayout > 0) return "processing"; // money queued/in-flight to the shop
+      if (agg.paidOut > 0) return "paid"; // at least one completed payout, nothing outstanding
+      if (agg.hasFailedPayout) return "failed";
+      return "pending"; // revenue earned but no payout requested yet
+    };
 
-    const settlements = shops
-      .map((shop) => {
-        const totalAmount = shop.orders.reduce((sum, order) => sum + toNumber(order.totalAmount), 0);
-        const orders = shop.orders.length;
-        const latestOrderAt = shop.orders.reduce<Date | null>((latest, order) => {
-          if (latest == null || order.createdAt > latest) return order.createdAt;
-          return latest;
-        }, null);
-        const ageMs = latestOrderAt ? Date.now() - latestOrderAt.getTime() : 0;
-
-        return {
-          id: `SET-${shop.id.slice(0, 8).toUpperCase()}`,
-          period: dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : "Lifetime",
-          shopName: shop.profile?.shopName ?? "Unnamed shop",
-          totalAmount: Number(totalAmount.toFixed(2)),
-          orders,
-          status: totalAmount === 0 ? "pending" : ageMs > 7 * 24 * 60 * 60 * 1000 ? "paid" : ageMs > 2 * 24 * 60 * 60 * 1000 ? "processing" : "pending",
-        };
-      })
+    const settlements = [...byShop.entries()]
+      .map(([id, agg]) => ({
+        id: `SET-${id.slice(0, 8).toUpperCase()}`,
+        period: dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : "Lifetime",
+        shopName: nameById.get(id) ?? "Unnamed shop",
+        totalAmount: Number(agg.gross.toFixed(2)),
+        orders: agg.orders,
+        status: deriveStatus(agg),
+      }))
       .filter((row) => row.totalAmount > 0)
       .sort((a, b) => b.totalAmount - a.totalAmount);
 
+    const aggregates = [...byShop.values()];
+    const totalGrossSales = aggregates.reduce((sum, a) => sum + a.gross, 0);
+    const totalOrders = aggregates.reduce((sum, a) => sum + a.orders, 0);
+    // Real pending payouts = sum of pending/processing PayoutRequest amounts.
+    const totalPendingPayouts = aggregates.reduce((sum, a) => sum + a.pendingPayout, 0);
+    // Real settled shops = shops with a completed payout and nothing outstanding.
+    const paidSettlements = aggregates.filter((a) => a.paidOut > 0 && a.pendingPayout === 0).length;
+
     const subscriptions = await prisma.subscription.findMany({
-      where: { status: "active" },
+      where: { status: "active", ...(shopId ? { shopId } : {}) },
       select: { amount: true, planId: true, billingInterval: true },
     });
 
@@ -49,12 +102,10 @@ class AdminFinanceService {
 
     return {
       summary: {
-        totalGrossSales: Number(settlements.reduce((sum, row) => sum + row.totalAmount, 0).toFixed(2)),
-        totalOrders: settlements.reduce((sum, row) => sum + row.orders, 0),
-        totalPendingPayouts: Number(
-          settlements.filter((row) => row.status === "pending" || row.status === "processing").reduce((sum, row) => sum + row.totalAmount, 0).toFixed(2),
-        ),
-        paidSettlements: settlements.filter((row) => row.status === "paid").length,
+        totalGrossSales: Number(totalGrossSales.toFixed(2)),
+        totalOrders,
+        totalPendingPayouts: Number(totalPendingPayouts.toFixed(2)),
+        paidSettlements,
         subscriptionRevenue: Number(subscriptionRevenue.toFixed(2)),
         activeSubscriptions,
       },

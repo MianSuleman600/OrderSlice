@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useOrders } from '@/features/orders/hooks/useOrders';
 import { ClipboardList, ChevronRight, ShoppingBag, Package, Clock, XCircle } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import { ORDER_STATUS_LABELS } from '@/features/orders/types';
 import type { OrderStatus } from '@/features/orders/types';
 import EmptyState from '@/src/components/EmptyState';
@@ -19,13 +19,13 @@ const PAYMENT_TYPE_LABELS: Record<string, string> = {
 };
 
 const STATUS_STYLES: Record<OrderStatus, { bg: string; dot: string }> = {
-  new:        { bg: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
-  accepted:   { bg: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500' },
-  preparing:  { bg: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
-  ready:      { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
-  dispatched: { bg: 'bg-violet-50 text-violet-700 border-violet-200', dot: 'bg-violet-500' },
-  delivered:  { bg: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-500' },
-  cancelled:  { bg: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
+  new:        { bg: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900', dot: 'bg-blue-500' },
+  accepted:   { bg: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900', dot: 'bg-sky-500' },
+  preparing:  { bg: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900', dot: 'bg-amber-500' },
+  ready:      { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900', dot: 'bg-emerald-500' },
+  dispatched: { bg: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900', dot: 'bg-violet-500' },
+  delivered:  { bg: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900', dot: 'bg-green-500' },
+  cancelled:  { bg: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900', dot: 'bg-red-500' },
 };
 
 function formatDate(dateStr: string) {
@@ -61,7 +61,7 @@ export default function OrdersPage() {
   const pastOrders = orders.filter((o) => ['delivered', 'cancelled'].includes(o.status));
 
   return (
-    <div className="min-h-screen bg-neutral-50 flex flex-col">
+    <div className="min-h-screen bg-background flex flex-col">
       <CustomerNavbar />
       <RequireAuth
         gateIcon={ClipboardList}
@@ -71,8 +71,8 @@ export default function OrdersPage() {
         <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-5 sm:px-6">
           {/* Header */}
           <div className="mb-6">
-            <h1 className="text-2xl font-bold text-neutral-900">My Orders</h1>
-            <p className="mt-1 text-sm text-neutral-500">
+            <h1 className="text-2xl font-bold text-foreground">My Orders</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
               {orders.length > 0
                 ? `${orders.length} order${orders.length !== 1 ? 's' : ''} total`
                 : 'Track and manage your orders'}
@@ -82,19 +82,19 @@ export default function OrdersPage() {
           {isLoading ? (
             <div className="space-y-3" role="status" aria-label="Loading orders">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="animate-pulse rounded-2xl border border-neutral-100 bg-white p-4">
+                <div key={i} className="animate-pulse rounded-2xl border border-border bg-card p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1 space-y-3">
                       <div className="flex items-center gap-2">
-                        <div className="h-4 w-32 rounded bg-neutral-200" />
-                        <div className="h-5 w-16 rounded-full bg-neutral-200" />
+                        <div className="h-4 w-32 rounded bg-muted" />
+                        <div className="h-5 w-16 rounded-full bg-muted" />
                       </div>
-                      <div className="h-3 w-40 rounded bg-neutral-100" />
-                      <div className="h-3 w-56 rounded bg-neutral-100" />
+                      <div className="h-3 w-40 rounded bg-muted/60" />
+                      <div className="h-3 w-56 rounded bg-muted/60" />
                     </div>
                     <div className="flex flex-col items-end gap-2">
-                      <div className="h-4 w-16 rounded bg-neutral-200" />
-                      <div className="h-4 w-4 rounded bg-neutral-100" />
+                      <div className="h-4 w-16 rounded bg-muted" />
+                      <div className="h-4 w-4 rounded bg-muted/60" />
                     </div>
                   </div>
                 </div>
@@ -108,7 +108,7 @@ export default function OrdersPage() {
               action={
                 <Link
                   href="/"
-                  className="inline-flex items-center gap-2 rounded-full bg-orange-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600"
+                  className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90"
                 >
                   Browse Shops
                 </Link>
@@ -119,7 +119,7 @@ export default function OrdersPage() {
               {/* Active Orders */}
               {activeOrders.length > 0 && (
                 <section>
-                  <h2 className="mb-3 text-sm font-semibold text-neutral-500">
+                  <h2 className="mb-3 text-sm font-semibold text-muted-foreground">
                     Active Orders ({activeOrders.length})
                   </h2>
                   <div className="space-y-3">
@@ -133,7 +133,7 @@ export default function OrdersPage() {
               {/* Past Orders */}
               {pastOrders.length > 0 && (
                 <section>
-                  <h2 className="mb-3 text-sm font-semibold text-neutral-500">
+                  <h2 className="mb-3 text-sm font-semibold text-muted-foreground">
                     Past Orders ({pastOrders.length})
                   </h2>
                   <div className="space-y-3">
@@ -171,41 +171,41 @@ function OrderCard({ order }: {
   return (
     <Link
       href={`/orders/${order.id}`}
-      className="group block rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm transition hover:border-orange-200 hover:shadow-md"
+      className="group block rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:border-primary/40 hover:shadow-md"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="truncate text-[15px] font-bold text-neutral-900">
+            <p className="truncate text-[15px] font-bold text-foreground">
               {order.shop?.profile?.shopName ?? 'Shop'}
             </p>
             <StatusBadge status={order.status} />
           </div>
-          <p className="mt-1.5 text-sm text-neutral-500">
+          <p className="mt-1.5 text-sm text-muted-foreground">
             {formatDate(order.createdAt)} at {formatTime(order.createdAt)}
           </p>
-          <p className="mt-1 truncate text-sm text-neutral-400">
+          <p className="mt-1 truncate text-sm text-muted-foreground/80">
             {order.items.map((i) => i.name).join(', ')}
           </p>
         </div>
         <div className="flex flex-col items-end gap-2">
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-semibold text-neutral-400">
+            <span className="text-[10px] font-semibold text-muted-foreground">
               {PAYMENT_TYPE_LABELS[order.paymentType ?? ''] ?? order.paymentType}
             </span>
             {isGatewayPayment && (
               <span className={cn(
                 'rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase',
-                isPaid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                isPaid ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
               )}>
                 {isPaid ? 'Paid' : 'Pending'}
               </span>
             )}
           </div>
-          <p className="text-sm font-bold text-orange-600">
-            Rs. {Number(order.totalAmount).toLocaleString()}
+          <p className="text-sm font-bold text-primary">
+            {formatCurrency(order.totalAmount)}
           </p>
-          <ChevronRight className="h-4 w-4 text-neutral-300 transition group-hover:translate-x-0.5 group-hover:text-orange-400" />
+          <ChevronRight className="h-4 w-4 text-muted-foreground/50 transition group-hover:translate-x-0.5 group-hover:text-primary" />
         </div>
       </div>
     </Link>

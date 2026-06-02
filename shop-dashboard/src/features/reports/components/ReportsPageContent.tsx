@@ -6,7 +6,8 @@ import { PlanFeatureGate } from '@/components/PlanFeatureGate';
 import { Button } from '@/components/ui/button';
 import { useReports } from '@/src/features/reports/hooks/useReports';
 import { reportsService } from '@/src/features/reports/services/reportsService';
-import { createReportCsv, filterReports, getReportStats } from '@/src/features/reports/utils/reportsLogic';
+import { filterReports, getReportStats } from '@/src/features/reports/utils/reportsLogic';
+import toast from 'react-hot-toast';
 import { ReportFilters, ReportLevel, ReportRecord, ReportStatus, ReportType } from '@/src/features/reports/types';
 import { cn } from '@/lib/utils';
 
@@ -21,8 +22,7 @@ const TYPE_OPTIONS: { value: ReportFilters['type']; label: string; color: string
 const STATUS_OPTIONS: { value: ReportFilters['status']; label: string; color: string }[] = [
   { value: 'all', label: 'All Status', color: 'bg-muted text-muted-foreground' },
   { value: 'ready', label: 'Ready', color: 'bg-emerald-500/10 text-emerald-600' },
-  { value: 'processing', label: 'Processing', color: 'bg-amber-500/10 text-amber-600' },
-  { value: 'failed', label: 'Failed', color: 'bg-red-500/10 text-red-600' },
+  { value: 'empty', label: 'Empty', color: 'bg-muted text-muted-foreground' },
 ];
 
 const TYPE_LABEL: Record<ReportType, string> = {
@@ -34,8 +34,7 @@ const TYPE_LABEL: Record<ReportType, string> = {
 
 const STATUS_STYLE: Record<ReportStatus, string> = {
   ready: 'bg-primary/10 text-primary border-primary/20',
-  processing: 'bg-tertiary text-tertiary-foreground border-border',
-  failed: 'bg-destructive/10 text-destructive border-destructive/20',
+  empty: 'bg-muted text-muted-foreground border-border',
 };
 
 function saveCsv(filename: string, content: string) {
@@ -106,7 +105,7 @@ function LevelSelector({ value, onChange }: { value: ReportLevel; onChange: (val
   );
 }
 
-function StatCard({ label, value, icon: Icon }: { label: string; value: number; icon: ElementType }) {
+function StatCard({ label, value, icon: Icon }: { label: string; value: number | string; icon: ElementType }) {
   return (
     <article className="group rounded-2xl border border-border bg-card p-5 transition-all hover:shadow-md">
       <div className="flex items-center justify-between gap-3">
@@ -145,13 +144,9 @@ function ReportCards({ reports, onDownload }: { reports: ReportRecord[]; onDownl
               <p className="text-[10px] font-bold uppercase text-muted-foreground">Period</p>
               <p className="font-semibold text-foreground">{report.periodLabel}</p>
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 text-right">
               <p className="text-[10px] font-bold uppercase text-muted-foreground">Data</p>
               <p className="font-semibold text-foreground">{report.rows} rows</p>
-            </div>
-            <div className="space-y-0.5 text-right">
-              <p className="text-[10px] font-bold uppercase text-muted-foreground">Size</p>
-              <p className="font-semibold text-foreground">{report.fileSizeKb} KB</p>
             </div>
           </div>
           <Button
@@ -249,9 +244,14 @@ export function ReportsPageContent() {
     try {
       const blob = await reportsService.downloadReport(record.type);
       const text = await blob.text();
-      saveCsv(`${record.id.toLowerCase()}.csv`, text || createReportCsv(record));
+      if (!text) {
+        toast('This report has no data to export yet.');
+        return;
+      }
+      saveCsv(`${record.id.toLowerCase()}.csv`, text);
     } catch {
-      saveCsv(`${record.id.toLowerCase()}.csv`, createReportCsv(record));
+      // Surface the failure instead of silently downloading fabricated data.
+      toast.error('Failed to generate report. Please try again.');
     }
   };
 
@@ -290,8 +290,8 @@ export function ReportsPageContent() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total Reports" value={stats.total} icon={FileBarChart2} />
         <StatCard label="Ready" value={stats.ready} icon={ArrowDownToLine} />
-        <StatCard label="Processing" value={stats.processing} icon={FileClock} />
-        <StatCard label="Failed" value={stats.failed} icon={ChartPie} />
+        <StatCard label="Empty" value={stats.empty} icon={FileClock} />
+        <StatCard label="Total Rows" value={stats.totalRows.toLocaleString()} icon={ChartPie} />
       </div>
 
       <div className="space-y-6 rounded-2xl border border-border bg-card p-5 shadow-sm">

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Save, Trash2, Clock, CheckCircle, XCircle, AlertTriangle, Ban } from 'lucide-react';
+import { Loader2, Save, Trash2, Clock, CheckCircle, XCircle, AlertTriangle, Ban, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -48,6 +48,18 @@ type ShopSub = {
   };
 };
 
+type Pagination = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+type SubscriptionsResponse = {
+  subscriptions: ShopSub[];
+  pagination: Pagination;
+};
+
 type PlanDef = {
   id: string;
   name: string;
@@ -78,11 +90,16 @@ export default function SubscriptionsPage() {
   const [action, setAction] = useState<'limits' | 'grace' | 'cancel' | null>(null);
   const [graceDays, setGraceDays] = useState(7);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
 
-  const { data: subscriptions, isLoading, isError } = useQuery<ShopSub[]>({
-    queryKey: ['subscriptions'],
-    queryFn: () => apiGet<ShopSub[]>('/subscriptions'),
+  const { data, isLoading, isError } = useQuery<SubscriptionsResponse>({
+    queryKey: ['subscriptions', page, limit],
+    queryFn: () => apiGet<SubscriptionsResponse>('/subscriptions', { page, limit }),
   });
+
+  const subscriptions = data?.subscriptions;
+  const pagination = data?.pagination;
 
   const { data: plans } = useQuery<PlanDef[]>({
     queryKey: ['plan-definitions'],
@@ -294,6 +311,48 @@ export default function SubscriptionsPage() {
                 })}
               </TableBody>
             </Table>
+
+            {pagination && pagination.total > 0 && (
+              <div className="flex items-center justify-between border-t p-4">
+                <p className="text-sm text-muted-foreground">
+                  Showing {(pagination.page - 1) * pagination.limit + 1}
+                  &ndash;
+                  {Math.min(pagination.page * pagination.limit, pagination.total)}
+                  {' '}of{' '}
+                  {pagination.total} subscriptions
+                </p>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={limit}
+                    onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}
+                    className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                  >
+                    <option value={25}>25 / page</option>
+                    <option value={50}>50 / page</option>
+                    <option value={100}>100 / page</option>
+                  </select>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="h-4 w-4" /> Prev
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    Page {pagination.page} of {pagination.totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page >= pagination.totalPages}
+                    onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                  >
+                    Next <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

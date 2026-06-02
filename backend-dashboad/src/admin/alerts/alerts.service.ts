@@ -82,15 +82,19 @@ class AdminAlertsService {
           shopName: order.shop.profile?.shopName ?? "Unnamed shop",
         } as Prisma.InputJsonValue,
       })),
-      ...inventoryNotifications.map((notification) => ({
-        type: "low_stock" as const,
-        severity: notification.type === "error" ? "high" as const : "medium" as const,
-        shopId: notification.shopId,
-        title: notification.title,
-        message: notification.message,
-        sourceRefType: "inventory_notification",
-        sourceRefId: notification.id,
-      })),
+      ...inventoryNotifications
+        .filter((notification): notification is typeof notification & { shopId: string } =>
+          notification.shopId !== null,
+        )
+        .map((notification) => ({
+          type: "low_stock" as const,
+          severity: notification.type === "error" ? "high" as const : "medium" as const,
+          shopId: notification.shopId,
+          title: notification.title,
+          message: notification.message,
+          sourceRefType: "inventory_notification",
+          sourceRefId: notification.id,
+        })),
       ...pausedShops.map((shop) => ({
         type: "orders_paused" as const,
         severity: "medium" as const,

@@ -14,6 +14,7 @@ import {
   getMovements,
   getRecipes,
   getStats,
+  getForecast,
   syncRecipes,
   updateItem,
   upsertRecipe,
@@ -40,6 +41,7 @@ router.get("/items", asyncHandler(getItems));
  * GET /stats would match /:itemId with itemId = "stats" and return a 404.
  */
 router.get("/stats", asyncHandler(getStats));
+router.get("/forecast", asyncHandler(getForecast));
 
 router.get("/items/:itemId", asyncHandler(getItemById));
 

@@ -65,13 +65,16 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
 
 async function verifyPayment(params: VerifyParams, credentials: DecryptedCredentials): Promise<boolean> {
   const epStatus = params.rawData.status ?? params.rawData.result;
-  if (epStatus === "OK" || epStatus === "success") {
-    if (credentials.webhookSecret) {
-      return true;
-    }
-    return true;
-  }
-  return false;
+  const statusOk = epStatus === "OK" || epStatus === "success";
+  if (!statusOk) return false;
+
+  // A webhook secret MUST be configured to trust an IPN locally. Without a
+  // valid HMAC over the exact raw body, we return false so the caller is forced
+  // to fall back to the authenticated server-to-server status inquiry.
+  if (!credentials.webhookSecret) return false;
+  if (!params.signature || !params.rawBody) return false;
+
+  return verifyHMAC(params.rawBody, params.signature, credentials.webhookSecret);
 }
 
 async function checkStatus(gatewayTxnId: string, credentials: DecryptedCredentials): Promise<StatusResult> {

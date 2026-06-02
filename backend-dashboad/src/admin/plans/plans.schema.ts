@@ -7,6 +7,11 @@ const positiveOrUnlimited = z.number().int().refine(
 
 const featureOverride = z.boolean().optional();
 
+export const createSubscriptionSchema = z.object({
+  tier: z.string().min(1, "Plan tier is required").max(50),
+  billingInterval: z.enum(["monthly", "yearly"]).default("monthly"),
+});
+
 export const assignPlanSchema = z.object({
   tier: z.string().min(1, "Plan tier is required"),
   note: z.string().max(500).optional(),
@@ -49,6 +54,16 @@ export const shopIdParamSchema = z.object({
   shopId: z.string().uuid("Invalid shop ID"),
 });
 
+// Pagination query for the plans-with-shops list and the subscriptions list.
+export const planListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const subscriptionListQuerySchema = planListQuerySchema.extend({
+  status: z.string().min(1).max(50).optional(),
+});
+
 // CRUD schemas for plan definitions
 export const createPlanSchema = z.object({
   id: z.string().min(1).max(50),
@@ -80,6 +95,8 @@ export const createPlanSchema = z.object({
 
 export const updatePlanSchema = createPlanSchema.partial().omit({ id: true });
 
+export type PlanListQueryDTO         = z.infer<typeof planListQuerySchema>;
+export type SubscriptionListQueryDTO = z.infer<typeof subscriptionListQuerySchema>;
 export type AssignPlanDTO     = z.infer<typeof assignPlanSchema>;
 export type UpdateLimitsDTO   = z.infer<typeof updateLimitsSchema>;
 export type GrantGraceDTO     = z.infer<typeof grantGraceSchema>;

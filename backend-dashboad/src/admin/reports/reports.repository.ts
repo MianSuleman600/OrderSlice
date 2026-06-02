@@ -1,5 +1,8 @@
 import { prisma } from "../../config/prisma.js";
 
+// Bound rows pulled into a single CSV export to protect server memory.
+const REPORT_ROW_CAP = 20_000;
+
 export const AdminReportsRepository = {
   async countShops(shopId?: string) { return prisma.shop.count(shopId ? { where: { id: shopId } } : undefined); },
   async countLeads() { return prisma.lead.count(); },
@@ -20,11 +23,12 @@ export const AdminReportsRepository = {
       where: shopId ? { id: shopId } : undefined,
       include: { profile: { select: { shopName: true } }, owner: { include: { user: { select: { email: true } } } } },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 
   async findAllLeads() {
-    return prisma.lead.findMany({ orderBy: { createdAt: "desc" } });
+    return prisma.lead.findMany({ orderBy: { createdAt: "desc" }, take: REPORT_ROW_CAP });
   },
 
   async findOrdersWithShopAndCustomer(shopId?: string) {
@@ -32,6 +36,7 @@ export const AdminReportsRepository = {
       where: shopId ? { shopId } : undefined,
       include: { shop: { include: { profile: { select: { shopName: true } } } }, customer: { include: { profile: true } } },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 
@@ -42,6 +47,7 @@ export const AdminReportsRepository = {
       where: where as any,
       include: { shop: { include: { profile: { select: { shopName: true } } } } },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 
@@ -50,6 +56,7 @@ export const AdminReportsRepository = {
       where: shopId ? { shopId } : undefined,
       include: { shop: { include: { profile: { select: { shopName: true } } } } },
       orderBy: { createdAt: "desc" },
+      take: REPORT_ROW_CAP,
     });
   },
 };

@@ -1,10 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { TrendingDown, AlertTriangle, AlertCircle, CheckCircle2, Loader2, Inbox } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { useInventory } from '../hooks/useInventory';
+import { inventoryService } from '../services/inventoryService';
 
 type ForecastItem = {
   id: string;
@@ -14,7 +15,7 @@ type ForecastItem = {
   reorderPoint: number;
   parLevel: number;
   dailyConsumption: number;
-  estimatedDaysRemaining: number;
+  estimatedDaysRemaining: number; // 999 sentinel = no recent consumption (∞)
   suggestedReorder: number;
   health: 'critical' | 'warning' | 'healthy' | 'overstocked';
 };
@@ -28,38 +29,37 @@ function getHealth(estimatedDays: number, currentStock: number, reorderPoint: nu
 }
 
 export function InventoryForecast() {
-  const { items, isLoading, error } = useInventory();
+  // Real consumption-based forecast from the backend (avg daily usage over a
+  // trailing window), replacing the previous par-level-gap approximation.
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['inventory', 'forecast'],
+    queryFn: () => inventoryService.getInventoryForecast(),
+    staleTime: 60_000,
+  });
 
   const forecastItems: ForecastItem[] = useMemo(() => {
-    if (!items || items.length === 0) return [];
+    if (!data || data.length === 0) return [];
 
-    return items.map((item: any) => {
-      const currentStock = Number(item.currentStock) || 0;
-      const reorderPoint = Number(item.reorderPoint) || 0;
-      const parLevel = Number(item.parLevel) || 0;
-      const averageDailyConsumption = parLevel > 0 ? (parLevel - currentStock) / 30 : 0;
-
-      if (averageDailyConsumption <= 0) {
-        return {
-          id: item.id, name: item.name, sku: item.sku,
-          currentStock, reorderPoint, parLevel,
-          dailyConsumption: 0, estimatedDaysRemaining: 999,
-          suggestedReorder: Math.max(0, parLevel - currentStock),
-          health: currentStock === 0 ? 'critical' as const : 'healthy' as const,
-        };
-      }
-
-      const estimatedDaysRemaining = Math.max(0, currentStock / averageDailyConsumption);
+    return data.map((item) => {
+      const days = item.estimatedDaysRemaining; // null = no recent consumption
+      const estimatedDaysRemaining = days == null ? 999 : Math.max(0, days);
       return {
-        id: item.id, name: item.name, sku: item.sku,
-        currentStock, reorderPoint, parLevel,
-        dailyConsumption: Number(averageDailyConsumption.toFixed(2)),
-        estimatedDaysRemaining: Math.round(estimatedDaysRemaining),
-        suggestedReorder: Math.max(0, parLevel - currentStock),
-        health: getHealth(estimatedDaysRemaining, currentStock, reorderPoint),
+        id: item.id,
+        name: item.name,
+        sku: item.sku,
+        currentStock: item.currentStock,
+        reorderPoint: item.reorderPoint,
+        parLevel: item.parLevel,
+        dailyConsumption: item.dailyConsumption,
+        estimatedDaysRemaining,
+        suggestedReorder: item.suggestedReorder,
+        health:
+          days == null
+            ? (item.currentStock <= 0 ? 'critical' as const : 'healthy' as const)
+            : getHealth(estimatedDaysRemaining, item.currentStock, item.reorderPoint),
       };
     }).sort((a, b) => a.estimatedDaysRemaining - b.estimatedDaysRemaining);
-  }, [items]);
+  }, [data]);
 
   const healthStyles: Record<string, { icon: any; color: string; label: string }> = {
     critical: { icon: AlertCircle, color: 'text-red-600 bg-red-50 dark:bg-red-950/20', label: 'Critical' },

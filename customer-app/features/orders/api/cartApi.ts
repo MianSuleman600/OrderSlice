@@ -22,6 +22,9 @@ export const cartApi = {
     }
   },
 
+  // Sends identifiers + quantity only. The server prices everything and returns
+  // the authoritative CartItem (unitPrice, name, sizeName, selectedModifiers).
+  // Never send unitPrice/name/sizeName from the client.
   addItem: async (data: AddCartItemPayload): Promise<CartItem> => {
     const res = await apiClient.post<{ success: boolean; data: { item: CartItem } }>('/cart/items', data);
     return res.data.data.item;

@@ -15,7 +15,7 @@ import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import EmptyState from '@/src/components/EmptyState';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import apiClient from '@/lib/apiClient';
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -101,22 +101,30 @@ type CartItemType = {
 function CartItemRow({ item, onUpdateQty, onRemove, isUpdating }: {
   item: CartItemType; onUpdateQty: (id: string, qty: number) => void; onRemove: (id: string) => void; isUpdating?: boolean;
 }) {
+  // Optimistic items added while a server response is in flight have no
+  // authoritative price/name yet (server prices everything). Render a
+  // placeholder until the cart refetch fills in the real values.
+  const isPending = item.unitPrice === '' || item.unitPrice == null;
   const lineTotal = Number(item.unitPrice) * item.quantity;
 
   return (
-    <div className={cn('rounded-xl border border-neutral-100 bg-white p-4 transition-opacity', isUpdating && 'opacity-60')}>
+    <div className={cn('rounded-xl border border-neutral-100 bg-white p-4 transition-opacity', (isUpdating || isPending) && 'opacity-60')}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-neutral-900">{item.name}</p>
+          <p className="text-sm font-semibold text-neutral-900">{item.name || 'Adding…'}</p>
           {item.sizeName && (
             <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-neutral-400">{item.sizeName}</p>
           )}
           {item.notes && (
             <p className="mt-1 text-xs text-neutral-400 line-clamp-2">{item.notes}</p>
           )}
-          <p className="mt-1 text-xs text-neutral-400">Rs. {Number(item.unitPrice).toLocaleString()} each</p>
+          <p className="mt-1 text-xs text-neutral-400">
+            {isPending ? '—' : `Rs. ${Number(item.unitPrice).toLocaleString()} each`}
+          </p>
         </div>
-        <p className="shrink-0 text-sm font-bold text-neutral-900">Rs. {lineTotal.toLocaleString()}</p>
+        <p className="shrink-0 text-sm font-bold text-neutral-900">
+          {isPending ? '—' : `Rs. ${lineTotal.toLocaleString()}`}
+        </p>
       </div>
 
       <div className="mt-3 flex items-center justify-between">
@@ -125,17 +133,17 @@ function CartItemRow({ item, onUpdateQty, onRemove, isUpdating }: {
             type="button"
             onClick={() => onRemove(item.id)}
             aria-label={item.quantity === 1 ? `Remove ${item.name}` : `Decrease quantity`}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white hover:text-red-500"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white hover:text-red-500"
           >
             {item.quantity === 1 ? <Trash2 className="h-3.5 w-3.5" /> : <Minus className="h-3.5 w-3.5" />}
           </button>
-          <span className="flex h-8 w-8 items-center justify-center text-sm font-bold text-neutral-800">{item.quantity}</span>
+          <span className="flex h-11 w-11 items-center justify-center text-sm font-bold text-neutral-800">{item.quantity}</span>
           <button
             type="button"
             onClick={() => onUpdateQty(item.id, item.quantity + 1)}
             disabled={item.quantity >= 20}
             aria-label={`Increase quantity of ${item.name}`}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white hover:text-neutral-700 disabled:opacity-30"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white hover:text-neutral-700 disabled:opacity-30"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -262,7 +270,7 @@ function CartContent() {
       <main className="mx-auto w-full max-w-3xl px-4 pb-36 pt-4 sm:px-6">
         {/* Header */}
         <div className="mb-5 flex items-center gap-3">
-          <Link href="/" className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-500 shadow-sm transition hover:text-neutral-800" aria-label="Back to shops">
+          <Link href="/" className="flex h-11 w-11 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-500 shadow-sm transition hover:text-neutral-800" aria-label="Back to shops">
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
@@ -385,7 +393,7 @@ function CartContent() {
                     <p className="text-xs font-semibold text-neutral-400 uppercase tracking-wide">Complete Order</p>
                     <h2 className="text-base font-bold text-neutral-900">Confirm details</h2>
                   </div>
-                  <button onClick={() => setShowCheckout(false)} className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100" aria-label="Close checkout">
+                  <button onClick={() => setShowCheckout(false)} className="flex h-11 w-11 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100" aria-label="Close checkout">
                     <X className="h-4 w-4" />
                   </button>
                 </div>

@@ -3,7 +3,7 @@ import { AppError } from "../../utils/AppError.js";
 import { QuotaService } from "../../services/quota.service.js";
 import { PlanService, planRank } from "../../services/plan.service.js";
 import { PaymentRepository } from "../../features/payments/payment.repository.js";
-import type { AssignPlanDTO, UpdateLimitsDTO, GrantGraceDTO } from "./plans.schema.js";
+import type { AssignPlanDTO, UpdateLimitsDTO, GrantGraceDTO, PlanListQueryDTO, SubscriptionListQueryDTO } from "./plans.schema.js";
 
 class AdminPlansService {
   async getTierDefaults() {
@@ -50,10 +50,14 @@ class AdminPlansService {
     };
   }
 
-  async listShopsWithPlans() {
-    const shops = await PlansRepository.findAllShopsWithPlans();
+  async listShopsWithPlans(query: PlanListQueryDTO) {
+    const skip = (query.page - 1) * query.limit;
+    const { rows, total } = await PlansRepository.findAllShopsWithPlans({
+      skip,
+      take: query.limit,
+    });
 
-    return shops.map((shop: any) => ({
+    const shops = rows.map((shop: any) => ({
       id: shop.id,
       name: shop.profile?.shopName ?? "Unnamed shop",
       owner: {
@@ -70,6 +74,16 @@ class AdminPlansService {
         : null,
       createdAt: shop.createdAt.toISOString(),
     }));
+
+    return {
+      shops,
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
   }
 
   async assignPlan(shopId: string, dto: AssignPlanDTO, adminId: string) {
@@ -83,24 +97,38 @@ class AdminPlansService {
       const existing = await PlansRepository.findSubscriptionByShopId(shopId, tx);
 
       const isDowngrade = existing && planRank(dto.tier) < planRank(existing.planId);
-      const gracePeriodUntil = isDowngrade && dto.graceDays
-        ? new Date(Date.now() + dto.graceDays * 86_400_000)
+      // On a downgrade with grace, keep the OLD (higher) plan's limits effective
+      // until gracePeriodUntil; QuotaService honors gracePlanId/gracePeriodUntil.
+      const grantGrace = Boolean(isDowngrade && dto.graceDays && existing);
+      const gracePeriodUntil = grantGrace
+        ? new Date(Date.now() + dto.graceDays! * 86_400_000)
         : null;
 
       const now = new Date();
+      const periodEnd =
+        dto.tier === "lifetime"
+          ? null
+          : (() => {
+              const d = new Date(now);
+              d.setMonth(d.getMonth() + (dto.tier === "yearly" ? 12 : 1));
+              return d;
+            })();
+
       const subscription = await PlansRepository.upsertSubscription(
         shopId,
         {
           planId: dto.tier,
           status: "active",
           currentPeriodStart: now,
-          currentPeriodEnd: gracePeriodUntil && !dto.graceDays ? null
-            : dto.tier === "lifetime" ? null
-            : new Date(now.getTime() + 30 * 86_400_000 * (dto.tier === "yearly" ? 12 : 1)),
+          currentPeriodEnd: periodEnd,
           billingInterval: dto.tier === "lifetime" ? "lifetime"
             : dto.tier === "yearly" ? "yearly"
             : "monthly",
           billingCycleStart: now,
+          // Set grace on downgrade; explicitly clear it otherwise so a later
+          // upgrade/assignment never leaves a stale grace window.
+          gracePeriodUntil: gracePeriodUntil,
+          gracePlanId: grantGrace ? existing!.planId : null,
           ...(dto.customLimits ? { ...dto.customLimits } : {}),
         } as any,
         tx,
@@ -192,7 +220,10 @@ class AdminPlansService {
 
   async createSubscription(shopId: string, tier: string, billingInterval: "monthly" | "yearly" = "monthly") {
     const planDef = await PlanService.getById(tier);
-    const amount = billingInterval === "yearly" ? (planDef?.pricing.yearly ?? 0) : (planDef?.pricing.monthly ?? 0);
+    if (!planDef) {
+      throw new AppError(`Unknown plan tier "${tier}"`, 400, "INVALID_PLAN_TIER");
+    }
+    const amount = billingInterval === "yearly" ? (planDef.pricing.yearly ?? 0) : (planDef.pricing.monthly ?? 0);
     const now = new Date();
     const periodEnd = new Date(now);
     periodEnd.setMonth(periodEnd.getMonth() + (billingInterval === "yearly" ? 12 : 1));
@@ -219,8 +250,23 @@ class AdminPlansService {
     });
   }
 
-  async listSubscriptions(options?: { status?: string }) {
-    return PaymentRepository.listSubscriptions(options);
+  async listSubscriptions(query: SubscriptionListQueryDTO) {
+    const skip = (query.page - 1) * query.limit;
+    const { rows, total } = await PlansRepository.findAllSubscriptions({
+      skip,
+      take: query.limit,
+      status: query.status,
+    });
+
+    return {
+      subscriptions: rows,
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
   }
 
   async getShopSubscription(shopId: string) {

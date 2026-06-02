@@ -3,6 +3,7 @@
 // Business logic layer — delegates DB access to the repository.
 // Enforces shop settings (service window, payment methods, geofence, etc.)
 
+import { Prisma } from "../../../generated/prisma/client.js";
 import { CustomerOrdersRepository } from "./orders.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
@@ -13,6 +14,12 @@ import { prisma } from "../../config/prisma.js";
 import paymentService from "../../features/payments/payment.service.js";
 import groupOrderService from "./group.service.js";
 import tablesService from "../../features/tables/tables.service.js";
+import { QuotaService } from "../../services/quota.service.js";
+import {
+  reserveOrderInventoryInTx,
+  releaseReservedInventoryInTx,
+  parseSelectedModifiers,
+} from "../../features/inventory/inventory.service.js";
 
 // ── Helper: normalize JSON payment methods ───────────────────────────────────
 
@@ -37,6 +44,7 @@ class CustomerOrderService {
   async placeOrder(
     customerId: string,
     data: {
+      actorUserId: string;
       addressId?: string;
       orderType: "delivery" | "takeaway" | "dine_in" | "online";
       paymentType?: string;
@@ -47,7 +55,9 @@ class CustomerOrderService {
       customerMobile?: string;
     }
   ) {
-    // ── Idempotency check ─────────────────────────────────────────────────
+    // ── Idempotency check (fast-path) ─────────────────────────────────────
+    // This is a best-effort pre-check; the authoritative guard is the DB unique
+    // constraint on idempotencyKey, enforced inside the transaction below (P2002).
     if (data.idempotencyKey) {
       const existing = await prisma.order.findUnique({
         where: { idempotencyKey: data.idempotencyKey },
@@ -127,24 +137,74 @@ class CustomerOrderService {
       }
     }
 
-    // 2. Build order items from cart items
-    const orderItemsWithCommission = cart.items.map((ci) => ({
-      menuItemId: ci.menuItemId,
-      variantId: ci.variantId,
-      name: ci.name,
-      sizeName: ci.sizeName,
-      baseUnitPrice: ci.unitPrice,
-      unitPrice: ci.unitPrice,
-      quantity: ci.quantity,
-      subtotal: Number(ci.unitPrice) * ci.quantity,
-      notes: ci.notes,
-    }));
+    // 2. Build order items from cart items — RE-DERIVE pricing from the DB.
+    //
+    // CartItem.unitPrice is a UI snapshot and must NOT be trusted for billing:
+    // the menu price may have changed, and (pre-fix) it was attacker-controlled.
+    // We look the menu item / variant back up scoped to the cart's shop and use
+    // the live sellingPrice as the authoritative unit price.
+    const menuItemIds = [...new Set(cart.items.map((ci) => ci.menuItemId))];
+    const variantIds  = [
+      ...new Set(cart.items.flatMap((ci) => (ci.variantId ? [ci.variantId] : []))),
+    ];
 
-    // Calculate subtotal
-    const subtotal = orderItemsWithCommission.reduce(
-      (sum, item) => sum + item.subtotal,
-      0
-    );
+    const [menuItems, variants] = await Promise.all([
+      CustomerOrdersRepository.findMenuItemsInTx(prisma, cart.shopId, menuItemIds),
+      CustomerOrdersRepository.findVariantsInTx(prisma, cart.shopId, variantIds),
+    ]);
+    const menuItemById = new Map(menuItems.map((m) => [m.id, m]));
+    const variantById  = new Map(variants.map((v) => [v.id, v]));
+
+    const orderItemsWithCommission = cart.items.map((ci) => {
+      const menuItem = menuItemById.get(ci.menuItemId);
+      if (!menuItem)          throw new AppError(`Menu item not found: ${ci.menuItemId}`, 404);
+      if (!menuItem.isActive) throw new AppError(`Menu item unavailable: ${menuItem.name}`, 409);
+
+      let sizeName:  string | null = null;
+      let unitPrice: number        = Number(menuItem.sellingPrice);
+
+      if (ci.variantId) {
+        const variant = variantById.get(ci.variantId);
+        if (!variant || variant.menuItemId !== ci.menuItemId) {
+          throw new AppError(`Variant not found: ${ci.variantId}`, 404);
+        }
+        if (!variant.isAvailable) {
+          throw new AppError(`Variant unavailable: ${variant.sizeName}`, 409);
+        }
+        sizeName  = variant.sizeName;
+        unitPrice = Number(variant.sellingPrice ?? menuItem.sellingPrice);
+      } else if (menuItem.hasVariants) {
+        throw new AppError(`Variant required for: ${menuItem.name}`, 400);
+      }
+
+      if (unitPrice < 0) {
+        throw new AppError(`Invalid negative price for item: ${menuItem.name}`, 422);
+      }
+
+      const name     = ci.variantId && sizeName ? `${menuItem.name} (${sizeName})` : menuItem.name;
+      const subtotal = new Prisma.Decimal(unitPrice).mul(ci.quantity).toDecimalPlaces(2).toNumber();
+
+      return {
+        menuItemId: ci.menuItemId,
+        variantId: ci.variantId,
+        name,
+        sizeName,
+        baseUnitPrice: unitPrice,
+        unitPrice,
+        quantity: ci.quantity,
+        subtotal,
+        notes: ci.notes,
+        // Customer-selected recipe modifiers captured at checkout, so inventory
+        // reserve/consume can account for modifier-driven ingredient deltas.
+        selectedModifiers: parseSelectedModifiers(ci.selectedModifiers),
+      };
+    });
+
+    // Calculate subtotal (Decimal accumulation to avoid float drift)
+    const subtotal = orderItemsWithCommission
+      .reduce((acc, item) => acc.add(new Prisma.Decimal(item.subtotal)), new Prisma.Decimal(0))
+      .toDecimalPlaces(2)
+      .toNumber();
 
     // ── Enforce: Minimum Order Amount ─────────────────────────────────────────
     const minOrder = Number(settings?.minOrderAmount ?? 0);
@@ -203,8 +263,18 @@ class CustomerOrderService {
       }
     }
 
-    // 4. Create order + items + notification in one transaction
-    const order = await CustomerOrdersRepository.transaction(async (tx) => {
+    // 4. Subscription gate — shop must be active + within its monthly order limit
+    //    (expired/cancelled → blocked; past_due → grace, allowed).
+    await QuotaService.assertOrderAllowed(cart.shopId);
+
+    // 5. Create order + items + notification in one transaction.
+    //    Idempotency is enforced authoritatively by the DB unique constraint on
+    //    idempotencyKey: if two concurrent requests race past the fast-path check
+    //    above, the second insert raises Prisma P2002. We catch it and return the
+    //    already-created order instead of surfacing a raw DB error.
+    let order: Awaited<ReturnType<typeof CustomerOrdersRepository.createOrderInTx>>;
+    try {
+      order = await CustomerOrdersRepository.transaction(async (tx) => {
       const newOrder = await CustomerOrdersRepository.createOrderInTx(tx, {
         shop:       { connect: { id: cart.shopId } },
         customer:   { connect: { id: customerId } },
@@ -233,7 +303,7 @@ class CustomerOrderService {
         (newOrder as any).tableId = tableId;
       }
 
-      // Snapshot cart items into order items
+      // Snapshot cart items into order items (incl. selectedModifiers JSON)
       await CustomerOrdersRepository.createOrderItemsInTx(
         tx,
         orderItemsWithCommission.map((item) => ({
@@ -241,6 +311,39 @@ class CustomerOrderService {
           orderId: newOrder.id,
         })),
       );
+
+      // ── Reserve inventory (soft guarantee, non-fatal) ─────────────────────
+      //
+      // Mirrors the dashboard createOrder pattern: reservation is a soft lock on
+      // stock and a low-stock result is logged as a warning rather than failing
+      // the order. The hard deduction happens later at the "preparing" status.
+      // actorUserId is the customer's User.id so InventoryMovement.createdById is
+      // always a valid User FK.
+      const reservation = await reserveOrderInventoryInTx(tx, {
+        shopId:      cart.shopId,
+        orderId:     newOrder.id,
+        actorUserId: data.actorUserId,
+        orderItems:  orderItemsWithCommission.map((item) => ({
+          menuItemId: item.menuItemId,
+          variantId:  item.variantId,
+          quantity:   item.quantity,
+          modifiers:  item.selectedModifiers,
+        })),
+      });
+
+      if (!reservation.reserved && reservation.errors.length > 0) {
+        console.warn(
+          `[CustomerOrders] Partial inventory reservation for order ${newOrder.id}:`,
+          reservation.errors,
+        );
+      }
+
+      // ── Track monthly order count on the shop's subscription ──────────────
+      await tx.subscription.upsert({
+        where:  { shopId: cart.shopId },
+        update: { orderCount: { increment: 1 } },
+        create: { shopId: cart.shopId, planId: "monthly", status: "active", orderCount: 1 },
+      });
 
       // ── Auto-accept logic ──────────────────────────────────────────────
       if (settings?.autoAcceptOrders) {
@@ -281,7 +384,24 @@ class CustomerOrderService {
       await CustomerOrdersRepository.deleteCartInTx(tx, cart.id);
 
       return newOrder;
-    });
+      });
+    } catch (err) {
+      // P2002 = unique constraint violation. The only unique constraint we can
+      // race on here is idempotencyKey → return the existing order.
+      if (
+        data.idempotencyKey &&
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        const existing = await prisma.order.findUnique({
+          where: { idempotencyKey: data.idempotencyKey },
+        });
+        if (existing) {
+          return { order: existing, payment: null };
+        }
+      }
+      throw err;
+    }
 
     // Link to active group order if exists
     const linkedOrder = await groupOrderService.linkOrderToActiveGroup(customerId, order.id);
@@ -371,6 +491,87 @@ class CustomerOrderService {
 
     if (!order) throw new AppError("Order not found", 404);
     return order;
+  }
+
+  /**
+   * Cancel an order the customer owns.
+   *
+   * Only early-stage orders ("new" / "accepted") can be cancelled — once the
+   * kitchen has started ("preparing" onward) the customer can no longer pull
+   * the order. Reserved ingredients are released and any occupied dine-in table
+   * is freed, all inside a single transaction.
+   *
+   * @param actorUserId  The customer's User.id — used as InventoryMovement.createdById (FK-safe).
+   */
+  async cancelOrder(customerId: string, orderId: string, actorUserId: string) {
+    // Ownership scope prevents IDOR — a 404 (not 403) avoids leaking existence.
+    const order = await prisma.order.findFirst({
+      where:  { id: orderId, customerId },
+      select: { id: true, shopId: true, status: true, tableId: true, totalAmount: true },
+    });
+    if (!order) throw new AppError("Order not found", 404);
+
+    // Early-stage only: once preparing/ready/etc. the kitchen has started.
+    const cancellableStatuses = ["new", "accepted"];
+    if (!cancellableStatuses.includes(order.status)) {
+      throw new AppError(
+        `Order can no longer be cancelled (current status: ${order.status})`,
+        409,
+        "ORDER_NOT_CANCELLABLE",
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      // Reservation not yet consumed — return reserved ingredients to the pool.
+      await releaseReservedInventoryInTx(tx, {
+        shopId:  order.shopId,
+        orderId: order.id,
+        actorUserId,
+      });
+
+      // Free the table if this was a dine-in order occupying one.
+      if (order.tableId) {
+        await tablesService.releaseTableInTx(tx, order.tableId);
+      }
+
+      const result = await tx.order.update({
+        where: { id: order.id },
+        data:  { status: "cancelled" },
+      });
+
+      // Notify the shop, mirroring the placeOrder notification pattern.
+      await tx.notification.create({
+        data: {
+          shopId:        order.shopId,
+          title:         "Order Cancelled",
+          message:       `Order #${order.id.slice(-6).toUpperCase()} was cancelled by the customer.`,
+          type:          "warning",
+          referenceId:   order.id,
+          referenceType: "order",
+        },
+      });
+
+      return result;
+    });
+
+    // Notify shop clients in real time (non-fatal).
+    try {
+      await broadcastShopEvent(order.shopId, "order:updated", {
+        orderId: order.id,
+        status:  "cancelled",
+      });
+    } catch { /* non-fatal */ }
+
+    if (order.tableId) {
+      try {
+        await broadcastShopEvent(order.shopId, "table:status_changed", {
+          tableId: order.tableId,
+          status:  "available",
+        });
+      } catch { /* non-fatal */ }
+    }
+
+    return updated;
   }
 }
 

@@ -11,8 +11,10 @@ import {
   List,
   Mail,
   ReceiptText,
+  ScrollText,
   ShoppingBag,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
@@ -27,6 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
   { href: '/orders', label: 'Orders', icon: ShoppingBag },
   { href: '/finance', label: 'Finance', icon: ReceiptText },
+  { href: '/payments', label: 'Payments', icon: Wallet },
   { href: '/reports', label: 'Reports', icon: BarChart3 },
   { href: '/leads', label: 'Leads', icon: Users },
   { href: '/invitations', label: 'Invitations', icon: Mail },
@@ -34,6 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/plans/manage',   label: 'Plans',         icon: List },
   { href: '/subscriptions', label: 'Subscriptions', icon: CreditCard },
   { href: '/support', label: 'Support', icon: LifeBuoy },
+  { href: '/audit', label: 'Audit Log', icon: ScrollText },
 ];
 
 export default function AdminSidebar() {
@@ -58,9 +62,11 @@ export default function AdminSidebar() {
       <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto scrollbar-none pt-6">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const isActive = item.href === '/' 
-            ? pathname === '/' 
-            : pathname.startsWith(item.href);
+          // Segment-aware match avoids false positives (e.g. /orders matching
+          // a future /ordersX route) — only exact or a true child path.
+          const isActive = item.href === '/'
+            ? pathname === '/'
+            : pathname === item.href || pathname.startsWith(item.href + '/');
 
           // Show unread badge on Overview link
           const showBadge = item.href === '/' && unreadCount > 0;

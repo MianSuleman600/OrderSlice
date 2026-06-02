@@ -29,6 +29,9 @@ export interface PushPayload {
   data?: Record<string, string>;
 }
 
+/** FCM hard limit per sendEachForMulticast call. */
+const FCM_MULTICAST_LIMIT = 500;
+
 export async function sendPushNotification(
   tokens: string[],
   payload: PushPayload,
@@ -37,33 +40,45 @@ export async function sendPushNotification(
     return { success: 0, failure: 0, invalidTokens: [] };
   }
 
-  const message: admin.messaging.MulticastMessage = {
-    notification: {
-      title: payload.title,
-      body: payload.body,
-      ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
-    },
-    data: payload.data,
-    tokens,
-  };
-
-  const response = await admin.messaging().sendEachForMulticast(message);
-
+  // Deduplicate and split into ≤500-token batches (FCM multicast cap).
+  const uniqueTokens = [...new Set(tokens)];
+  let success = 0;
+  let failure = 0;
   const invalidTokens: string[] = [];
-  response.responses.forEach((resp, idx) => {
-    if (
-      resp.error?.code === "messaging/invalid-registration-token" ||
-      resp.error?.code === "messaging/registration-token-not-registered"
-    ) {
-      if (tokens[idx]) invalidTokens.push(tokens[idx]);
-    }
-  });
 
-  return {
-    success: response.successCount,
-    failure: response.failureCount,
-    invalidTokens,
-  };
+  for (let i = 0; i < uniqueTokens.length; i += FCM_MULTICAST_LIMIT) {
+    const batch = uniqueTokens.slice(i, i + FCM_MULTICAST_LIMIT);
+    const message: admin.messaging.MulticastMessage = {
+      notification: {
+        title: payload.title,
+        body: payload.body,
+        ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
+      },
+      data: payload.data,
+      tokens: batch,
+    };
+
+    try {
+      const response = await admin.messaging().sendEachForMulticast(message);
+      success += response.successCount;
+      failure += response.failureCount;
+      response.responses.forEach((resp, idx) => {
+        if (
+          resp.error?.code === "messaging/invalid-registration-token" ||
+          resp.error?.code === "messaging/registration-token-not-registered"
+        ) {
+          const tok = batch[idx];
+          if (tok) invalidTokens.push(tok);
+        }
+      });
+    } catch (err) {
+      // One failed batch must not abort the whole fan-out.
+      console.error("[FCM] multicast batch failed:", err);
+      failure += batch.length;
+    }
+  }
+
+  return { success, failure, invalidTokens };
 }
 
 export { admin };

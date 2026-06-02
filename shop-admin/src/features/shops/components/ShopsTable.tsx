@@ -37,8 +37,15 @@ export default function ShopsTable() {
   const [sortBy, setSortBy] = useState<SortableColumn>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkConfirm, setBulkConfirm] = useState<string | null>(null);
 
   const selectAllRef = useRef<HTMLInputElement>(null);
+
+  // Clear selection whenever the visible result set changes, so a bulk action
+  // can never hit shops the admin can no longer see (stale-selection guard).
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [page, limit, statusFilter, sortBy, sortOrder]);
 
   const { data, isLoading, isError, error } = useShops({
     page,
@@ -71,6 +78,18 @@ export default function ShopsTable() {
     return sortOrder === 'asc'
       ? <ArrowUp className="ml-1 h-3 w-3 inline" />
       : <ArrowDown className="ml-1 h-3 w-3 inline" />;
+  };
+
+  const getAriaSort = (column: SortableColumn): 'ascending' | 'descending' | 'none' => {
+    if (sortBy !== column) return 'none';
+    return sortOrder === 'asc' ? 'ascending' : 'descending';
+  };
+
+  const handleSortKeyDown = (e: React.KeyboardEvent, column: SortableColumn) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleSort(column);
+    }
   };
 
   const toggleSelect = useCallback((id: string) => {
@@ -194,21 +213,49 @@ export default function ShopsTable() {
                   type="checkbox"
                   checked={shops.length > 0 && selectedIds.size === shops.length}
                   onChange={toggleSelectAll}
-                  className="h-4 w-4 rounded border-gray-300"
+                  className="h-4 w-4 rounded border-input"
                 />
               </TableHead>
-              <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('name')}>
+              <TableHead
+                role="button"
+                tabIndex={0}
+                aria-sort={getAriaSort('name')}
+                className="cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                onClick={() => toggleSort('name')}
+                onKeyDown={(e) => handleSortKeyDown(e, 'name')}
+              >
                 Shop Name {getSortIcon('name')}
               </TableHead>
-              <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('owner.fullName')}>
+              <TableHead
+                role="button"
+                tabIndex={0}
+                aria-sort={getAriaSort('owner.fullName')}
+                className="cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                onClick={() => toggleSort('owner.fullName')}
+                onKeyDown={(e) => handleSortKeyDown(e, 'owner.fullName')}
+              >
                 Owner {getSortIcon('owner.fullName')}
               </TableHead>
               <TableHead>Email</TableHead>
-              <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('status')}>
+              <TableHead
+                role="button"
+                tabIndex={0}
+                aria-sort={getAriaSort('status')}
+                className="cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                onClick={() => toggleSort('status')}
+                onKeyDown={(e) => handleSortKeyDown(e, 'status')}
+              >
                 Status {getSortIcon('status')}
               </TableHead>
               <TableHead>Orders</TableHead>
-              <TableHead className="cursor-pointer select-none" onClick={() => toggleSort('createdAt')}>
+              <TableHead
+                role="button"
+                tabIndex={0}
+                aria-sort={getAriaSort('createdAt')}
+                className="cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                onClick={() => toggleSort('createdAt')}
+                onKeyDown={(e) => handleSortKeyDown(e, 'createdAt')}
+              >
                 Created At {getSortIcon('createdAt')}
               </TableHead>
               <TableHead>Actions</TableHead>
@@ -232,7 +279,7 @@ export default function ShopsTable() {
                       type="checkbox"
                       checked={selectedIds.has(shop.id)}
                       onChange={() => toggleSelect(shop.id)}
-                      className="h-4 w-4 rounded border-gray-300"
+                      className="h-4 w-4 rounded border-input"
                     />
                   </TableCell>
                   <TableCell>
@@ -291,7 +338,6 @@ export default function ShopsTable() {
                                         { shopId: shop.id, isAcceptingOrders: true },
                                         {
                                           onSuccess: () => toast.success('Online orders reopened'),
-                                          onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to reopen online orders'),
                                         },
                                       )
                                     }
@@ -311,7 +357,6 @@ export default function ShopsTable() {
                                   { shopId: shop.id, isAcceptingOrders: false },
                                   {
                                     onSuccess: () => toast.success('Online orders paused'),
-                                    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to pause online orders'),
                                   },
                                 )
                               }
@@ -338,7 +383,6 @@ export default function ShopsTable() {
                                 <AlertDialogAction
                                   onClick={() => updateStatusMutation.mutate({ shopId: shop.id, status: 'suspended' }, {
                                     onSuccess: () => toast.success('Shop suspended'),
-                                    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to suspend shop'),
                                   })}
                                 >
                                   Suspend
@@ -485,7 +529,7 @@ export default function ShopsTable() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => handleBulkAction('suspend')}
+                onClick={() => setBulkConfirm('suspend')}
                 disabled={bulkActionMutation.isPending}
               >
                 <AlertTriangle className="h-4 w-4 mr-1" />
@@ -494,7 +538,7 @@ export default function ShopsTable() {
               <Button
                 size="sm"
                 variant="destructive"
-                onClick={() => handleBulkAction('close')}
+                onClick={() => setBulkConfirm('close')}
                 disabled={bulkActionMutation.isPending}
               >
                 <Trash2 className="h-4 w-4 mr-1" />
@@ -503,6 +547,33 @@ export default function ShopsTable() {
             </div>
           </div>
         )}
+
+        {/* Confirmation for irreversible bulk actions */}
+        <AlertDialog open={bulkConfirm !== null} onOpenChange={(o) => !o && setBulkConfirm(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {bulkConfirm === 'close' ? 'Close' : 'Suspend'} {selectedIds.size} shop{selectedIds.size === 1 ? '' : 's'}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {bulkConfirm === 'close'
+                  ? 'This will permanently close the selected shops. This action cannot be undone.'
+                  : 'This will suspend the selected shops and block their online orders until reopened.'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (bulkConfirm) handleBulkAction(bulkConfirm);
+                  setBulkConfirm(null);
+                }}
+              >
+                {bulkConfirm === 'close' ? 'Close shops' : 'Suspend shops'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </CardContent>
     </Card>
   );

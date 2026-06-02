@@ -1586,7 +1586,56 @@ export async function changePassword(
 
 // =============================================================================
 // RESET PASSWORD  (unauthenticated — uses one-time reset token from email)
+//
+// SECURITY — recovery-context enforcement:
+//   Previously this treated ANY valid Supabase access token as a reset token,
+//   meaning a normal logged-in session token could be used to change the
+//   password without knowing the current one (privilege escalation).
+//
+//   Supabase issues the recovery session by exchanging the email link's
+//   one-time token; the resulting access JWT carries an "amr" (authentication
+//   methods reference) claim that includes a "recovery" entry. Normal
+//   password / OAuth sessions never carry that method. We therefore decode the
+//   JWT locally and require a recovery AMR entry before honouring the reset.
+//   `supabaseAdmin.auth.getUser()` still validates the signature + expiry, so
+//   the local decode is only used to inspect the (already-verified) claims.
+//
+//   This is the least-disruptive correct fix: the frontend flow is unchanged
+//   (it already sends the recovery session's access_token), and no new token
+//   issuance / migration is required.
 // =============================================================================
+
+/**
+ * Decode a Supabase JWT payload WITHOUT verifying the signature.
+ * Used only to inspect claims AFTER getUser() has cryptographically validated
+ * the token. Never trust these claims for auth on their own.
+ */
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    return JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf-8")) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True only for tokens minted from the password-recovery flow.
+ * Checks the "amr" claim for a { method: "recovery" } entry (GoTrue v2).
+ */
+function hasRecoveryContext(claims: Record<string, unknown> | null): boolean {
+  if (!claims) return false;
+  const amr = claims.amr;
+  if (!Array.isArray(amr)) return false;
+  return amr.some((entry) => {
+    if (typeof entry === "string") return entry === "recovery";
+    if (entry && typeof entry === "object") {
+      return (entry as { method?: unknown }).method === "recovery";
+    }
+    return false;
+  });
+}
 
 export async function resetPassword(
   data:    ResetPasswordDTO,
@@ -1596,6 +1645,20 @@ export async function resetPassword(
 
   if (tokenErr) throw parseSupabaseError(tokenErr, "token");
   if (!userData.user) throw new AppError("Invalid or expired reset token", 400);
+
+  // Reject any token that is not a genuine recovery token (e.g. a normal
+  // logged-in access token). The signature/expiry were already verified above;
+  // here we only inspect the recovery-context claim.
+  if (!hasRecoveryContext(decodeJwtPayload(data.accessToken))) {
+    auditLog("auth.password.reset_complete", {
+      userId:    userData.user.id,
+      email:     userData.user.email,
+      ipAddress: context?.ipAddress,
+      userAgent: context?.userAgent,
+      metadata:  { rejected: "non_recovery_token" },
+    });
+    throw new AppError("Invalid or expired reset token", 400);
+  }
 
   const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(
     userData.user.id,

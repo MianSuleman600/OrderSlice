@@ -8,43 +8,38 @@ const ticketInclude = {
       owner:   { include: { user: { select: { email: true } } } },
     },
   },
-} satisfies Prisma.NotificationInclude;
+} satisfies Prisma.SupportTicketInclude;
+
+export type AdminSupportTicket = Prisma.SupportTicketGetPayload<{
+  include: typeof ticketInclude;
+}>;
 
 export const AdminSupportRepository = {
-  async findTickets() {
-    return prisma.notification.findMany({
-      where: {
-        OR: [{ type: "warning" }, { type: "error" }, { referenceType: "system" }],
-      },
-      include: ticketInclude,
-      orderBy: { createdAt: "desc" },
-    });
-  },
-
+  /** Cross-tenant paginated tickets with shop + owner joined, newest-first. */
   async findTicketsPaginated(params: {
     skip: number;
     take: number;
-    where: Prisma.NotificationWhereInput;
+    where?: Prisma.SupportTicketWhereInput;
   }) {
     const [tickets, total] = await Promise.all([
-      prisma.notification.findMany({
+      prisma.supportTicket.findMany({
         skip: params.skip,
         take: params.take,
         where: params.where,
         include: ticketInclude,
         orderBy: { createdAt: "desc" },
       }),
-      prisma.notification.count({ where: params.where }),
+      prisma.supportTicket.count({ where: params.where }),
     ]);
     return { tickets, total };
   },
 
   async findTicketById(ticketId: string) {
-    return prisma.notification.findUnique({ where: { id: ticketId } });
+    return prisma.supportTicket.findUnique({ where: { id: ticketId } });
   },
 
-  async updateTicket(ticketId: string, data: Prisma.NotificationUpdateInput) {
-    return prisma.notification.update({
+  async updateTicket(ticketId: string, data: Prisma.SupportTicketUpdateInput) {
+    return prisma.supportTicket.update({
       where:   { id: ticketId },
       data,
       include: ticketInclude,

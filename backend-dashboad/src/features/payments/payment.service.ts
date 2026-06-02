@@ -2,6 +2,7 @@ import { PaymentRepository } from "./payment.repository.js";
 import { encrypt, decrypt, safeDecrypt } from "./encryption.service.js";
 import { GatewayAdapterRegistry, resolveCredentials, checkShopGatewayAvailability } from "./gateway.adapter.js";
 import { AppError } from "../../utils/AppError.js";
+import { prisma } from "../../config/prisma.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export class PaymentService {
@@ -30,16 +31,31 @@ export class PaymentService {
     return PaymentRepository.upsertGatewayConfig(shopId, data as any);
   }
 
+  /**
+   * Returns gateway config metadata for the dashboard WITHOUT exposing plaintext
+   * secrets. Only non-sensitive fields + boolean "has this credential" flags are
+   * returned so the UI can render status ("•••• stored") without ever shipping
+   * the decrypted key to the browser.
+   */
   async getDecryptedGatewayConfig(shopId: string, provider: PaymentGatewayProvider) {
     const config = await PaymentRepository.getGatewayConfig(shopId, provider);
     if (!config) return null;
 
+    const merchantId = safeDecrypt(config.encryptedMerchantId);
     return {
-      ...config,
-      apiKey: safeDecrypt(config.encryptedApiKey),
-      secretKey: safeDecrypt(config.encryptedSecretKey),
-      merchantId: safeDecrypt(config.encryptedMerchantId),
-      webhookSecret: safeDecrypt(config.encryptedWebhookSecret),
+      id: config.id,
+      provider: config.provider,
+      isActive: config.isActive,
+      isTestMode: config.isTestMode,
+      createdAt: config.createdAt,
+      updatedAt: config.updatedAt,
+      // Merchant ID is not secret (it's sent in cleartext request headers),
+      // so it's safe to surface for display.
+      merchantId,
+      // Never return secrets — only whether they are configured.
+      hasApiKey: Boolean(config.encryptedApiKey),
+      hasSecretKey: Boolean(config.encryptedSecretKey),
+      hasWebhookSecret: Boolean(config.encryptedWebhookSecret),
     };
   }
 
@@ -120,6 +136,7 @@ export class PaymentService {
         transactionId: result.gatewayTxnId,
         gatewayResponse: result.rawResponse as any,
       });
+      await this.syncOrderPaymentStatus(transaction.orderId, "paid");
 
       return {
         transactionId: transaction.id,
@@ -130,13 +147,26 @@ export class PaymentService {
         status: "failed",
         errorMessage: error instanceof AppError ? error.message : "Payment processing failed",
       });
+      await this.syncOrderPaymentStatus(transaction.orderId, "failed");
       throw error;
     }
   }
 
-  async confirmPayment(transactionId: string, providerData?: Record<string, string>) {
+  async confirmPayment(
+    transactionId: string,
+    providerData?: Record<string, string>,
+    scope?: { shopId?: string; customerId?: string },
+  ) {
     const transaction = await PaymentRepository.getTransaction(transactionId);
     if (!transaction) throw new AppError("Transaction not found", 404);
+    // Ownership guard: an owner may only confirm their own shop's transaction,
+    // and a customer may only confirm their own transaction.
+    if (scope?.shopId && transaction.shopId !== scope.shopId) {
+      throw new AppError("Transaction not found", 404);
+    }
+    if (scope?.customerId && transaction.customerId !== scope.customerId) {
+      throw new AppError("Transaction not found", 404);
+    }
 
     if (transaction.status === "succeeded") {
       return transaction;
@@ -166,6 +196,7 @@ export class PaymentService {
             errorMessage: "Payment verification failed: signature mismatch",
             gatewayResponse: providerData as any,
           });
+          await this.syncOrderPaymentStatus(transaction.orderId, "failed");
           return PaymentRepository.getTransaction(transaction.id);
         }
 
@@ -174,6 +205,7 @@ export class PaymentService {
           processedAt: new Date(),
           gatewayResponse: (providerData ?? statusResult.gatewayData) as any,
         });
+        await this.syncOrderPaymentStatus(transaction.orderId, "paid");
         return PaymentRepository.getTransaction(transaction.id);
       }
 
@@ -182,20 +214,52 @@ export class PaymentService {
         processedAt: new Date(),
         gatewayResponse: providerData as any,
       });
+      await this.syncOrderPaymentStatus(transaction.orderId, "paid");
     } catch (error) {
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "failed",
         errorMessage: error instanceof Error ? error.message : "Confirmation failed",
       });
+      await this.syncOrderPaymentStatus(transaction.orderId, "failed");
       throw error;
     }
 
     return PaymentRepository.getTransaction(transaction.id);
   }
 
-  async refundPayment(transactionId: string, amount?: number) {
+  /**
+   * Keeps an Order's paymentStatus in sync with its payment transaction.
+   * The kitchen lifecycle (order.status) is intentionally left untouched.
+   * Idempotent: re-marking a paid order as paid is a no-op, and a "failed"
+   * transition never clobbers an order that is already "paid".
+   */
+  private async syncOrderPaymentStatus(
+    orderId: string | null | undefined,
+    paymentStatus: "paid" | "failed" | "refunded",
+  ) {
+    if (!orderId) return;
+
+    if (paymentStatus === "failed") {
+      // Never downgrade an already-paid order.
+      await prisma.order.updateMany({
+        where: { id: orderId, NOT: { paymentStatus: "paid" } },
+        data: { paymentStatus: "failed" },
+      });
+      return;
+    }
+
+    await prisma.order.updateMany({
+      where: { id: orderId },
+      data: { paymentStatus },
+    });
+  }
+
+  async refundPayment(transactionId: string, amount?: number, shopId?: string) {
     const transaction = await PaymentRepository.getTransaction(transactionId);
     if (!transaction) throw new AppError("Transaction not found", 404);
+    if (shopId && transaction.shopId !== shopId) {
+      throw new AppError("Transaction not found", 404);
+    }
     if (transaction.status !== "succeeded") throw new AppError("Only succeeded payments can be refunded", 400);
 
     if (amount && (amount <= 0 || amount > Number(transaction.amount))) {
@@ -203,6 +267,32 @@ export class PaymentService {
     }
 
     throw new AppError("Refunds not supported", 400);
+  }
+
+  /**
+   * Computes a shop's withdrawable balance from succeeded revenue minus refunds
+   * minus payouts that are completed OR still in-flight (pending/processing).
+   * Single source of truth shared by the summary endpoint and payout validation.
+   */
+  async getAvailableBalance(shopId: string): Promise<number> {
+    const [transactions, payouts] = await Promise.all([
+      PaymentRepository.listTransactions(shopId),
+      PaymentRepository.listPayouts(shopId),
+    ]);
+
+    const totalRevenue = transactions
+      .filter((t) => t.status === "succeeded")
+      .reduce((sum, t) => sum + Number(t.amount), 0);
+    const totalRefunded = transactions
+      .filter((t) => t.status === "refunded" || t.status === "partially_refunded")
+      .reduce((sum, t) => sum + Number(t.refundedAmount ?? 0), 0);
+    // Reserve funds for payouts that are completed AND those already in-flight,
+    // otherwise two concurrent requests could each pass the balance check.
+    const reservedPayouts = payouts
+      .filter((p) => p.status === "completed" || p.status === "pending" || p.status === "processing")
+      .reduce((sum, p) => sum + Number(p.amount), 0);
+
+    return Number((totalRevenue - totalRefunded - reservedPayouts).toFixed(2));
   }
 
   async requestPayout(shopId: string, data: {
@@ -224,16 +314,43 @@ export class PaymentService {
       throw new AppError("Payout amount must be greater than 0", 400, "INVALID_PAYOUT_AMOUNT");
     }
 
+    // Server-side balance enforcement — never trust a client-side cap.
+    const available = await this.getAvailableBalance(shopId);
+    if (data.amount > available) {
+      throw new AppError(
+        `Payout amount (Rs ${data.amount.toFixed(2)}) exceeds available balance (Rs ${available.toFixed(2)})`,
+        400,
+        "INSUFFICIENT_BALANCE",
+      );
+    }
+
     return PaymentRepository.createPayoutRequest({ shopId, ...data });
   }
 
   async processPayout(payoutId: string) {
-    const payout = await PaymentRepository.updatePayout(payoutId, {
-      status: "processing",
+    // Atomic optimistic claim — only a *pending* payout can be moved to
+    // processing, and only once. This prevents double-processing from a
+    // double-clicked button, a retried request, or two admins acting at once.
+    const claimed = await prisma.payoutRequest.updateMany({
+      where: { id: payoutId, status: "pending" },
+      data:  { status: "processing", updatedAt: new Date() },
     });
 
+    if (claimed.count === 0) {
+      const existing = await prisma.payoutRequest.findUnique({ where: { id: payoutId } });
+      if (!existing) throw new AppError("Payout not found", 404, "PAYOUT_NOT_FOUND");
+      throw new AppError(
+        `Payout cannot be processed from status "${existing.status}". Only pending payouts can be processed.`,
+        409,
+        "PAYOUT_NOT_PENDING",
+      );
+    }
+
     try {
-      await PaymentRepository.updatePayout(payoutId, {
+      // ⚠ NOTE: no real bank/gateway disbursement is wired in yet. This marks the
+      // payout as paid (a manual "mark as paid" workflow). Integrate a real
+      // disbursement API here before relying on "completed" to mean money sent.
+      return await PaymentRepository.updatePayout(payoutId, {
         status: "completed",
         processedAt: new Date(),
         processorRef: `PAYOUT-${payoutId.slice(0, 8)}`,

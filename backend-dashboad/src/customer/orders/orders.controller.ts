@@ -7,6 +7,7 @@ export async function placeOrder(req: Request, res: Response) {
   const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, customerMobile } = placeOrderSchema.parse(req.body);
 
   const result = await orderService.placeOrder(getCustomerId(req), {
+    actorUserId: req.user!.id,
     orderType,
     ...(addressId       != null && { addressId }),
     ...(paymentType     != null && { paymentType }),
@@ -30,5 +31,11 @@ export async function getOrders(req: Request, res: Response) {
 export async function getOrderById(req: Request, res: Response) {
   const { orderId } = orderParamsSchema.parse(req.params);
   const order = await orderService.getOrderById(getCustomerId(req), orderId);
+  res.json({ success: true, data: { order } });
+}
+
+export async function cancelOrder(req: Request, res: Response) {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  const order = await orderService.cancelOrder(getCustomerId(req), orderId, req.user!.id);
   res.json({ success: true, data: { order } });
 }

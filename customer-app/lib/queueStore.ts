@@ -1,6 +1,17 @@
-// localStorage-based offline queue for cart/order mutations.
+// IndexedDB-backed offline queue for cart/order mutations.
+//
+// IMPORTANT: This store is SHARED with public/service-worker.js. Both sides must
+// agree on the same database name, version, object-store name and record shape
+// so the app and the SW see the same queued operations. Keep DB_NAME /
+// STORE_NAME / the record shape in sync with the inline IDB helper in the SW.
 
-const STORAGE_KEY = 'os_offline_queue';
+export const DB_NAME = 'orderslice-offline';
+export const DB_VERSION = 1;
+export const STORE_NAME = 'queue';
+
+// Max replay attempts before an entry is dropped (dead-lettered) so a poison
+// message can't loop forever.
+export const MAX_RETRIES = 5;
 
 export type QueueAction =
   | { type: 'addItem'; payload: unknown }
@@ -9,60 +20,88 @@ export type QueueAction =
   | { type: 'clearCart' }
   | { type: 'placeOrder'; payload: Record<string, unknown>; idempotencyKey: string };
 
-type QueueEntry = {
+export type QueueEntry = {
   id: string;
   action: QueueAction;
   createdAt: string;
+  retries: number;
 };
 
-function read(): QueueEntry[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
 }
 
-function write(entries: QueueEntry[]): void {
-  if (typeof window === 'undefined') return;
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest<T> | void,
+): Promise<T | undefined> {
+  if (typeof window === 'undefined') return undefined;
+  let db: IDBDatabase;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    db = await openDb();
   } catch {
-    /* storage full — discard oldest */
+    return undefined;
   }
+  return new Promise<T | undefined>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, mode);
+    const store = tx.objectStore(STORE_NAME);
+    let result: T | undefined;
+    const maybeReq = fn(store);
+    if (maybeReq) {
+      maybeReq.onsuccess = () => { result = maybeReq.result; };
+    }
+    tx.oncomplete = () => { db.close(); resolve(result); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
 }
 
-export function enqueue(action: QueueAction): void {
-  const entries = read();
-  entries.push({
-    id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+function makeId(): string {
+  return `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export async function enqueue(action: QueueAction): Promise<void> {
+  const entry: QueueEntry = {
+    id: makeId(),
     action,
     createdAt: new Date().toISOString(),
-  });
-  write(entries);
+    retries: 0,
+  };
+  await withStore('readwrite', (store) => store.add(entry));
 }
 
-export function dequeue(): QueueEntry | undefined {
-  const entries = read();
-  const entry = entries.shift();
-  write(entries);
-  return entry;
+export async function getAll(): Promise<QueueEntry[]> {
+  const all = await withStore<QueueEntry[]>('readonly', (store) => store.getAll());
+  return (all ?? []).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-export function peek(): QueueEntry | undefined {
-  return read()[0];
+export async function remove(id: string): Promise<void> {
+  await withStore('readwrite', (store) => store.delete(id));
 }
 
-export function getAll(): QueueEntry[] {
-  return read();
+export async function update(entry: QueueEntry): Promise<void> {
+  await withStore('readwrite', (store) => store.put(entry));
 }
 
-export function clear(): void {
-  write([]);
+export async function clear(): Promise<void> {
+  await withStore('readwrite', (store) => store.clear());
 }
 
-export function queueSize(): number {
-  return read().length;
+export async function queueSize(): Promise<number> {
+  const n = await withStore<number>('readonly', (store) => store.count());
+  return n ?? 0;
 }

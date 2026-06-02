@@ -2,7 +2,13 @@ import { OwnerReportsRepository } from "./reports.repository.js";
 import { toNumber } from "../../admin/shared/admin.utils.js";
 import type { OwnerReportType } from "./reports.schema.js";
 
-const csvValue = (value: string): string => `"${value.replace(/"/g, '""')}"`;
+// Quote for CSV AND neutralise spreadsheet formula injection: a leading
+// =, +, -, @ (or tab/CR) is prefixed with an apostrophe so Excel/Sheets treat
+// it as text, not a formula.
+const csvValue = (value: string): string => {
+  const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${sanitized.replace(/"/g, '""')}"`;
+};
 
 class OwnerReportsService {
   async listReports(shopId: string) {
@@ -13,13 +19,16 @@ class OwnerReportsService {
       OwnerReportsRepository.countOrdersWithPayment(shopId),
     ]);
 
+    // Reports are generated live on download, so they are always immediately
+    // available. "empty" simply means there are no rows yet — not a failure.
     const generatedAtIso = new Date().toISOString();
+    const readiness = (rows: number) => (rows > 0 ? "ready" : "empty");
 
     return [
-      { id: "sales-daily-summary", name: "Daily Sales Summary", type: "sales", level: "ops", status: "ready", generatedAtIso, periodLabel: "Live snapshot", rows: deliveredOrdersCount, fileSizeKb: Math.max(24, deliveredOrdersCount * 2) },
-      { id: "inventory-consumption", name: "Inventory Consumption", type: "inventory", level: "ops", status: inventoryCount > 0 ? "ready" : "processing", generatedAtIso, periodLabel: "Current cycle", rows: inventoryCount, fileSizeKb: Math.max(18, inventoryCount * 2) },
-      { id: "order-fulfillment-funnel", name: "Order Fulfillment Funnel", type: "orders", level: "ops", status: ordersCount > 0 ? "ready" : "processing", generatedAtIso, periodLabel: "Live snapshot", rows: ordersCount, fileSizeKb: Math.max(20, ordersCount * 2) },
-      { id: "payment-status-audit", name: "Payment Status Audit", type: "payments", level: "executive", status: paymentRows > 0 ? "ready" : "processing", generatedAtIso, periodLabel: "Current cycle", rows: paymentRows, fileSizeKb: Math.max(20, paymentRows * 2) },
+      { id: "sales-daily-summary", name: "Daily Sales Summary", type: "sales", level: "ops", status: readiness(deliveredOrdersCount), generatedAtIso, periodLabel: "Live snapshot", rows: deliveredOrdersCount },
+      { id: "inventory-consumption", name: "Inventory Consumption", type: "inventory", level: "ops", status: readiness(inventoryCount), generatedAtIso, periodLabel: "Current cycle", rows: inventoryCount },
+      { id: "order-fulfillment-funnel", name: "Order Fulfillment Funnel", type: "orders", level: "ops", status: readiness(ordersCount), generatedAtIso, periodLabel: "Live snapshot", rows: ordersCount },
+      { id: "payment-status-audit", name: "Payment Status Audit", type: "payments", level: "executive", status: readiness(paymentRows), generatedAtIso, periodLabel: "Current cycle", rows: paymentRows },
     ] as const;
   }
 
@@ -52,7 +61,7 @@ class OwnerReportsService {
       return [
         "orderId,customer,status,orderType,paymentType,totalAmount,createdAt",
         ...orders.map((order) => [
-          order.id, csvValue(order.customer?.profile.fullName ?? "Guest customer"),
+          order.id, csvValue(order.customer?.profile?.fullName ?? "Guest customer"),
           order.status, order.orderType, order.paymentType ?? "unknown",
           toNumber(order.totalAmount).toFixed(2), order.createdAt.toISOString(),
         ].join(",")),
@@ -66,7 +75,7 @@ class OwnerReportsService {
         const grossAmount = toNumber(order.totalAmount);
         const netAmount = order.status === "cancelled" ? 0 : grossAmount;
         return [
-          order.id, csvValue(order.customer?.profile.fullName ?? "Guest customer"),
+          order.id, csvValue(order.customer?.profile?.fullName ?? "Guest customer"),
           order.paymentType ?? "unknown", order.status,
           grossAmount.toFixed(2), netAmount.toFixed(2), order.createdAt.toISOString(),
         ].join(",");

@@ -66,29 +66,38 @@ class GroupOrderService {
     });
   }
 
-  async addOrderToGroup(groupOrderId: string, orderId: string) {
-    return prisma.order.update({
-      where: { id: orderId },
-      data: { groupOrderId },
-    });
-  }
-
   async linkOrderToActiveGroup(customerId: string, orderId: string) {
     const active = await prisma.groupOrder.findFirst({
       where: { customerId, status: "active" },
     });
 
-    if (active) {
-      return prisma.order.update({
-        where: { id: orderId },
-        data: { groupOrderId: active.id },
-      });
-    }
+    if (!active) return null;
 
-    return null;
+    // Ownership guard: only the customer's own order may be linked into their
+    // group. updateMany scopes by customerId so a foreign order can never be
+    // moved into the tab (single-owner "tab" semantics).
+    const result = await prisma.order.updateMany({
+      where: { id: orderId, customerId },
+      data: { groupOrderId: active.id },
+    });
+
+    if (result.count === 0) return null;
+
+    return prisma.order.findUnique({ where: { id: orderId } });
   }
 
-  async recalculateGroupTotal(groupOrderId: string) {
+  async recalculateGroupTotal(groupOrderId: string, customerId?: string) {
+    // When a customerId is supplied, verify the group belongs to them before
+    // mutating its total. Internal callers that already proved ownership (e.g.
+    // right after linkOrderToActiveGroup) may omit it.
+    if (customerId) {
+      const group = await prisma.groupOrder.findFirst({
+        where: { id: groupOrderId, customerId },
+        select: { id: true },
+      });
+      if (!group) throw new AppError("Group order not found", 404);
+    }
+
     const orders = await prisma.order.findMany({
       where: { groupOrderId },
       select: { totalAmount: true },

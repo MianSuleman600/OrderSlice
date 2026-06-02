@@ -6,43 +6,53 @@ import type { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/prisma.js";
 
 export const CustomerShopsRepository = {
-  async findActiveShops(profileFilter: Record<string, unknown>) {
-    return prisma.shop.findMany({
-      where: {
-        status: "active",
-        profile: profileFilter,
-      },
-      select: {
-        id: true,
-        isAcceptingOrders: true,
-        profile: {
-          select: {
-            shopName: true,
-            slug: true,
-            logoUrl: true,
-            bannerUrl: true,
-            city: true,
-            description: true,
-            cuisineType: true,
-            avgRating: true,
-            totalReviews: true,
+  async findActiveShops(
+    profileFilter: Record<string, unknown>,
+    { skip, take }: { skip: number; take: number },
+  ) {
+    const where = {
+      status: "active",
+      profile: profileFilter,
+    } as Prisma.ShopWhereInput;
+
+    return prisma.$transaction([
+      prisma.shop.findMany({
+        where,
+        select: {
+          id: true,
+          isAcceptingOrders: true,
+          profile: {
+            select: {
+              shopName: true,
+              slug: true,
+              logoUrl: true,
+              bannerUrl: true,
+              city: true,
+              description: true,
+              cuisineType: true,
+              avgRating: true,
+              totalReviews: true,
+            },
+          },
+          settings: {
+            select: {
+              openingMinutes: true,
+              closingMinutes: true,
+              avgPrepTimeMins: true,
+              minOrderAmount: true,
+              serviceRadiusKm: true,
+            },
           },
         },
-        settings: {
-          select: {
-            openingMinutes: true,
-            closingMinutes: true,
-            avgPrepTimeMins: true,
-            minOrderAmount: true,
-            serviceRadiusKm: true,
-          },
-        },
-      },
-      orderBy: [
-        { profile: { avgRating: "desc" } },
-        { createdAt: "desc" },
-      ],
-    });
+        orderBy: [
+          { profile: { avgRating: "desc" } },
+          { createdAt: "desc" },
+        ],
+        skip,
+        take,
+      }),
+      prisma.shop.count({ where }),
+    ]);
   },
 
   async findShopBySlug(slug: string) {

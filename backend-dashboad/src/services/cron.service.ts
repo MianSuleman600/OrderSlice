@@ -407,7 +407,9 @@ async function resetMonthlyOrderCounters(): Promise<void> {
     const result = await prisma.subscription.updateMany({
       where: {
         billingCycleStart: { lt: firstOfMonth },
-        billingInterval: "monthly",
+        // Both monthly AND yearly plans enforce a per-month order cap, so both
+        // must have their counter reset each month. (lifetime is unlimited.)
+        billingInterval: { in: ["monthly", "yearly"] },
         status: { in: ["active", "past_due"] },
       },
       data: {

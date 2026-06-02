@@ -1,8 +1,10 @@
 'use client';
 
 import { memo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { InventoryItem } from '@/src/features/inventory/types';
 import { getInventoryHealthStatus, getStockValue } from '@/src/features/inventory/utils/inventoryCalculations';
+import { inventoryService } from '@/src/features/inventory/services/inventoryService';
 import { Package, AlertTriangle, XCircle, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -49,29 +51,39 @@ function StatCard({
 }
 
 export function InventoryStats({ items }: InventoryStatsProps) {
-  const low = items.filter((item) => getInventoryHealthStatus(item) === 'low').length;
-  const out = items.filter((item) => getInventoryHealthStatus(item) === 'out').length;
-  const value = items.reduce((sum, item) => sum + getStockValue(item), 0);
+  // Authoritative shop-wide stats from the backend so headline counts stay
+  // correct regardless of list filtering/pagination. Falls back to computing
+  // from the loaded page while the query is loading or if it errors.
+  const { data: stats } = useQuery({
+    queryKey: ['inventory', 'stats'],
+    queryFn: () => inventoryService.getInventoryStats(),
+    staleTime: 30_000,
+  });
+
+  const total = stats?.totalItems ?? items.length;
+  const low = stats?.lowStock ?? items.filter((item) => getInventoryHealthStatus(item) === 'low').length;
+  const out = stats?.outOfStock ?? items.filter((item) => getInventoryHealthStatus(item) === 'out').length;
+  const value = stats?.totalStockValue ?? items.reduce((sum, item) => sum + getStockValue(item), 0);
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-      <StatCard 
-        label="Total SKUs" 
-        value={items.length} 
-        icon={Package} 
-        variant="default" 
+      <StatCard
+        label="Total SKUs"
+        value={total}
+        icon={Package}
+        variant="default"
       />
-      <StatCard 
-        label="Low Stock" 
-        value={low} 
-        icon={AlertTriangle} 
-        variant="warning" 
+      <StatCard
+        label="Low Stock"
+        value={low}
+        icon={AlertTriangle}
+        variant="warning"
       />
-      <StatCard 
-        label="Out of Stock" 
-        value={out} 
-        icon={XCircle} 
-        variant="danger" 
+      <StatCard
+        label="Out of Stock"
+        value={out}
+        icon={XCircle}
+        variant="danger"
       />
       <StatCard
         label="Stock Value"

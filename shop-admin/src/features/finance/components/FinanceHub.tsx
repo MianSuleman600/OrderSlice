@@ -96,6 +96,12 @@ export default function FinanceHub() {
                     </div>
                   </td>
                 </tr>
+              ) : settlementRecords.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-muted-foreground">
+                    No settlements yet for this period.
+                  </td>
+                </tr>
               ) : settlementRecords.map((record) => (
                 <tr key={record.id} className="hover:bg-muted/20">
                   <td className="px-5 py-4">

@@ -29,10 +29,9 @@ export default function DealCard({ deal, shopId }: { deal: DealData; shopId: str
       await addItem({
         shopId,
         menuItemId: deal.items[0]?.menuItem.id ?? '',
-        name: deal.title,
-        unitPrice: dealPrice,
         quantity: 1,
         dealId: deal.id,
+        // Server prices the deal. dealSnapshot is kept for display/audit only.
         dealSnapshot: deal.items.map((item) => ({
           menuItemId: item.menuItem.id,
           name: item.menuItem.name,

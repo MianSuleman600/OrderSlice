@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowRight,
@@ -31,7 +32,7 @@ import { useCart } from '@/src/providers/CartContext';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import DealCard from './DealCard';
 import ShopRatingDisplay from '@/features/feedback/components/ShopRatingDisplay';
 import { reviewApi } from '@/features/feedback/api/reviewApi';
@@ -89,14 +90,6 @@ function buildBannerHref(slug: string, banner: Banner) {
   return null;
 }
 
-function usesDollarPricing(items: MenuItemData[]) {
-  return items.some((item) => item.sellingPrice.includes('.'));
-}
-
-function formatPrice(value: number, dollarPricing: boolean) {
-  return dollarPricing ? `$${value.toFixed(2)}` : `Rs ${value.toLocaleString()}`;
-}
-
 function getItemPrice(item: MenuItemData) {
   const variantPrices = item.variants.map((v) => Number(v.sellingPrice));
   const base = Number(item.sellingPrice ?? 0);
@@ -106,11 +99,9 @@ function getItemPrice(item: MenuItemData) {
 function HeroBanner({
   banners,
   slug,
-  dollarPricing,
 }: {
   banners: Banner[];
   slug: string;
-  dollarPricing: boolean;
 }) {
   const [active, setActive] = useState(0);
   const [direction, setDirection] = useState(1);
@@ -137,7 +128,7 @@ function HeroBanner({
   const href = buildBannerHref(slug, banner);
   const bannerPrice =
     typeof banner.price === 'number' && banner.price > 0
-      ? formatPrice(banner.price, dollarPricing)
+      ? formatCurrency(banner.price)
       : null;
   const ctaLabel = bannerPrice ? `Order Now · ${bannerPrice}` : 'Claim Offer';
 
@@ -245,16 +236,27 @@ function PopularItemCard({
   item,
   slug,
   shopId,
-  dollarPricing,
 }: {
   item: MenuItemData;
   slug: string;
   shopId: string;
-  dollarPricing: boolean;
 }) {
   const price = getItemPrice(item);
   const hasVariants = item.variants.length > 1;
   const { addItem } = useCart();
+  const router = useRouter();
+
+  // Quick "+" must not guess a variant. Items with multiple variants require a
+  // size choice, so route to the detail page; single-variant items quick-add
+  // that one variant directly.
+  const handleQuickAdd = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (hasVariants) {
+      router.push(`/shop/${slug}/item/${item.id}`);
+      return;
+    }
+    addItem({ shopId, menuItemId: item.id, variantId: item.variants[0]?.id, quantity: 1 });
+  };
 
   return (
     <motion.article
@@ -300,16 +302,13 @@ function PopularItemCard({
           </p>
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-primary">
-              {hasVariants ? 'From ' : ''}{formatPrice(price, dollarPricing)}
+              {hasVariants ? 'From ' : ''}{formatCurrency(price)}
             </span>
             <button
               type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                addItem({ shopId, menuItemId: item.id, name: item.name, unitPrice: price, quantity: 1 });
-              }}
+              onClick={handleQuickAdd}
               className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-90 transition-all shadow-sm shadow-primary/20"
-              aria-label="Add to order"
+              aria-label={hasVariants ? 'Choose size' : 'Add to order'}
             >
               <Plus className="h-4 w-4" />
             </button>
@@ -324,16 +323,25 @@ function MenuItemCard({
   item,
   slug,
   shopId,
-  dollarPricing,
 }: {
   item: MenuItemData;
   slug: string;
   shopId: string;
-  dollarPricing: boolean;
 }) {
   const price = getItemPrice(item);
   const hasVariants = item.variants.length > 1;
   const { addItem } = useCart();
+  const router = useRouter();
+
+  // See PopularItemCard: multi-variant items route to detail to pick a size.
+  const handleQuickAdd = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (hasVariants) {
+      router.push(`/shop/${slug}/item/${item.id}`);
+      return;
+    }
+    addItem({ shopId, menuItemId: item.id, variantId: item.variants[0]?.id, quantity: 1 });
+  };
 
   return (
     <motion.div
@@ -380,16 +388,13 @@ function MenuItemCard({
           </p>
           <div className="flex items-center justify-between mt-2">
             <span className="text-sm font-bold text-primary">
-              {hasVariants ? 'From ' : ''}{formatPrice(price, dollarPricing)}
+              {hasVariants ? 'From ' : ''}{formatCurrency(price)}
             </span>
             <button
               type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                addItem({ shopId, menuItemId: item.id, name: item.name, unitPrice: price, quantity: 1 });
-              }}
-              className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center hover:bg-primary hover:text-primary-foreground active:scale-90 transition-all"
-              aria-label="Add to order"
+              onClick={handleQuickAdd}
+              className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center hover:bg-primary hover:text-primary-foreground active:scale-90 transition-all"
+              aria-label={hasVariants ? 'Choose size' : 'Add to order'}
             >
               <Plus className="h-4 w-4" />
             </button>
@@ -616,7 +621,6 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
   }, [bannerQuery.data, shop]);
 
   const allItems = useMemo(() => categories.flatMap(c => c.menuItems), [categories]);
-  const dollarPricing = useMemo(() => usesDollarPricing(allItems), [allItems]);
   const popularItems = useMemo(() => allItems.filter(item => item.isPopular).slice(0, 4), [allItems]);
 
   const filteredCategories = useMemo(() => {
@@ -692,7 +696,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
       <CustomerNavbar />
 
       {/* Hero Banner Auto-Carousel */}
-      <HeroBanner banners={banners} slug={slug} dollarPricing={dollarPricing} />
+      <HeroBanner banners={banners} slug={slug} />
 
       {/* Shop Info Bar */}
       <div className="mx-auto w-full max-w-7xl px-4 md:px-10 pb-4">
@@ -813,7 +817,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {popularItems.map((item) => (
-                <PopularItemCard key={item.id} item={item} slug={slug} shopId={shopId!} dollarPricing={dollarPricing} />
+                <PopularItemCard key={item.id} item={item} slug={slug} shopId={shopId!} />
               ))}
             </div>
           </section>
@@ -897,7 +901,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
                   .slice()
                   .sort((a, b) => (b.displayPriority ?? 0) - (a.displayPriority ?? 0))
                   .map((item) => (
-                    <MenuItemCard key={item.id} item={item} slug={slug} shopId={shopId!} dollarPricing={dollarPricing} />
+                    <MenuItemCard key={item.id} item={item} slug={slug} shopId={shopId!} />
                   ))}
               </div>
             </section>
@@ -924,7 +928,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
                   {cartCount} item{cartCount !== 1 ? 's' : ''}
                 </p>
                 <p className="text-[18px] font-bold text-background">
-                  {formatPrice(cartTotal, dollarPricing)}
+                  {formatCurrency(cartTotal)}
                 </p>
               </div>
               <span className="flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-[13px] font-bold text-primary-foreground shadow-lg shadow-primary/30">

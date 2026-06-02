@@ -15,6 +15,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
 const STATUS_ICON: Record<TableStatus, { icon: React.ReactNode; color: string; label: string }> = {
@@ -282,36 +289,35 @@ export default function TablesPageContent() {
       </AlertDialog>
 
       {/* Bulk Add Dialog */}
-      {showBulkAdd && (
-        <BulkAddDialog
-          onClose={() => setShowBulkAdd(false)}
-          onSubmit={(data) => {
-            bulkCreateTables(data);
-            setShowBulkAdd(false);
-          }}
-          isSubmitting={isBulkCreating}
-        />
-      )}
+      <BulkAddDialog
+        open={showBulkAdd}
+        onOpenChange={setShowBulkAdd}
+        onSubmit={(data) => {
+          bulkCreateTables(data);
+          setShowBulkAdd(false);
+        }}
+        isSubmitting={isBulkCreating}
+      />
 
       {/* Single Add Dialog */}
-      {showAdd && (
-        <SingleAddDialog
-          onClose={() => setShowAdd(false)}
-          onSubmit={(data) => {
-            createTable(data);
-            setShowAdd(false);
-          }}
-          isSubmitting={isCreating}
-        />
-      )}
+      <SingleAddDialog
+        open={showAdd}
+        onOpenChange={setShowAdd}
+        onSubmit={(data) => {
+          createTable(data);
+          setShowAdd(false);
+        }}
+        isSubmitting={isCreating}
+      />
     </div>
   );
 }
 
 function BulkAddDialog({
-  onClose, onSubmit, isSubmitting,
+  open, onOpenChange, onSubmit, isSubmitting,
 }: {
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onSubmit: (data: { tables: { tableNumber: string; capacity: number; section: TableSection; status: TableStatus }[] }) => void;
   isSubmitting: boolean;
 }) {
@@ -335,9 +341,11 @@ function BulkAddDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-md p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold">Bulk Add Tables</h2>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Bulk Add Tables</DialogTitle>
+        </DialogHeader>
 
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1">
@@ -382,21 +390,22 @@ function BulkAddDialog({
           </p>
         </div>
 
-        <div className="flex justify-end gap-3 pt-2">
-          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button size="sm" onClick={() => onSubmit({ tables: generatePreview() })} disabled={isSubmitting}>
             {isSubmitting ? 'Adding...' : `Add ${count} Tables`}
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function SingleAddDialog({
-  onClose, onSubmit, isSubmitting,
+  open, onOpenChange, onSubmit, isSubmitting,
 }: {
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onSubmit: (data: { tableNumber: string; capacity: number; section: TableSection; status: TableStatus }) => void;
   isSubmitting: boolean;
 }) {
@@ -410,9 +419,11 @@ function SingleAddDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-sm p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold">Add Table</h2>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Add Table</DialogTitle>
+        </DialogHeader>
         <div className="space-y-3">
           <label className="space-y-1">
             <span className="text-xs font-medium">Table Number</span>
@@ -435,13 +446,13 @@ function SingleAddDialog({
             </select>
           </label>
         </div>
-        <div className="flex justify-end gap-3 pt-2">
-          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button size="sm" onClick={handleSubmit} disabled={isSubmitting || !tableNumber.trim()}>
             {isSubmitting ? 'Adding...' : 'Add Table'}
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

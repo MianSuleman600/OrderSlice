@@ -46,14 +46,36 @@ export const PlansRepository = {
     });
   },
 
-  async findAllShopsWithPlans() {
-    return prisma.shop.findMany({
-      include: {
-        profile: { select: { shopName: true } },
-        owner:   { select: { fullName: true, user: { select: { email: true } } } },
-        subscription: true,
-      },
-      orderBy: { createdAt: "desc" },
-    });
+  async findAllShopsWithPlans(params: { skip: number; take: number }) {
+    const [rows, total] = await prisma.$transaction([
+      prisma.shop.findMany({
+        skip: params.skip,
+        take: params.take,
+        include: {
+          profile: { select: { shopName: true } },
+          owner:   { select: { fullName: true, user: { select: { email: true } } } },
+          subscription: true,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.shop.count(),
+    ]);
+    return { rows, total };
+  },
+
+  async findAllSubscriptions(params: { skip: number; take: number; status?: string }) {
+    const where: Record<string, unknown> = {};
+    if (params.status) where.status = params.status;
+    const [rows, total] = await prisma.$transaction([
+      prisma.subscription.findMany({
+        where: where as any,
+        skip: params.skip,
+        take: params.take,
+        orderBy: { currentPeriodEnd: "asc" },
+        include: { shop: { include: { profile: true } } },
+      }),
+      prisma.subscription.count({ where: where as any }),
+    ]);
+    return { rows, total };
   },
 };

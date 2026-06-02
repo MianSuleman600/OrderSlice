@@ -21,12 +21,25 @@ interface ImageUploadProps {
   onChange: (url: string) => void;
   onUpload: (file: File) => Promise<{ url: string; key: string }>;
   isUploading: boolean;
+  /** Alt text for the preview image. Defaults to a generic label when omitted. */
+  alt?: string;
 }
 
-export function ImageUpload({ value, onChange, onUpload, isUploading }: ImageUploadProps) {
+export function ImageUpload({ value, onChange, onUpload, isUploading, alt }: ImageUploadProps) {
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  // Track the storage key of the most recently uploaded object so we *could*
+  // clean it up on replace/cancel.
+  //
+  // ORPHAN-CLEANUP GAP: uploads happen immediately on file select via onUpload
+  // (POST /upload/image), but the API exposes NO delete-image endpoint
+  // (only POST /upload/image exists — see itemService.uploadImage /
+  // categoryService). As a result, when the user replaces an image or cancels
+  // the form, the previously uploaded object is orphaned in storage and cannot
+  // be removed from the client. We retain the key here so deletion can be wired
+  // up trivially once a DELETE /upload/image (or equivalent) endpoint exists.
+  const [uploadedKey, setUploadedKey] = useState<string | null>(null);
   const inputId = useId();
   const preview = localPreview ?? value ?? null;
 
@@ -59,6 +72,9 @@ export function ImageUpload({ value, onChange, onUpload, isUploading }: ImageUpl
       // Upload file
       try {
         const result = await onUpload(file);
+        // NOTE: if there was a previously uploaded key it is now orphaned —
+        // we'd delete result-prior-key here if a delete endpoint existed.
+        setUploadedKey(result.key);
         onChange(result.url);
       } catch {
         setLocalPreview(null);
@@ -92,7 +108,10 @@ export function ImageUpload({ value, onChange, onUpload, isUploading }: ImageUpl
   );
 
   const handleRemove = () => {
+    // Clear all local state. The uploaded object (uploadedKey) becomes orphaned
+    // in storage — see the ORPHAN-CLEANUP GAP note above; nothing to call yet.
     setLocalPreview(null);
+    setUploadedKey(null);
     setError(null);
     onChange('');
   };
@@ -103,7 +122,7 @@ export function ImageUpload({ value, onChange, onUpload, isUploading }: ImageUpl
         <div className="relative">
           <Image
             src={preview}
-            alt="Uploaded image preview"
+            alt={alt?.trim() || 'Uploaded image preview'}
             width={800}
             height={192}
             className="w-full h-48 object-cover rounded-lg border border-border"
