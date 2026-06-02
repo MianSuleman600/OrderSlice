@@ -73,6 +73,11 @@ model Customer {
   lastLocationAt       DateTime?
   lastLocationAccuracy Int?
 
+  // Notification preferences (opt-out). Order updates and promotions are
+  // independently toggleable; defaults keep both on.
+  notifyOrderUpdates Boolean @default(true)
+  notifyPromotions   Boolean @default(true)
+
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
   cart                   Cart?

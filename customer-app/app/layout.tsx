@@ -8,6 +8,7 @@ import { AuthModalProvider } from '@/src/providers/AuthModalProvider';
 import { ThemeProvider } from 'next-themes';
 import { Toaster } from 'react-hot-toast';
 import SplashScreenGate from '@/src/components/SplashScreenGate';
+import OAuthHashCatcher from '@/src/components/OAuthHashCatcher';
 import { NotificationProvider } from '@/src/providers/NotificationProvider';
 import { NotificationPermissionPrompt } from '@/src/components/NotificationPermissionPrompt';
 import './globals.css';
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body className={`${inter.variable} ${plusJakartaSans.variable} antialiased safe-top safe-bottom`}>
+        <OAuthHashCatcher />
         <QueryProvider>
           <ThemeProvider
             attribute="class"

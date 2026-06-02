@@ -20,5 +20,16 @@ export const markNotificationReadParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const updatePreferencesSchema = z
+  .object({
+    notifyOrderUpdates: z.boolean().optional(),
+    notifyPromotions: z.boolean().optional(),
+  })
+  .refine((d) => d.notifyOrderUpdates !== undefined || d.notifyPromotions !== undefined, {
+    message: "At least one preference must be provided",
+  });
+
+export type UpdatePreferencesDTO = z.infer<typeof updatePreferencesSchema>;
+
 export type RegisterTokenDTO = z.infer<typeof registerTokenSchema>;
 export type ListNotificationsQueryDTO = z.infer<typeof listNotificationsQuerySchema>;

@@ -184,6 +184,7 @@ export default function ShopItemDetailPage({
 
   const result = useMemo(() => findMenuItem(categories, itemId), [categories, itemId]);
   const item = result?.item ?? null;
+  const currentCategory = result?.category ?? null;
   const detailContent = useMemo(() => (item ? getItemDetailContent(item) : {}), [item]);
   const baseVariant = getBaseVariant(item);
 
@@ -204,17 +205,57 @@ export default function ShopItemDetailPage({
   const unitPrice = Number(chosenVariant?.sellingPrice ?? item?.sellingPrice ?? 0);
   const totalPrice = unitPrice * quantity;
 
+  // Compare-at / original price is REAL menu data (variant or item level).
+  // Only treat it as a discount when it's strictly greater than the price.
+  const rawOriginalPrice = chosenVariant?.originalPrice ?? item?.originalPrice ?? null;
+  const originalUnitPrice = rawOriginalPrice != null ? Number(rawOriginalPrice) : null;
+  const hasDiscount =
+    originalUnitPrice != null && Number.isFinite(originalUnitPrice) && originalUnitPrice > unitPrice;
+  const savingsAmount = hasDiscount ? originalUnitPrice - unitPrice : 0;
+  const savingsPercent = hasDiscount ? Math.round((savingsAmount / originalUnitPrice) * 100) : 0;
+
   const allItems = useMemo(() => categories.flatMap((c) => c.menuItems), [categories]);
 
+  // Build the "Frequently Bought Together" list with a layered fallback so the
+  // section is useful even when an admin hasn't curated `relatedItemIds`:
+  //   (1) curated relatedItemIds (admin order preserved)
+  //   (2) other items in the SAME category (categories own their items —
+  //       MenuItemData has no categoryId, so we use the resolved category)
+  //   (3) popular / bestseller items shop-wide
+  // The current item is always excluded, results are de-duplicated, capped at 6.
+  // No availability/active flag exists on MenuItemData, so nothing is filtered
+  // on that basis. If nothing qualifies the section stays hidden (unchanged).
+  const RELATED_CAP = 6;
   const relatedItems = useMemo(() => {
     if (!item) return [];
-    const relatedIds = detailContent.relatedItemIds ?? [];
-    const byId = relatedIds
-      .map((id) => allItems.find((c) => c.id === id))
-      .filter((c): c is MenuItemData => !!c && c.id !== item.id);
 
-    return byId.length > 0 ? byId.slice(0, 3) : allItems.filter((c) => c.id !== item.id).slice(0, 3);
-  }, [allItems, detailContent.relatedItemIds, item]);
+    const picked: MenuItemData[] = [];
+    const seen = new Set<string>([item.id]);
+    const add = (candidate?: MenuItemData) => {
+      if (!candidate || seen.has(candidate.id) || picked.length >= RELATED_CAP) return;
+      seen.add(candidate.id);
+      picked.push(candidate);
+    };
+
+    // (1) curated relations first, in admin-defined order
+    for (const id of detailContent.relatedItemIds ?? []) {
+      add(allItems.find((c) => c.id === id));
+    }
+
+    // (2) same-category items (only when we still need more)
+    if (picked.length < RELATED_CAP && currentCategory) {
+      for (const candidate of currentCategory.menuItems) add(candidate);
+    }
+
+    // (3) popular / bestseller items shop-wide as a final filler
+    if (picked.length < RELATED_CAP) {
+      const isHighlighted = (c: MenuItemData) =>
+        c.isPopular || c.itemBadge === 'bestseller' || c.itemBadge === 'featured';
+      for (const candidate of allItems.filter(isHighlighted)) add(candidate);
+    }
+
+    return picked;
+  }, [allItems, currentCategory, detailContent.relatedItemIds, item]);
 
   const selectVariant = useCallback(
     (variantId: string) => {
@@ -467,11 +508,40 @@ export default function ShopItemDetailPage({
             <div className="sticky top-[88px] bg-card border border-border/40 rounded-2xl shadow-lg shadow-black/[0.02] p-6 flex flex-col gap-5 max-h-[calc(100vh-120px)] overflow-y-auto custom-scrollbar">
 
               {/* Price Header */}
-              <div className="flex items-center justify-between pb-4 border-b border-border/30">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60">Price</p>
-                  <p className="text-3xl font-extrabold text-foreground mt-1">{formatCurrency(unitPrice)}</p>
+              <div className="pb-4 border-b border-border/30 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60">Price</p>
+                    <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                      <p className="text-3xl font-extrabold text-foreground">{formatCurrency(unitPrice)}</p>
+                      {hasDiscount && originalUnitPrice != null && (
+                        <span className="text-base font-semibold text-muted-foreground/60 line-through">
+                          {formatCurrency(originalUnitPrice)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {hasDiscount && (
+                    <span className="shrink-0 inline-flex items-center gap-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold px-2.5 py-1.5 rounded-full">
+                      <Flame className="h-3.5 w-3.5" /> {savingsPercent}% OFF
+                    </span>
+                  )}
                 </div>
+
+                {hasDiscount && (
+                  <div className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 text-xs font-semibold px-3 py-1.5 rounded-xl">
+                    <Check className="h-3.5 w-3.5" /> You save {formatCurrency(savingsAmount)}
+                  </div>
+                )}
+
+                {/* Compact info row — only renders fields that exist on the item */}
+                {item.displayPrepTime > 0 && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 bg-muted/40 text-muted-foreground font-medium px-3 py-1.5 rounded-xl">
+                      <Clock className="h-3.5 w-3.5 text-primary" /> Ready in {item.displayPrepTime} min
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Options — real menu variants/sizes only */}

@@ -14,6 +14,7 @@ import { useProfile } from '@/features/profile/hooks/useProfile';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
+import NotificationPreferencesCard from '@/features/notifications/components/NotificationPreferencesCard';
 import { cn } from '@/lib/utils';
 
 type AddressFormData = {
@@ -314,6 +315,9 @@ function ProfileContent() {
                 </div>
               )}
             </div>
+
+            {/* Notification Preferences */}
+            <NotificationPreferencesCard />
           </div>
         )}
       </main>

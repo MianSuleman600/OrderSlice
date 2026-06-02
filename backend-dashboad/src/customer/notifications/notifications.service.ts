@@ -60,6 +60,24 @@ class CustomerNotificationsService {
     return { unregistered: true };
   }
 
+  // ── Notification preferences ──────────────────────────────────────────
+
+  async getPreferences(customerId: string) {
+    const prefs = await CustomerNotificationsRepository.getPreferences(customerId);
+    // Sensible defaults if the row somehow lacks them.
+    return {
+      notifyOrderUpdates: prefs?.notifyOrderUpdates ?? true,
+      notifyPromotions: prefs?.notifyPromotions ?? true,
+    };
+  }
+
+  async updatePreferences(
+    customerId: string,
+    data: { notifyOrderUpdates?: boolean; notifyPromotions?: boolean },
+  ) {
+    return CustomerNotificationsRepository.updatePreferences(customerId, data);
+  }
+
   // ── Order Status: Notify customer ─────────────────────────────────────
 
   async sendOrderStatusToCustomer(
@@ -98,6 +116,11 @@ class CustomerNotificationsService {
         },
       });
 
+      // The in-app notification is always recorded; the DEVICE push respects
+      // the customer's order-update preference.
+      const prefs = await CustomerNotificationsRepository.getPreferences(customerId);
+      if (prefs?.notifyOrderUpdates === false) return;
+
       const tokens = await CustomerNotificationsRepository.findTokensByCustomerIds([customerId]);
       if (tokens.length > 0) {
         const result = await sendPushNotification(
@@ -133,7 +156,9 @@ class CustomerNotificationsService {
       select: { customerId: true },
     });
 
-    const customerIds = [...new Set(savedShops.map((s) => s.customerId))];
+    const savedCustomerIds = [...new Set(savedShops.map((s) => s.customerId))];
+    // Promotions respect the customer's opt-out preference.
+    const customerIds = await CustomerNotificationsRepository.filterPromoOptIn(savedCustomerIds);
     if (customerIds.length === 0) return { sent: 0, totalCustomers: 0 };
 
     // Create notification in DB for each customer
@@ -172,8 +197,9 @@ class CustomerNotificationsService {
     imageUrl?: string,
     deepLink?: string,
   ) {
-    // Get all customer IDs
+    // Only customers who still accept promotions (respect opt-out).
     const customers = await prisma.customer.findMany({
+      where: { notifyPromotions: true },
       select: { id: true },
     });
 

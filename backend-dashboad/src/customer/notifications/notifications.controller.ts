@@ -8,6 +8,7 @@ import {
   unregisterTokenSchema,
   listNotificationsQuerySchema,
   markNotificationReadParamsSchema,
+  updatePreferencesSchema,
 } from "./notifications.schema.js";
 
 export async function getNotifications(req: Request, res: Response) {
@@ -42,4 +43,15 @@ export async function unregisterToken(req: Request, res: Response) {
   const { token } = unregisterTokenSchema.parse(req.body);
   const result = await notificationsService.unregisterToken(getCustomerId(req), token);
   res.json({ success: true, data: result });
+}
+
+export async function getPreferences(req: Request, res: Response) {
+  const prefs = await notificationsService.getPreferences(getCustomerId(req));
+  res.json({ success: true, data: prefs });
+}
+
+export async function updatePreferences(req: Request, res: Response) {
+  const data = updatePreferencesSchema.parse(req.body);
+  const prefs = await notificationsService.updatePreferences(getCustomerId(req), data);
+  res.json({ success: true, data: prefs });
 }
