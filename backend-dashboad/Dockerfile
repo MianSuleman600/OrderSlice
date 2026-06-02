@@ -41,7 +41,10 @@ ENV NODE_ENV=production
 # Railway dynamically assigns PORT — don't hardcode
 EXPOSE ${PORT:-4000}
 
-CMD ["node", "dist/server.js"]
+# Apply any pending DB migrations before starting (idempotent — only applies
+# unapplied migrations). Fails the boot loudly if a migration can't apply,
+# rather than running the server against a stale schema.
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
 
 
 
