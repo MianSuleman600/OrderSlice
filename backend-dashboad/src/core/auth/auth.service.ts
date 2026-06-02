@@ -771,44 +771,44 @@ export async function socialLogin(
   }
 
   if (internalUser) {
-    // Ensure customer profile exists
+    // A user/identity already exists. If the profile + customer are fully set
+    // up, log in. If a previous signup left them partially created (e.g. an
+    // orphaned user with no profile because an earlier transaction failed),
+    // DON'T fail — fall through to the creation path below, which repairs the
+    // missing profile/customer. This keeps social login idempotent and lets
+    // half-created accounts self-heal on the next attempt.
     const profile = await prisma.profile.findUnique({
       where:   { userId: internalUser.id },
       include: { customer: { select: { id: true } } },
     });
 
-    if (!profile) {
-      throw new AppError("User record not found — please contact support", 404);
+    if (profile?.customer) {
+      const authUser: AuthUser = {
+        id:            internalUser.id,
+        email:         user.email ?? null,
+        role:          "customer",
+        fullName:      (user.user_metadata?.fullName as string | undefined)
+                    ?? (user.user_metadata?.full_name as string | undefined)
+                    ?? null,
+        emailVerified: true,
+        customerId:    profile.customer.id,
+      };
+
+      auditLog("auth.social_login.success", {
+        userId:    internalUser.id,
+        email:     user.email,
+        ipAddress: context?.ipAddress,
+        userAgent: context?.userAgent,
+        metadata:  { provider: data.provider },
+      });
+
+      return {
+        accessToken:  data.accessToken,
+        refreshToken: data.refreshToken ?? "",
+        user:         authUser,
+      };
     }
-
-    if (!profile.customer) {
-      throw new AppError("Customer record not found — please contact support", 404);
-    }
-
-    const authUser: AuthUser = {
-      id:            internalUser.id,
-      email:         user.email ?? null,
-      role:          "customer",
-      fullName:      (user.user_metadata?.fullName as string | undefined)
-                  ?? (user.user_metadata?.full_name as string | undefined)
-                  ?? null,
-      emailVerified: true,
-      customerId:    profile.customer.id,
-    };
-
-    auditLog("auth.social_login.success", {
-      userId:    internalUser.id,
-      email:     user.email,
-      ipAddress: context?.ipAddress,
-      userAgent: context?.userAgent,
-      metadata:  { provider: data.provider },
-    });
-
-    return {
-      accessToken:  data.accessToken,
-      refreshToken: data.refreshToken ?? "",
-      user:         authUser,
-    };
+    // Partial/orphaned record — fall through to create the missing profile/customer.
   }
 
   // ── No existing user — create new (email might already exist in DB) ─────────
@@ -853,22 +853,36 @@ export async function socialLogin(
     };
   }
 
-  // Step 3: create profile + customer for new user
+  // Step 3: create the missing pieces. Handles both a brand-new user (no
+  // profile) and a half-created/orphaned one (profile exists but no customer),
+  // so a previously failed signup self-heals instead of erroring forever.
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.profile.create({
+    if (existingProfile) {
+      // Profile already exists but has no customer — create just the customer.
+      await prisma.customer.create({
         data: {
-          userId: internalUser.id,
-          fullName,
-          customer: {
-            create: {
-              status:     "active",
-              verifiedAt: new Date(),
-            },
-          },
+          profileId:  existingProfile.id,
+          status:     "active",
+          verifiedAt: new Date(),
         },
       });
-    });
+    } else {
+      // No profile at all — create profile + customer together.
+      await prisma.$transaction(async (tx) => {
+        await tx.profile.create({
+          data: {
+            userId: internalUser.id,
+            fullName,
+            customer: {
+              create: {
+                status:     "active",
+                verifiedAt: new Date(),
+              },
+            },
+          },
+        });
+      });
+    }
   } catch (dbError) {
     console.error("[AUTH] socialLogin: Prisma tx failed", {
       uid:     supabaseUserId,
