@@ -573,6 +573,78 @@ class CustomerOrderService {
 
     return updated;
   }
+
+  /**
+   * Customer confirms they received their order → marks it delivered.
+   * Allowed only once the shop has sent it out ("dispatched") or made it ready
+   * for pickup ("ready"), mirroring ALLOWED_TRANSITIONS. Idempotent if already
+   * delivered. Once delivered, the order page shows the review prompt.
+   */
+  async confirmDelivery(customerId: string, orderId: string, actorUserId: string) {
+    const order = await prisma.order.findFirst({
+      where:  { id: orderId, customerId },
+      select: { id: true, shopId: true, status: true, tableId: true },
+    });
+    if (!order) throw new AppError("Order not found", 404);
+
+    // Idempotent — already delivered.
+    if (order.status === "delivered") {
+      return prisma.order.findUnique({ where: { id: order.id } });
+    }
+
+    const confirmableStatuses = ["dispatched", "ready"];
+    if (!confirmableStatuses.includes(order.status)) {
+      throw new AppError(
+        `You can confirm receipt only once your order is on the way (current status: ${order.status}).`,
+        409,
+        "ORDER_NOT_CONFIRMABLE",
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      // Free the table if this was a dine-in order occupying one.
+      if (order.tableId) {
+        await tablesService.releaseTableInTx(tx, order.tableId);
+      }
+
+      const result = await tx.order.update({
+        where: { id: order.id },
+        data:  { status: "delivered" },
+      });
+
+      // Let the shop know the customer confirmed receipt.
+      await tx.notification.create({
+        data: {
+          shopId:        order.shopId,
+          title:         "Order Delivered ✅",
+          message:       `Order #${order.id.slice(-6).toUpperCase()} was confirmed as received by the customer.`,
+          type:          "success",
+          referenceId:   order.id,
+          referenceType: "order",
+        },
+      });
+
+      return result;
+    });
+
+    try {
+      await broadcastShopEvent(order.shopId, "order:updated", {
+        orderId: order.id,
+        status:  "delivered",
+      });
+    } catch { /* non-fatal */ }
+
+    if (order.tableId) {
+      try {
+        await broadcastShopEvent(order.shopId, "table:status_changed", {
+          tableId: order.tableId,
+          status:  "available",
+        });
+      } catch { /* non-fatal */ }
+    }
+
+    return updated;
+  }
 }
 
 export default new CustomerOrderService();

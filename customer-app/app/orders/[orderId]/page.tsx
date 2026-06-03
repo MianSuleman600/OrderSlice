@@ -18,6 +18,7 @@ import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import OrderReviewCard from '@/features/feedback/components/OrderReviewCard';
+import ConfirmDeliveryCard from '@/features/orders/components/ConfirmDeliveryCard';
 import { connectSocket } from '@/lib/socketClient';
 
 const stepIcons: Record<string, typeof CheckCircle2> = {
@@ -286,6 +287,8 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
                 </div>
               )}
             </div>
+
+            <ConfirmDeliveryCard orderId={orderId} status={order.status} />
 
             <OrderReviewCard orderId={orderId} shopId={order.shopId} status={order.status} />
 

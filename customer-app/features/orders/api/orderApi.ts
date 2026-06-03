@@ -26,6 +26,11 @@ export const orderApi = {
     return res.data.data.order;
   },
 
+  confirmDelivery: async (orderId: string): Promise<Order> => {
+    const res = await apiClient.patch<{ success: boolean; data: { order: Order } }>(`/orders/${orderId}/confirm-delivery`);
+    return res.data.data.order;
+  },
+
   confirmPayment: async (transactionId: string, providerData: Record<string, string>): Promise<any> => {
     const res = await apiClient.post<{ success: boolean; data: any }>(`/payments/confirm/${transactionId}`, providerData);
     return res.data.data;

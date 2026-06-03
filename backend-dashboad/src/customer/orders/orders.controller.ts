@@ -39,3 +39,9 @@ export async function cancelOrder(req: Request, res: Response) {
   const order = await orderService.cancelOrder(getCustomerId(req), orderId, req.user!.id);
   res.json({ success: true, data: { order } });
 }
+
+export async function confirmDelivery(req: Request, res: Response) {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  const order = await orderService.confirmDelivery(getCustomerId(req), orderId, req.user!.id);
+  res.json({ success: true, data: { order } });
+}

@@ -25,6 +25,21 @@ export function useOrderById(orderId: string) {
   });
 }
 
+export function useConfirmDelivery(orderId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => orderApi.confirmDelivery(orderId),
+    onSuccess: () => {
+      toast.success('Thanks! Order marked as received.');
+      queryClient.invalidateQueries({ queryKey: ['customer-order', orderId] });
+      queryClient.invalidateQueries({ queryKey: ['customer-orders'] });
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Could not confirm delivery.');
+    },
+  });
+}
+
 export function usePlaceOrder() {
   const queryClient = useQueryClient();
   const router = useRouter();

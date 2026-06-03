@@ -523,6 +523,65 @@ async function reconcileStalePendingPayments(): Promise<void> {
   }
 }
 
+// ── Order auto-completion ───────────────────────────────────────────────────
+
+/**
+ * Safety net for the customer-confirmed delivery flow: if a customer never taps
+ * "Order received" after the shop dispatched it, auto-mark the order delivered
+ * once it's been on the way long enough. Keeps orders from lingering forever in
+ * "dispatched" and unlocks the review prompt.
+ */
+const AUTO_COMPLETE_AFTER_HRS = 12;
+
+async function autoCompleteDispatchedOrders(): Promise<void> {
+  const cutoff = new Date(Date.now() - AUTO_COMPLETE_AFTER_HRS * 60 * 60_000);
+
+  try {
+    const stale = await prisma.order.findMany({
+      where:  { status: "dispatched", updatedAt: { lt: cutoff } },
+      select: { id: true, shopId: true, customerId: true },
+    });
+
+    if (stale.length === 0) return;
+
+    let completed = 0;
+    for (const order of stale) {
+      try {
+        await prisma.order.update({
+          where: { id: order.id },
+          data:  { status: "delivered" },
+        });
+
+        await prisma.notification.create({
+          data: {
+            shopId:        order.shopId,
+            title:         "Order Auto-Completed",
+            message:       `Order #${order.id.slice(-6).toUpperCase()} was automatically marked delivered after ${AUTO_COMPLETE_AFTER_HRS}h on the way.`,
+            type:          "info",
+            referenceId:   order.id,
+            referenceType: "order",
+          },
+        });
+
+        broadcastShopEvent(order.shopId, "order:updated", { orderId: order.id, status: "delivered" }).catch(() => {});
+
+        if (order.customerId) {
+          customerNotificationsService.sendOrderStatusToCustomer(order.shopId, order.customerId, order.id, "delivered");
+        }
+        completed++;
+      } catch (err) {
+        console.error(`[Cron] auto-complete order ${order.id} failed:`, err);
+      }
+    }
+
+    if (completed > 0) {
+      console.info(`[Cron] Auto-completed ${completed} dispatched orders`);
+    }
+  } catch (err) {
+    console.error("[Cron] autoCompleteDispatchedOrders failed:", err);
+  }
+}
+
 type CronTask = { name: string; schedule: string; handler: () => Promise<void> };
 
 const tasks: CronTask[] = [
@@ -531,6 +590,7 @@ const tasks: CronTask[] = [
   { name: "expire-old-invites",             schedule: "30 3 * * *",   handler: expireOldInvites },
   { name: "sync-inventory-alerts",          schedule: "*/30 * * * *", handler: syncAllInventoryAlerts },
   { name: "auto-reject-stale-orders",       schedule: "* * * * *",    handler: autoRejectStaleOrders },
+  { name: "auto-complete-dispatched-orders", schedule: "0 * * * *",   handler: autoCompleteDispatchedOrders },
   { name: "archive-old-orders",             schedule: "0 2 * * 0",    handler: archiveOldOrders },
   { name: "cleanup-abandoned-carts",        schedule: "0 4 * * *",    handler: cleanupAbandonedCarts },
   { name: "rotate-auth-audit-log",          schedule: "0 3 * * 1",    handler: rotateAuthAuditLog },

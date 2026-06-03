@@ -11,6 +11,7 @@ router.post("/", asyncHandler(ctrl.placeOrder));
 router.get("/", asyncHandler(ctrl.getOrders));
 router.get("/:orderId", asyncHandler(ctrl.getOrderById));
 router.patch("/:orderId/cancel", asyncHandler(ctrl.cancelOrder));
+router.patch("/:orderId/confirm-delivery", asyncHandler(ctrl.confirmDelivery));
 
 router.use("/group", groupOrderRouter);
 
