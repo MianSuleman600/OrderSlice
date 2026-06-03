@@ -4,6 +4,7 @@
 
 import type { Request, Response } from "express";
 import { AppError } from "../../utils/AppError.js";
+import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
 import {
   assignPlanSchema,
   updateLimitsSchema,
@@ -11,6 +12,9 @@ import {
   shopIdParamSchema,
   createPlanSchema,
   updatePlanSchema,
+  createSubscriptionSchema,
+  planListQuerySchema,
+  subscriptionListQuerySchema,
 } from "./plans.schema.js";
 import plansService from "./plans.service.js";
 import { PlanRepository } from "./plan.repository.js";
@@ -20,9 +24,10 @@ export const getTierDefaults = async (_req: Request, res: Response) => {
   res.status(200).json({ success: true, data: tiers });
 };
 
-export const listShopsWithPlans = async (_req: Request, res: Response) => {
-  const data = await plansService.listShopsWithPlans();
-  res.status(200).json({ success: true, data });
+export const listShopsWithPlans = async (req: Request, res: Response) => {
+  const query = planListQuerySchema.parse(req.query);
+  const result = await plansService.listShopsWithPlans(query);
+  res.status(200).json({ success: true, data: result });
 };
 
 export const getShopPlan = async (req: Request, res: Response) => {
@@ -52,6 +57,13 @@ export const assignPlan = async (req: Request, res: Response) => {
     adminId,
   );
 
+  auditLog("admin.plan.assigned", {
+    userId: req.user?.id,
+    shopId: params.data.shopId,
+    ...requestContext(req),
+    metadata: { tier: body.data.tier, graceDays: body.data.graceDays, customLimits: body.data.customLimits },
+  });
+
   res.status(200).json({
     success: true,
     message: `Plan updated to ${body.data.tier}`,
@@ -78,6 +90,13 @@ export const updateLimits = async (req: Request, res: Response) => {
     adminId,
   );
 
+  auditLog("admin.plan.limits_updated", {
+    userId: req.user?.id,
+    shopId: params.data.shopId,
+    ...requestContext(req),
+    metadata: { ...body.data },
+  });
+
   res.status(200).json({ success: true, message: "Limits updated", data });
 };
 
@@ -100,6 +119,13 @@ export const grantGrace = async (req: Request, res: Response) => {
     adminId,
   );
 
+  auditLog("admin.plan.grace_granted", {
+    userId: req.user?.id,
+    shopId: params.data.shopId,
+    ...requestContext(req),
+    metadata: { graceDays: body.data.graceDays },
+  });
+
   res.status(200).json({
     success: true,
     message: `Grace period granted for ${body.data.graceDays} days`,
@@ -111,14 +137,24 @@ export const createSubscription = async (req: Request, res: Response) => {
   const params = shopIdParamSchema.safeParse(req.params);
   if (!params.success) throw new AppError("Invalid shop ID", 400);
 
-  const { tier, billingInterval } = req.body;
-  if (!tier) throw new AppError("Plan tier is required", 400);
+  const body = createSubscriptionSchema.safeParse(req.body);
+  if (!body.success) {
+    throw new AppError(body.error.issues[0]?.message ?? "Invalid subscription payload", 400);
+  }
 
   const data = await plansService.createSubscription(
     params.data.shopId,
-    tier,
-    billingInterval ?? "monthly",
+    body.data.tier,
+    body.data.billingInterval,
   );
+
+  auditLog("admin.subscription.created", {
+    userId: req.user?.id,
+    shopId: params.data.shopId,
+    ...requestContext(req),
+    metadata: { tier: body.data.tier, billingInterval: body.data.billingInterval },
+  });
+
   res.status(201).json({ success: true, data });
 };
 
@@ -127,12 +163,20 @@ export const cancelSubscription = async (req: Request, res: Response) => {
   if (!params.success) throw new AppError("Invalid shop ID", 400);
 
   const data = await plansService.cancelSubscription(params.data.shopId);
+
+  auditLog("admin.subscription.cancelled", {
+    userId: req.user?.id,
+    shopId: params.data.shopId,
+    ...requestContext(req),
+  });
+
   res.status(200).json({ success: true, data });
 };
 
-export const listSubscriptions = async (_req: Request, res: Response) => {
-  const data = await plansService.listSubscriptions();
-  res.status(200).json({ success: true, data });
+export const listSubscriptions = async (req: Request, res: Response) => {
+  const query = subscriptionListQuerySchema.parse(req.query);
+  const result = await plansService.listSubscriptions(query);
+  res.status(200).json({ success: true, data: result });
 };
 
 export const getShopSubscription = async (req: Request, res: Response) => {
@@ -160,6 +204,13 @@ export const createPlanDefinition = async (req: Request, res: Response) => {
   if (existing) throw new AppError(`Plan "${body.data.id}" already exists`, 409);
 
   const plan = await PlanRepository.upsert(body.data.id, body.data as any);
+
+  auditLog("admin.plan.definition.created", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: { planId: body.data.id },
+  });
+
   res.status(201).json({ success: true, data: plan });
 };
 
@@ -187,6 +238,13 @@ export const updatePlanDefinition = async (req: Request, res: Response) => {
   }
 
   const plan = await PlanRepository.upsert(id, body.data as any);
+
+  auditLog("admin.plan.definition.updated", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: { planId: id },
+  });
+
   res.status(200).json({ success: true, data: plan });
 };
 
@@ -202,5 +260,12 @@ export const deletePlanDefinition = async (req: Request, res: Response) => {
   }
 
   await PlanRepository.remove(id);
+
+  auditLog("admin.plan.definition.deleted", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: { planId: id },
+  });
+
   res.status(200).json({ success: true, message: "Plan deleted" });
 };

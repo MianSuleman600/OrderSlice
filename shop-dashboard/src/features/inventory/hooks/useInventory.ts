@@ -1,7 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useShop } from '@/src/features/auth/hooks/useShop';
-import { inventoryService } from '../services/inventoryService';
+import { inventoryService, InventoryItemsPage } from '../services/inventoryService';
 import {
   InventoryItemFormData,
   InventoryItemUpdateFormData,
@@ -14,6 +20,21 @@ import {
 import { InventoryFilters, InventoryItem, Recipe } from '../types';
 
 const INVENTORY_STALE_TIME = 30_000;
+const INVENTORY_PAGE_SIZE = 50;
+
+type ItemsInfiniteData = InfiniteData<InventoryItemsPage>;
+
+/** Map a flat item-updater over every page of the cached infinite items query. */
+const mapItemsPages = (
+  data: ItemsInfiniteData | undefined,
+  updater: (items: InventoryItem[]) => InventoryItem[]
+): ItemsInfiniteData | undefined => {
+  if (!data) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({ ...page, items: updater(page.items) })),
+  };
+};
 
 export const useInventory = (filters?: InventoryFilters, movementItemId?: string) => {
   const queryClient = useQueryClient();
@@ -25,13 +46,26 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
   const modifiersKey = ['inventory-modifiers', shop?.id];
   const availabilityKey = ['inventory-menu-availability', shop?.id];
 
-  const { data: items, isLoading, error } = useQuery({
+  const {
+    data: itemsData,
+    isLoading,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: itemsKey,
-    queryFn: () => inventoryService.getInventoryItems(shop!.id, filters),
+    queryFn: ({ pageParam }) =>
+      inventoryService.getInventoryItems(shop!.id, filters, pageParam, INVENTORY_PAGE_SIZE),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: !!shop?.id,
     staleTime: INVENTORY_STALE_TIME,
     refetchOnWindowFocus: true,
   });
+
+  // Flatten pages to keep the historic flat `items` array shape for consumers.
+  const items = itemsData?.pages.flatMap((page) => page.items) ?? [];
 
   const { data: movements, isLoading: isMovementsLoading } = useQuery({
     queryKey: movementsKey,
@@ -69,7 +103,7 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
     },
     onMutate: async (data) => {
       await queryClient.cancelQueries({ queryKey: itemsKey });
-      const previous = queryClient.getQueryData<InventoryItem[]>(itemsKey);
+      const previous = queryClient.getQueryData<ItemsInfiniteData>(itemsKey);
 
       const optimistic: InventoryItem = {
         id: `temp-${Date.now()}`,
@@ -81,7 +115,14 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
         updatedAt: new Date().toISOString(),
       };
 
-      queryClient.setQueryData<InventoryItem[]>(itemsKey, [...(previous ?? []), optimistic]);
+      // Append the optimistic item to the last loaded page.
+      queryClient.setQueryData<ItemsInfiniteData>(itemsKey, (old) => {
+        if (!old || old.pages.length === 0) return old;
+        const pages = old.pages.map((page, idx) =>
+          idx === old.pages.length - 1 ? { ...page, items: [...page.items, optimistic] } : page
+        );
+        return { ...old, pages };
+      });
       return { previous };
     },
     onError: (_err, _data, context) => {
@@ -98,11 +139,13 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
       inventoryService.updateInventoryItem(id, data),
     onMutate: async ({ id, data }) => {
       await queryClient.cancelQueries({ queryKey: itemsKey });
-      const previous = queryClient.getQueryData<InventoryItem[]>(itemsKey);
+      const previous = queryClient.getQueryData<ItemsInfiniteData>(itemsKey);
 
-      queryClient.setQueryData<InventoryItem[]>(itemsKey, (old) =>
-        (old ?? []).map((item) =>
-          item.id === id ? { ...item, ...data, updatedAt: new Date().toISOString() } : item
+      queryClient.setQueryData<ItemsInfiniteData>(itemsKey, (old) =>
+        mapItemsPages(old, (items) =>
+          items.map((item) =>
+            item.id === id ? { ...item, ...data, updatedAt: new Date().toISOString() } : item
+          )
         )
       );
       return { previous };
@@ -121,22 +164,24 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
       inventoryService.adjustStock(id, data),
     onMutate: async ({ id, data }) => {
       await queryClient.cancelQueries({ queryKey: itemsKey });
-      const previous = queryClient.getQueryData<InventoryItem[]>(itemsKey);
+      const previous = queryClient.getQueryData<ItemsInfiniteData>(itemsKey);
 
       const inboundTypes = new Set(['purchase', 'return', 'transfer_in', 'adjustment']);
       const delta = inboundTypes.has(data.type) ? data.quantity : -data.quantity;
 
-      queryClient.setQueryData<InventoryItem[]>(itemsKey, (old) =>
-        (old ?? []).map((item) => {
-          if (item.id !== id) return item;
-          const nextStock = Math.max(0, item.currentStock + delta);
-          return {
-            ...item,
-            currentStock: nextStock,
-            availableStock: Math.max(0, nextStock - item.reservedStock),
-            updatedAt: new Date().toISOString(),
-          };
-        })
+      queryClient.setQueryData<ItemsInfiniteData>(itemsKey, (old) =>
+        mapItemsPages(old, (items) =>
+          items.map((item) => {
+            if (item.id !== id) return item;
+            const nextStock = Math.max(0, item.currentStock + delta);
+            return {
+              ...item,
+              currentStock: nextStock,
+              availableStock: Math.max(0, nextStock - item.reservedStock),
+              updatedAt: new Date().toISOString(),
+            };
+          })
+        )
       );
       return { previous };
     },
@@ -255,12 +300,15 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
   });
 
   return {
-    items: items ?? [],
+    items,
     movements: movements ?? [],
     recipes,
     modifiers,
     availability,
     isLoading: isLoading || isShopLoading,
+    hasNextPage: !!hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
     isMovementsLoading,
     isRecipesLoading,
     isModifiersLoading,
@@ -286,16 +334,21 @@ export const useInventory = (filters?: InventoryFilters, movementItemId?: string
 
 export const useInventoryItems = (filters?: InventoryFilters) => {
   const { shop, isLoading: isShopLoading } = useShop();
-  const { data, isLoading, error } = useQuery({
+  // Shares the cache key with useInventory's infinite query, so it must use the
+  // same useInfiniteQuery shape. Consumers still receive a flat `items` array.
+  const { data, isLoading, error } = useInfiniteQuery({
     queryKey: ['inventory-items', shop?.id, filters],
-    queryFn: () => inventoryService.getInventoryItems(shop!.id, filters),
+    queryFn: ({ pageParam }) =>
+      inventoryService.getInventoryItems(shop!.id, filters, pageParam, INVENTORY_PAGE_SIZE),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: !!shop?.id,
     staleTime: INVENTORY_STALE_TIME,
     refetchOnWindowFocus: true,
   });
 
   return {
-    items: data ?? [],
+    items: data?.pages.flatMap((page) => page.items) ?? [],
     isLoading: isLoading || isShopLoading,
     error,
   };

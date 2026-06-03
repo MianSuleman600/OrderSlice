@@ -1,7 +1,11 @@
 import { AdminReportsRepository } from "./reports.repository.js";
 import { toNumber } from "../shared/admin.utils.js";
 
-const csvValue = (value: string): string => `"${value.replace(/"/g, '""')}"`;
+// Quote for CSV AND neutralise spreadsheet formula injection (leading =,+,-,@).
+const csvValue = (value: string): string => {
+  const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${sanitized.replace(/"/g, '""')}"`;
+};
 
 class AdminReportsService {
   async listReports(shopId?: string) {

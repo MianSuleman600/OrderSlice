@@ -102,7 +102,14 @@ export function toTransactionCsv(records: TransactionRecord[]): string {
     String(record.netAmount),
   ]);
 
+  // Quote AND neutralise spreadsheet formula injection (leading =,+,-,@).
+  const csvCell = (value: unknown): string => {
+    const s = String(value);
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
   return [headers, ...rows]
-    .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(','))
+    .map((row) => row.map(csvCell).join(','))
     .join('\n');
 }

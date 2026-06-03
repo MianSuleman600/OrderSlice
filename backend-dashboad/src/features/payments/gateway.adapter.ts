@@ -4,6 +4,19 @@ import { PaymentRepository } from "./payment.repository.js";
 import { env } from "../../config/env.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
+/**
+ * Decrypted gateway credentials. The four secret slots map per provider:
+ *
+ *  JazzCash (hosted "Page Redirection"):
+ *    merchantId    → pp_MerchantID
+ *    secretKey     → pp_Password      (sent in the form; not the hashing secret)
+ *    apiKey        → Integrity Salt   (HMAC-SHA256 key for pp_SecureHash; never transmitted)
+ *
+ *  EasyPaisa ("Easypay" hosted checkout):
+ *    merchantId    → storeId
+ *    secretKey     → Hash Key         (AES-128-ECB key for merchantHashedReq; 16 bytes)
+ *    webhookSecret → optional IPN secret (S2S "transaction_status" webhook)
+ */
 export interface DecryptedCredentials {
   merchantId: string;
   secretKey: string;
@@ -25,7 +38,13 @@ export interface InitiateParams {
 
 export interface InitiateResult {
   gatewayTxnId: string;
+  /** GET-redirect hosted checkout (browser navigates here). */
   redirectUrl?: string;
+  /**
+   * Form-POST hosted checkout (JazzCash/EasyPaisa): the browser must auto-submit
+   * an HTML form with these hidden fields to `url`. Preferred for both PK gateways.
+   */
+  formPost?: { url: string; fields: Record<string, string> };
   rawResponse: Record<string, unknown>;
 }
 
@@ -38,6 +57,10 @@ export interface StatusResult {
 export interface VerifyParams {
   gatewayTxnId: string;
   rawData: Record<string, string>;
+  /** Exact raw request body bytes (string) — required for HMAC verification. */
+  rawBody?: string;
+  /** Signature supplied by the gateway (e.g. X-Signature header). */
+  signature?: string;
 }
 
 export interface PaymentGatewayAdapter {

@@ -1,5 +1,6 @@
 export type ReportType = 'sales' | 'inventory' | 'orders' | 'payments';
-export type ReportStatus = 'ready' | 'processing' | 'failed';
+// Reports are generated live on download: 'ready' (has rows) or 'empty' (no rows yet).
+export type ReportStatus = 'ready' | 'empty';
 export type ReportLevel = 'ops' | 'executive';
 
 export interface ReportRecord {
@@ -11,7 +12,6 @@ export interface ReportRecord {
   generatedAtIso: string;
   periodLabel: string;
   rows: number;
-  fileSizeKb: number;
 }
 
 export interface ReportFilters {

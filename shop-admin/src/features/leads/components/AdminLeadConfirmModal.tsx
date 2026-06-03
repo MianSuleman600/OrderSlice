@@ -62,31 +62,32 @@ export default function AdminLeadConfirmModal({
   onConfirm,
   isPending,
 }: AdminLeadConfirmModalProps) {
-  if (!lead?.id) return null;
-
+  // All hooks must run unconditionally and before any early return (Rules of Hooks).
   const [plans, setPlans] = useState<PlanTier[]>([]);
+  const [planTier, setPlanTier] = useState<string>(lead?.planId ?? 'monthly');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     if (!open) return;
     apiGet<PlanTier[]>('/plans/tiers').then(setPlans).catch(() => {});
   }, [open]);
 
+  // Once plans load, pick the lead's chosen plan (or the first) and seed the amount.
+  useEffect(() => {
+    if (plans.length > 0) {
+      const tier = lead?.planId && plans.some((p) => p.id === lead.planId) ? lead.planId : plans[0]!.id;
+      setPlanTier(tier);
+      const plan = plans.find((p) => p.id === tier);
+      if (plan) setAmount(String(displayPrice(plan).price));
+    }
+  }, [plans, lead?.planId]);
+
+  // Derived values (computed after hooks — no temporal-dead-zone access).
   const selectedPlan = plans.find((p) => p.id === planTier);
   const defaultPrice = selectedPlan ? displayPrice(selectedPlan).price : 0;
 
-  const initialTier = lead.planId && plans.some((p) => p.id === lead.planId) ? lead.planId : plans[0]?.id ?? 'monthly';
-
-  const [planTier, setPlanTier] = useState(initialTier);
-  const [amount, setAmount] = useState(String(defaultPrice));
-  const [note, setNote] = useState('');
-
-  useEffect(() => {
-    if (plans.length > 0) {
-      const tier = lead.planId && plans.some((p) => p.id === lead.planId) ? lead.planId : plans[0].id;
-      setPlanTier(tier);
-      setAmount(String(displayPrice(plans.find((p) => p.id === tier)!).price));
-    }
-  }, [plans, lead.planId]);
+  if (!lead?.id) return null;
 
   const handlePlanChange = (value: string) => {
     setPlanTier(value);

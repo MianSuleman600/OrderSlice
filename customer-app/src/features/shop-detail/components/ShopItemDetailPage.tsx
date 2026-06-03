@@ -29,25 +29,13 @@ import { useCart } from '@/src/providers/CartContext';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import {
-  buildCartNotes,
   findMenuItem,
   getItemDetailContent,
-  getOptionGroupsForItem,
-  type ItemOptionGroup,
 } from '@/src/features/shop-detail/data/shopContent';
 
 const MAX_QUANTITY = 20;
-
-function usesDollarPricing(items: MenuItemData[]): boolean {
-  return items.some((item) => item.sellingPrice.includes('.'));
-}
-
-function formatPrice(value: number | null | undefined, dollarPricing: boolean): string {
-  const amount = Number(value ?? 0);
-  return dollarPricing ? `$${amount.toFixed(2)}` : `Rs ${amount.toLocaleString()}`;
-}
 
 function getBaseVariant(item: MenuItemData | null) {
   return item?.variants[0] ?? null;
@@ -68,16 +56,17 @@ function ImagePlaceholder() {
   );
 }
 
-function RadioOption({
-  option,
+// Size/variant picker — variants are REAL menu data (from item.variants).
+function VariantRadioOption({
+  label,
+  price,
   active,
   onSelect,
-  dollarPricing,
 }: {
-  option: any;
+  label: string;
+  price: number;
   active: boolean;
   onSelect: () => void;
-  dollarPricing: boolean;
 }) {
   return (
     <motion.button
@@ -99,157 +88,13 @@ function RadioOption({
           {active && <div className="w-2.5 h-2.5 rounded-full bg-primary" />}
         </div>
         <span className={cn('text-sm font-medium', active ? 'text-primary' : 'text-foreground')}>
-          {option.label}
+          {label}
         </span>
       </div>
-      {option.price > 0 && (
-        <span className="text-xs font-semibold text-muted-foreground">
-          +{formatPrice(option.price, dollarPricing)}
-        </span>
-      )}
+      <span className="text-xs font-semibold text-muted-foreground">
+        {formatCurrency(price)}
+      </span>
     </motion.button>
-  );
-}
-
-function CheckboxOption({
-  option,
-  active,
-  onToggle,
-  dollarPricing,
-}: {
-  option: any;
-  active: boolean;
-  onToggle: () => void;
-  dollarPricing: boolean;
-}) {
-  return (
-    <motion.button
-      type="button"
-      onClick={onToggle}
-      whileTap={{ scale: 0.98 }}
-      className={cn(
-        'flex items-center justify-between w-full px-4 py-3 rounded-xl border transition-all duration-200 text-left',
-        active
-          ? 'border-primary bg-primary/5 shadow-sm shadow-primary/10'
-          : 'border-border/50 bg-card hover:border-primary/30 hover:bg-muted/20'
-      )}
-    >
-      <div className="flex items-center gap-3">
-        <div className={cn(
-          'w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all',
-          active ? 'border-primary bg-primary' : 'border-muted-foreground/30'
-        )}>
-          {active && <Check className="h-3.5 w-3.5 text-white" />}
-        </div>
-        <span className={cn('text-sm font-medium', active ? 'text-primary' : 'text-foreground')}>
-          {option.label}
-        </span>
-      </div>
-      {option.price > 0 && (
-        <span className="text-xs font-semibold text-muted-foreground">
-          +{formatPrice(option.price, dollarPricing)}
-        </span>
-      )}
-    </motion.button>
-  );
-}
-
-function GridPillOption({
-  option,
-  active,
-  onSelect,
-  dollarPricing,
-  fullWidth = false,
-}: {
-  option: any;
-  active: boolean;
-  onSelect: () => void;
-  dollarPricing: boolean;
-  fullWidth?: boolean;
-}) {
-  return (
-    <motion.button
-      type="button"
-      onClick={onSelect}
-      whileTap={{ scale: 0.95 }}
-      className={cn(
-        'rounded-xl border-2 px-4 py-3 text-center transition-all duration-200 font-medium text-sm',
-        fullWidth ? 'col-span-2' : '',
-        active
-          ? 'border-primary bg-primary/5 text-primary shadow-sm'
-          : 'border-border/40 bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground'
-      )}
-    >
-      {option.price > 0 && fullWidth ? (
-        <div className="flex justify-between items-center w-full">
-          <span>{option.label}</span>
-          <span className="text-xs opacity-70">+{formatPrice(option.price, dollarPricing)}</span>
-        </div>
-      ) : (
-        <div className="flex flex-col items-center gap-0.5">
-          <span>{option.label}</span>
-          {option.price > 0 && <span className="text-[11px] opacity-70">+{formatPrice(option.price, dollarPricing)}</span>}
-        </div>
-      )}
-    </motion.button>
-  );
-}
-
-function SpiceLevelSection({
-  group,
-  selected,
-  onSelect,
-}: {
-  group: ItemOptionGroup;
-  selected: string[];
-  onSelect: (optionId: string) => void;
-}) {
-  const options = group.options;
-  const currentIndex = Math.max(0, options.findIndex((o) => selected.includes(o.id)));
-  const currentLabel = options[currentIndex]?.label ?? 'Medium';
-  const heatLevels = ['Mild', 'Medium', 'Hot', 'Extra Hot'];
-  const heatColor = ['bg-green-500', 'bg-yellow-500', 'bg-orange-500', 'bg-red-500'];
-  const heatIndex = heatLevels.findIndex((h) => currentLabel.toLowerCase().includes(h.toLowerCase()));
-  const colorClass = heatIndex >= 0 ? heatColor[heatIndex] : 'bg-primary';
-
-  return (
-    <fieldset className="space-y-4">
-      <div className="flex items-center justify-between">
-        <legend className="text-base font-bold text-foreground">{group.title}</legend>
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted/50 text-xs font-bold text-muted-foreground">
-          <Flame className={cn('h-3.5 w-3.5', heatIndex >= 2 ? 'text-orange-500' : heatIndex >= 1 ? 'text-yellow-500' : 'text-muted-foreground')} />
-          {currentLabel}
-        </div>
-      </div>
-      <div className="relative pt-2 pb-1">
-        <input
-          type="range"
-          min={0}
-          max={Math.max(0, options.length - 1)}
-          step={1}
-          value={currentIndex}
-          onChange={(e) => onSelect(options[Number(e.target.value)]?.id ?? options[0].id)}
-          className="h-2 w-full cursor-pointer appearance-none rounded-full accent-primary bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          aria-label="Spice level"
-        />
-        <div className={cn('absolute -bottom-1 left-0 h-2 rounded-full transition-all duration-300', colorClass)} style={{ width: `${(currentIndex / Math.max(1, options.length - 1)) * 100}%`, opacity: 0.3 }} />
-        <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground mt-3">
-          {options.map((opt, idx) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onSelect(opt.id)}
-              className={cn(
-                'px-2 py-0.5 rounded-full transition-all text-[10px]',
-                idx === currentIndex ? 'bg-primary/10 text-primary font-bold' : 'text-muted-foreground/60'
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-    </fieldset>
   );
 }
 
@@ -309,7 +154,7 @@ export default function ShopItemDetailPage({
   const { addItem, isAdding } = useCart();
 
   const [quantityByItem, setQuantityByItem] = useState<Record<string, number>>({});
-  const [selectedOptionsByItem, setSelectedOptionsByItem] = useState<Record<string, Record<string, string[]>>>({});
+  const [selectedVariantByItem, setSelectedVariantByItem] = useState<Record<string, string>>({});
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isAddingThisItem, setIsAddingThisItem] = useState(false);
@@ -339,97 +184,84 @@ export default function ShopItemDetailPage({
 
   const result = useMemo(() => findMenuItem(categories, itemId), [categories, itemId]);
   const item = result?.item ?? null;
+  const currentCategory = result?.category ?? null;
   const detailContent = useMemo(() => (item ? getItemDetailContent(item) : {}), [item]);
   const baseVariant = getBaseVariant(item);
-  const dollarPricing = usesDollarPricing(item ? [item] : []);
 
-  const optionGroups = useMemo<ItemOptionGroup[]>(() => {
-    if (!item) return [];
-    const generated = getOptionGroupsForItem(item);
-    if (item.variants.length <= 1) return generated;
-
-    const variantGroup: ItemOptionGroup = {
-      id: 'built-in-variants',
-      title: 'Size',
-      subtitle: '',
-      selection: 'single',
-      kind: 'variant',
-      options: item.variants.map((variant, idx) => ({
-        id: variant.id,
-        label: variant.sizeName || `Option ${idx + 1}`,
-        price: idx === 0 ? 0 : Number(variant.sellingPrice) - Number(item.variants[0]?.sellingPrice ?? 0),
-        icon: 'meal',
-        description: '',
-      })),
-    };
-
-    return [variantGroup, ...generated];
-  }, [item, dollarPricing]);
-
-  const defaultSelections = useMemo(() => {
-    const init: Record<string, string[]> = {};
-    for (const group of optionGroups) {
-      if (group.kind === 'spice' && group.options[1]) {
-        init[group.id] = [group.options[1].id];
-      } else if (group.selection === 'single' && group.options[0]) {
-        init[group.id] = [group.options[0].id];
-      }
-    }
-    return init;
-  }, [optionGroups]);
+  // Variants/sizes ARE real menu data; show a size picker only when there's
+  // more than one. NOTE: customer-facing priced modifiers (toppings/extras) are
+  // intentionally NOT supported here — the menu/backend does not yet expose
+  // modifier groups, so we never invent prices or encode fake add-ons. Once the
+  // menu exposes real modifier groups, render them here and pass them through
+  // `selectedModifiers` on the add-to-cart payload.
+  const hasMultipleVariants = (item?.variants.length ?? 0) > 1;
 
   const quantity = quantityByItem[itemId] ?? 1;
-  const selectedOptions = selectedOptionsByItem[itemId] ?? defaultSelections;
-
-  const selectedVariantId = selectedOptions['built-in-variants']?.[0] ?? baseVariant?.id ?? null;
+  const selectedVariantId =
+    selectedVariantByItem[itemId] ?? baseVariant?.id ?? null;
   const chosenVariant = item?.variants.find((v) => v.id === selectedVariantId) ?? baseVariant ?? null;
-  const basePrice = Number(chosenVariant?.sellingPrice ?? item?.sellingPrice ?? 0);
 
-  const extrasTotal = useMemo(() => {
-    return optionGroups.reduce((sum, group) => {
-      if (group.kind === 'spice' || group.kind === 'variant') return sum;
-      const selectedIds = selectedOptions[group.id] ?? [];
-      return (
-        sum +
-        group.options
-          .filter((opt) => selectedIds.includes(opt.id))
-          .reduce((g, opt) => g + opt.price, 0)
-      );
-    }, 0);
-  }, [optionGroups, selectedOptions]);
-
-  const unitPrice = basePrice + extrasTotal;
+  // Display-only price preview (the server is authoritative on the cart).
+  const unitPrice = Number(chosenVariant?.sellingPrice ?? item?.sellingPrice ?? 0);
   const totalPrice = unitPrice * quantity;
+
+  // Compare-at / original price is REAL menu data (variant or item level).
+  // Only treat it as a discount when it's strictly greater than the price.
+  const rawOriginalPrice = chosenVariant?.originalPrice ?? item?.originalPrice ?? null;
+  const originalUnitPrice = rawOriginalPrice != null ? Number(rawOriginalPrice) : null;
+  const hasDiscount =
+    originalUnitPrice != null && Number.isFinite(originalUnitPrice) && originalUnitPrice > unitPrice;
+  const savingsAmount = hasDiscount ? originalUnitPrice - unitPrice : 0;
+  const savingsPercent = hasDiscount ? Math.round((savingsAmount / originalUnitPrice) * 100) : 0;
 
   const allItems = useMemo(() => categories.flatMap((c) => c.menuItems), [categories]);
 
+  // Build the "Frequently Bought Together" list with a layered fallback so the
+  // section is useful even when an admin hasn't curated `relatedItemIds`:
+  //   (1) curated relatedItemIds (admin order preserved)
+  //   (2) other items in the SAME category (categories own their items —
+  //       MenuItemData has no categoryId, so we use the resolved category)
+  //   (3) popular / bestseller items shop-wide
+  // The current item is always excluded, results are de-duplicated, capped at 6.
+  // No availability/active flag exists on MenuItemData, so nothing is filtered
+  // on that basis. If nothing qualifies the section stays hidden (unchanged).
+  const RELATED_CAP = 6;
   const relatedItems = useMemo(() => {
     if (!item) return [];
-    const relatedIds = detailContent.relatedItemIds ?? [];
-    const byId = relatedIds
-      .map((id) => allItems.find((c) => c.id === id))
-      .filter((c): c is MenuItemData => !!c && c.id !== item.id);
 
-    return byId.length > 0 ? byId.slice(0, 3) : allItems.filter((c) => c.id !== item.id).slice(0, 3);
-  }, [allItems, detailContent.relatedItemIds, item]);
+    const picked: MenuItemData[] = [];
+    const seen = new Set<string>([item.id]);
+    const add = (candidate?: MenuItemData) => {
+      if (!candidate || seen.has(candidate.id) || picked.length >= RELATED_CAP) return;
+      seen.add(candidate.id);
+      picked.push(candidate);
+    };
 
-  const updateGroupSelection = useCallback(
-    (group: ItemOptionGroup, optionId: string) => {
-      setSelectedOptionsByItem((prev) => {
-        const itemSel = prev[itemId] ?? defaultSelections;
-        const cur = itemSel[group.id] ?? [];
+    // (1) curated relations first, in admin-defined order
+    for (const id of detailContent.relatedItemIds ?? []) {
+      add(allItems.find((c) => c.id === id));
+    }
 
-        const next =
-          group.selection === 'single'
-            ? [optionId]
-            : cur.includes(optionId)
-              ? cur.filter((v) => v !== optionId)
-              : [...cur, optionId];
+    // (2) same-category items (only when we still need more)
+    if (picked.length < RELATED_CAP && currentCategory) {
+      for (const candidate of currentCategory.menuItems) add(candidate);
+    }
 
-        return { ...prev, [itemId]: { ...itemSel, [group.id]: next } };
-      });
+    // (3) popular / bestseller items shop-wide as a final filler
+    if (picked.length < RELATED_CAP) {
+      const isHighlighted = (c: MenuItemData) =>
+        c.isPopular || c.itemBadge === 'bestseller' || c.itemBadge === 'featured';
+      for (const candidate of allItems.filter(isHighlighted)) add(candidate);
+    }
+
+    return picked;
+  }, [allItems, currentCategory, detailContent.relatedItemIds, item]);
+
+  const selectVariant = useCallback(
+    (variantId: string) => {
+      setSelectedVariantByItem((prev) => ({ ...prev, [itemId]: variantId }));
     },
-    [itemId, defaultSelections],
+    [itemId],
   );
 
   const handleSetQuantity = useCallback(
@@ -450,11 +282,10 @@ export default function ShopItemDetailPage({
   const handleAddToCart = async () => {
     if (!item || !shopId || isAddingThisItem) return;
 
-    const noteGroups = optionGroups.filter((g) => g.kind !== 'variant');
-    let notes = buildCartNotes(noteGroups, selectedOptions, '') || '';
-    if (specialInstructions.trim()) {
-      notes = notes ? `${notes} | Note: ${specialInstructions}` : `Note: ${specialInstructions}`;
-    }
+    // Only free-text special instructions go into `notes`. We do NOT encode any
+    // priced modifiers/options here — the server prices everything and there are
+    // no real customer-facing modifier groups yet.
+    const notes = specialInstructions.trim() || undefined;
 
     setIsAddingThisItem(true);
     try {
@@ -462,11 +293,10 @@ export default function ShopItemDetailPage({
         shopId,
         menuItemId: item.id,
         variantId: chosenVariant?.id,
-        name: item.name,
-        sizeName: chosenVariant?.sizeName,
-        unitPrice,
         quantity,
-        notes: notes || undefined,
+        notes,
+        // selectedModifiers intentionally omitted — real customer modifiers
+        // require the menu to expose modifier groups (out of scope for now).
       });
       showToast(`${item.name} added to cart`, 'success');
       setTimeout(() => router.push(`/shop/${slug}`), 600);
@@ -667,7 +497,7 @@ export default function ShopItemDetailPage({
               {item.sellingPrice && (
                 <div className="flex items-center gap-2 bg-muted/30 px-4 py-2 rounded-xl">
                   <ShoppingCart className="h-4 w-4 text-primary" />
-                  <span className="font-medium">Starting from <strong className="text-foreground">{formatPrice(getItemPrice(item), dollarPricing)}</strong></span>
+                  <span className="font-medium">Starting from <strong className="text-foreground">{formatCurrency(getItemPrice(item))}</strong></span>
                 </div>
               )}
             </div>
@@ -678,92 +508,60 @@ export default function ShopItemDetailPage({
             <div className="sticky top-[88px] bg-card border border-border/40 rounded-2xl shadow-lg shadow-black/[0.02] p-6 flex flex-col gap-5 max-h-[calc(100vh-120px)] overflow-y-auto custom-scrollbar">
 
               {/* Price Header */}
-              <div className="flex items-center justify-between pb-4 border-b border-border/30">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60">Total Price</p>
-                  <p className="text-3xl font-extrabold text-foreground mt-1">{formatPrice(unitPrice, dollarPricing)}</p>
+              <div className="pb-4 border-b border-border/30 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60">Price</p>
+                    <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                      <p className="text-3xl font-extrabold text-foreground">{formatCurrency(unitPrice)}</p>
+                      {hasDiscount && originalUnitPrice != null && (
+                        <span className="text-base font-semibold text-muted-foreground/60 line-through">
+                          {formatCurrency(originalUnitPrice)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {hasDiscount && (
+                    <span className="shrink-0 inline-flex items-center gap-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold px-2.5 py-1.5 rounded-full">
+                      <Flame className="h-3.5 w-3.5" /> {savingsPercent}% OFF
+                    </span>
+                  )}
                 </div>
-                {extrasTotal > 0 && (
-                  <span className="text-xs text-muted-foreground bg-muted/50 px-2.5 py-1 rounded-full">
-                    +{formatPrice(extrasTotal, dollarPricing)} extras
-                  </span>
+
+                {hasDiscount && (
+                  <div className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 text-xs font-semibold px-3 py-1.5 rounded-xl">
+                    <Check className="h-3.5 w-3.5" /> You save {formatCurrency(savingsAmount)}
+                  </div>
+                )}
+
+                {/* Compact info row — only renders fields that exist on the item */}
+                {item.displayPrepTime > 0 && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 bg-muted/40 text-muted-foreground font-medium px-3 py-1.5 rounded-xl">
+                      <Clock className="h-3.5 w-3.5 text-primary" /> Ready in {item.displayPrepTime} min
+                    </span>
+                  </div>
                 )}
               </div>
 
-              {/* Options */}
+              {/* Options — real menu variants/sizes only */}
               <form className="flex flex-col gap-5">
-                {optionGroups.map((group) => {
-                  if (group.kind === 'spice') {
-                    return (
-                      <div key={group.id} className="pb-4 border-b border-border/20 last:border-0 last:pb-0">
-                        <SpiceLevelSection
-                          group={group}
-                          selected={selectedOptions[group.id] || []}
-                          onSelect={(id) => updateGroupSelection(group, id)}
+                {hasMultipleVariants && item && (
+                  <fieldset className="pb-4 border-b border-border/20 last:border-0 last:pb-0 space-y-3">
+                    <legend className="text-base font-bold text-foreground">Size</legend>
+                    <div className="flex flex-col gap-2">
+                      {item.variants.map((variant, idx) => (
+                        <VariantRadioOption
+                          key={variant.id}
+                          label={variant.sizeName || `Option ${idx + 1}`}
+                          price={Number(variant.sellingPrice)}
+                          active={selectedVariantId === variant.id}
+                          onSelect={() => selectVariant(variant.id)}
                         />
-                      </div>
-                    );
-                  }
-
-                  if (group.kind === 'variant') {
-                    return (
-                      <fieldset key={group.id} className="pb-4 border-b border-border/20 last:border-0 last:pb-0 space-y-3">
-                        <legend className="text-base font-bold text-foreground">{group.title}</legend>
-                        <div className="flex flex-col gap-2">
-                          {group.options.map((opt) => (
-                            <RadioOption
-                              key={opt.id}
-                              option={opt}
-                              active={(selectedOptions[group.id] || []).includes(opt.id)}
-                              onSelect={() => updateGroupSelection(group, opt.id)}
-                              dollarPricing={dollarPricing}
-                            />
-                          ))}
-                        </div>
-                      </fieldset>
-                    );
-                  }
-
-                  if (group.selection === 'single') {
-                    return (
-                      <fieldset key={group.id} className="pb-4 border-b border-border/20 last:border-0 last:pb-0 space-y-3">
-                        <legend className="text-base font-bold text-foreground">{group.title}</legend>
-                        <div className="grid grid-cols-2 gap-2">
-                          {group.options.map((opt, i) => {
-                            const isOddAndLast = group.options.length % 2 !== 0 && i === group.options.length - 1;
-                            return (
-                              <GridPillOption
-                                key={opt.id}
-                                option={opt}
-                                active={(selectedOptions[group.id] || []).includes(opt.id)}
-                                onSelect={() => updateGroupSelection(group, opt.id)}
-                                dollarPricing={dollarPricing}
-                                fullWidth={isOddAndLast}
-                              />
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-                    );
-                  }
-
-                  return (
-                    <fieldset key={group.id} className="pb-4 border-b border-border/20 last:border-0 last:pb-0 space-y-3">
-                      <legend className="text-base font-bold text-foreground">{group.title}</legend>
-                      <div className="flex flex-col gap-2">
-                        {group.options.map((opt) => (
-                          <CheckboxOption
-                            key={opt.id}
-                            option={opt}
-                            active={(selectedOptions[group.id] || []).includes(opt.id)}
-                            onToggle={() => updateGroupSelection(group, opt.id)}
-                            dollarPricing={dollarPricing}
-                          />
-                        ))}
-                      </div>
-                    </fieldset>
-                  );
-                })}
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
 
                 {/* Special Instructions */}
                 <div className="pt-1">
@@ -836,7 +634,7 @@ export default function ShopItemDetailPage({
                       </>
                     )}
                   </span>
-                  <span className="tabular-nums">{formatPrice(totalPrice, dollarPricing)}</span>
+                  <span className="tabular-nums">{formatCurrency(totalPrice)}</span>
                 </motion.button>
               </div>
             </div>
@@ -887,7 +685,7 @@ export default function ShopItemDetailPage({
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-bold text-primary">
-                          {formatPrice(getItemPrice(rel), dollarPricing)}
+                          {formatCurrency(getItemPrice(rel))}
                         </span>
                         <span className="text-xs font-medium text-primary bg-primary/5 px-2 py-1 rounded-full group-hover:bg-primary/10 transition-colors">
                           View <ArrowLeft className="h-3 w-3 inline rotate-180" />

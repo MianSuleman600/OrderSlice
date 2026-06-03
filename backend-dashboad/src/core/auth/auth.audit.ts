@@ -35,7 +35,19 @@ export type AuditAction =
   | "auth.role.mismatch"
   | "shop.order_intake.updated"
   | "admin.shop.order_intake.override"
-  | "admin.shop.bulk_action";
+  | "admin.shop.bulk_action"
+
+  // ── Admin money / plan actions (compliance-sensitive) ──────────────────────
+  | "admin.payout.processed"
+  | "admin.shop.status_changed"
+  | "admin.plan.assigned"
+  | "admin.plan.limits_updated"
+  | "admin.plan.grace_granted"
+  | "admin.subscription.created"
+  | "admin.subscription.cancelled"
+  | "admin.plan.definition.created"
+  | "admin.plan.definition.updated"
+  | "admin.plan.definition.deleted";
 
 // =============================================================================
 // CONTEXT

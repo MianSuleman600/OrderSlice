@@ -3,10 +3,35 @@
 
 import { useEffect, useRef, useCallback, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import toast from "react-hot-toast";
 import { getRealtimeSupabaseClient } from "@/lib/realtimeSupabase";
 import { ordersService } from "../services/ordersService";
 import type { Order } from "../schemas/orderSchemas";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+
+/** Plays a short attention beep for a new order (best-effort; browsers may block
+ *  audio until the user has interacted with the page). */
+function playNewOrderChime() {
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.4);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.42);
+    osc.onended = () => ctx.close().catch(() => {});
+  } catch {
+    /* audio not available — silent fallback */
+  }
+}
 
 type ConnectionStatus = "connecting" | "live" | "fallback" | "offline";
 
@@ -38,7 +63,8 @@ export function useLiveOrders(
   const queryClient = useQueryClient();
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['orders'],
+    // Tenant-scoped key so cached orders never leak across shops.
+    queryKey: ['orders', shopId, initialLimit, filterStatus ?? null, filterType ?? null],
     queryFn: () => ordersService.getOrders({
       limit: initialLimit,
       ...(filterStatus ? { status: filterStatus } : {}),
@@ -76,8 +102,16 @@ export function useLiveOrders(
     channelRef.current = channel;
 
     channel
-      .on("broadcast", { event: "order:created" }, () => {
+      .on("broadcast", { event: "order:created" }, (payload) => {
         queryClient.invalidateQueries({ queryKey: ['orders'] });
+        // Audible + visual alert — the single most important realtime cue for a
+        // shop operator. Without this, new orders arrived silently.
+        playNewOrderChime();
+        const total = (payload?.payload as { totalAmount?: number } | undefined)?.totalAmount;
+        toast.success(
+          total != null ? `New order received — Rs ${total}` : "New order received!",
+          { icon: "🛎️", duration: 6000 },
+        );
       })
       .on("broadcast", { event: "order:status_changed" }, () => {
         queryClient.invalidateQueries({ queryKey: ['orders'] });

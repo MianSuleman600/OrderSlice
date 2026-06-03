@@ -9,7 +9,15 @@ const extraProductionHosts = (process.env.NEXT_PUBLIC_PRODUCTION_HOST_ALIASES ??
   .filter(Boolean)
   .filter((value) => value !== canonicalHost);
 
-const backendOrigin = (process.env.BACKEND_ORIGIN ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000')
+// Where API requests are proxied. Prefer the explicit env var; otherwise fall
+// back to the production backend in prod (so a missing env var doesn't 404 the
+// whole admin panel) and localhost in dev.
+const defaultBackendOrigin =
+  process.env.NODE_ENV === 'production'
+    ? 'https://orderslice-production.up.railway.app'
+    : 'http://localhost:4000';
+
+const backendOrigin = (process.env.BACKEND_ORIGIN ?? process.env.NEXT_PUBLIC_API_URL ?? defaultBackendOrigin)
   .trim()
   .replace(/\/+$/, '')
   .replace(/\/api\/v1$/, '');

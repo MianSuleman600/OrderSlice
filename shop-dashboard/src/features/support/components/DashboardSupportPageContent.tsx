@@ -16,11 +16,40 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import { useSupportTickets } from '../hooks/useSupportTickets';
-import type { SupportStatus } from '../types';
+import type { SupportCategory, SupportPriority, SupportStatus } from '../types';
+
+const CATEGORY_OPTIONS: { value: SupportCategory; label: string }[] = [
+  { value: 'order_issue', label: 'Order issue' },
+  { value: 'payment_issue', label: 'Payment issue' },
+  { value: 'technical', label: 'Technical' },
+  { value: 'account', label: 'Account' },
+  { value: 'other', label: 'Other' },
+];
+
+const PRIORITY_OPTIONS: { value: SupportPriority; label: string }[] = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
+
+const STATUS_FILTER_OPTIONS: { value: SupportStatus | 'all'; label: string }[] = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'open', label: 'Open' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'closed', label: 'Closed' },
+];
 
 type DashboardSupportPageContentProps = {
   initialOrderId?: string;
@@ -39,7 +68,10 @@ export default function DashboardSupportPageContent({
   initialSubject = '',
 }: DashboardSupportPageContentProps) {
   const { shop } = useShop();
-  const { tickets, stats, createTicket } = useSupportTickets();
+  const [statusFilter, setStatusFilter] = useState<SupportStatus | 'all'>('all');
+  const { tickets, stats, createTicketAsync, isCreating } = useSupportTickets(
+    statusFilter === 'all' ? undefined : { status: statusFilter },
+  );
 
   const defaultSubject = initialSubject || (initialOrderId ? `Issue with order ${initialOrderId}` : '');
 
@@ -47,6 +79,10 @@ export default function DashboardSupportPageContent({
   const [subject, setSubject] = useState(defaultSubject);
   const [message, setMessage] = useState('');
   const [relatedOrderId, setRelatedOrderId] = useState(initialOrderId);
+  const [category, setCategory] = useState<SupportCategory>(
+    initialOrderId ? 'order_issue' : 'other',
+  );
+  const [priority, setPriority] = useState<SupportPriority>('medium');
 
   useEffect(() => {
     if (initialOrderId || initialSubject) {
@@ -61,6 +97,8 @@ export default function DashboardSupportPageContent({
     setSubject(nextSubject);
     setMessage('');
     setRelatedOrderId(nextOrderId);
+    setCategory(nextOrderId ? 'order_issue' : 'other');
+    setPriority('medium');
   };
 
   const openTicketDialog = (next?: { orderId?: string; subject?: string }) => {
@@ -68,22 +106,27 @@ export default function DashboardSupportPageContent({
     setIsDialogOpen(true);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!subject.trim() || !message.trim()) {
       toast.error('Add subject and details first.');
       return;
     }
 
-    createTicket({
-      subject,
-      description: relatedOrderId ? `${message}\n\nRelated order: ${relatedOrderId}` : message,
-      category: relatedOrderId ? 'order_issue' : 'technical',
-      priority: 'medium',
-    });
-
-    toast.success('Issue submitted.');
-    setIsDialogOpen(false);
-    resetForm();
+    try {
+      // The mutation owns the success/error toast — do not toast here, or the
+      // user sees it twice.
+      await createTicketAsync({
+        subject,
+        description: message,
+        category,
+        priority,
+        ...(relatedOrderId.trim() ? { relatedOrderId: relatedOrderId.trim() } : {}),
+      });
+      setIsDialogOpen(false);
+      resetForm();
+    } catch {
+      // Error toast is handled by the mutation's onError; keep the dialog open.
+    }
   };
 
   return (
@@ -126,8 +169,27 @@ export default function DashboardSupportPageContent({
 
       <Card className="rounded-[2rem] border-border shadow-sm">
         <CardHeader className="border-b border-border bg-muted/20 pb-4">
-          <CardTitle className="text-lg font-black tracking-tight">Issue history</CardTitle>
-          <p className="text-sm text-muted-foreground">New issues appear at the top. Status updates from admin appear here.</p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <CardTitle className="text-lg font-black tracking-tight">Issue history</CardTitle>
+              <p className="text-sm text-muted-foreground">New issues appear at the top. Status updates from admin appear here.</p>
+            </div>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => setStatusFilter(value as SupportStatus | 'all')}
+            >
+              <SelectTrigger className="w-full sm:w-48">
+                <SelectValue placeholder="Filter status" />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUS_FILTER_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4 p-6">
           {tickets.map((ticket) => (
@@ -194,15 +256,59 @@ export default function DashboardSupportPageContent({
                 className="min-h-32"
               />
             </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Category</Label>
+                <Select value={category} onValueChange={(value) => setCategory(value as SupportCategory)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CATEGORY_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Priority</Label>
+                <Select value={priority} onValueChange={(value) => setPriority(value as SupportPriority)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select priority" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRIORITY_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="support-order">Related order ID (optional)</Label>
+              <Input
+                id="support-order"
+                value={relatedOrderId}
+                onChange={(event) => setRelatedOrderId(event.target.value)}
+                placeholder="Order UUID this issue relates to"
+              />
+            </div>
           </div>
 
           <DialogFooter className="border-t border-border bg-muted/10 px-6 py-4">
             <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleSubmit} className="gap-2 font-black uppercase tracking-[0.2em]">
+            <Button onClick={handleSubmit} disabled={isCreating} className="gap-2 font-black uppercase tracking-[0.2em]">
               <Send className="h-4 w-4" />
-              Submit
+              {isCreating ? 'Submitting...' : 'Submit'}
             </Button>
           </DialogFooter>
         </DialogContent>

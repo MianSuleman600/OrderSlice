@@ -63,6 +63,13 @@ export type CustomerAddress = {
   updatedAt: string;
 };
 
+export type CartSelectedModifier = {
+  modifierId: string;
+  name?: string;
+  quantity: number;
+  unitPrice: string;
+};
+
 export type CartItem = {
   id: string;
   cartId: string;
@@ -74,6 +81,7 @@ export type CartItem = {
   unitPrice: string;
   quantity: number;
   notes: string | null;
+  selectedModifiers?: CartSelectedModifier[] | null;
   dealSnapshot: Array<{
     menuItemId: string;
     name: string;
@@ -120,12 +128,20 @@ export type PlaceOrderPayload = {
   returnUrl?: string;
   idempotencyKey?: string;
   customerMobile?: string;
+  redeemPoints?: number;
+};
+
+export type GatewayFormPost = {
+  url: string;
+  fields: Record<string, string>;
 };
 
 export type PaymentInitResult = {
   transactionId: string;
-  provider: string;
-  redirectUrl: string | null;
+  provider?: string;
+  redirectUrl?: string | null;
+  /** Hosted-checkout form-POST (JazzCash/EasyPaisa) — auto-submitted by the browser. */
+  formPost?: GatewayFormPost | null;
 };
 
 export type OrderPaymentStatus = {
@@ -144,15 +160,17 @@ export type OrderPaymentStatus = {
   } | null;
 };
 
+// NOTE: The server now prices everything. The client must NOT send unitPrice,
+// name, or sizeName — those are derived server-side and returned on the cart
+// response (CartItem). We only send identifiers + quantity (+ optional notes
+// and modifier selections).
 export type AddCartItemPayload = {
   shopId: string;
   menuItemId: string;
   variantId?: string;
   dealId?: string;
-  name: string;
-  sizeName?: string;
-  unitPrice: number;
   quantity: number;
+  selectedModifiers?: Array<{ modifierId: string; quantity?: number }>;
   notes?: string;
   dealSnapshot?: Array<{
     menuItemId: string;

@@ -152,6 +152,15 @@ export default function GlobalSearch() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Focus the search input when the modal opens so keyboard users land in it.
+  useEffect(() => {
+    if (open) {
+      // Defer so the input is mounted before focusing.
+      const id = setTimeout(() => inputRef.current?.focus(), 0);
+      return () => clearTimeout(id);
+    }
+  }, [open]);
+
   useEffect(() => {
     if (!pageConfig || !query.trim()) {
       const id = setTimeout(() => setResults([]), 0);
@@ -216,6 +225,9 @@ export default function GlobalSearch() {
       {open && (
         <div
           ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Search"
           className="fixed left-1/2 top-1/4 z-50 w-full max-w-lg -translate-x-1/2 rounded-xl border border-border bg-card shadow-2xl"
         >
           <div className="flex items-center border-b px-4">

@@ -24,6 +24,17 @@ import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
 import { Order, OrderStatus } from '../schemas/orderSchemas';
 import { formatPKR, getOrderTypeLabel } from '../utils/orderUtils';
+import { canTransition, getPrimaryNextStatus } from '../utils/orderTransitions';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { 
   ShoppingBag, 
   Clock, 
@@ -139,11 +150,14 @@ function SortableOrderCard({ order, onStatusChange, isUpdating, onViewDetails }:
         isUpdating && 'opacity-60'
       )}
     >
-      {/* Drag Handle */}
+      {/* Drag Handle — keyboard operable so KeyboardSensor can start a drag */}
       <div
         {...attributes}
         {...listeners}
-        className="absolute left-1 top-1/2 -translate-y-1/2 cursor-grab p-1 text-muted-foreground/30 group-hover:text-muted-foreground transition-colors"
+        role="button"
+        tabIndex={0}
+        aria-label={`Move order #${order.id.slice(-6).toUpperCase()}`}
+        className="absolute left-1 top-1/2 -translate-y-1/2 cursor-grab rounded p-1 text-muted-foreground/30 outline-none transition-colors group-hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:text-muted-foreground"
       >
         <GripVertical className="h-4 w-4" />
       </div>
@@ -270,20 +284,28 @@ interface KanbanColumnProps {
   isUpdatingOrder?: boolean;
   currentUpdatingOrder?: string;
   onViewDetails: (id: string) => void;
+  /** True while a drag is in progress and this column is NOT a valid drop target. */
+  isInvalidTarget?: boolean;
 }
 
-function KanbanColumn({ 
-  column, 
-  orders, 
+function KanbanColumn({
+  column,
+  orders,
   onStatusChange,
   isUpdatingOrder,
   currentUpdatingOrder,
   onViewDetails,
+  isInvalidTarget,
 }: KanbanColumnProps) {
   const Icon = column.icon;
 
   return (
-    <div className="flex flex-col min-w-[280px] max-w-[320px] flex-1">
+    <div
+      className={cn(
+        'flex flex-col min-w-[280px] max-w-[320px] flex-1 transition-opacity',
+        isInvalidTarget && 'opacity-40 pointer-events-none'
+      )}
+    >
       {/* Column Header */}
       <div className={cn(
         'flex items-center gap-2 px-3 py-2.5 rounded-t-xl border-x border-t',
@@ -381,10 +403,29 @@ export function OrdersKanbanBoard({
     return grouped;
   }, [orders]);
 
+  // The status of the card currently being dragged — drives valid-target highlighting.
+  const activeStatus = activeOrder?.status ?? null;
+
+  /**
+   * Whether dropping the active card on `column` would be a valid transition.
+   * A column is a valid target if it is the card's own column (no-op) or if
+   * canTransition() allows moving to (any of) the column's mapped statuses.
+   */
+  const isValidTargetColumn = useCallback(
+    (column: Column): boolean => {
+      if (!activeStatus) return true;
+      if (STATUS_TO_COLUMN[activeStatus] === column.id) return true;
+      return column.statuses.some((s) => canTransition(activeStatus, s));
+    },
+    [activeStatus]
+  );
+
   const handleDragStart = (event: DragStartEvent) => {
     const order = orders.find(o => o.id === event.active.id);
     if (order) setActiveOrder(order);
   };
+
+  const handleDragCancel = () => setActiveOrder(null);
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -392,10 +433,10 @@ export function OrdersKanbanBoard({
 
     if (!over) return;
 
-    const activeOrder = orders.find(o => o.id === active.id);
-    if (!activeOrder) return;
+    const draggedOrder = orders.find(o => o.id === active.id);
+    if (!draggedOrder) return;
 
-    const activeColumnId = STATUS_TO_COLUMN[activeOrder.status];
+    const activeColumnId = STATUS_TO_COLUMN[draggedOrder.status];
     let targetColumnId: ColumnId | null = null;
 
     if (COLUMNS.some(c => c.id === over.id)) {
@@ -413,17 +454,47 @@ export function OrdersKanbanBoard({
     if (!targetColumn || targetColumn.statuses.length === 0) return;
 
     const newStatus = targetColumn.statuses[0];
-    if (newStatus && newStatus !== activeOrder.status) {
-      onStatusChange(activeOrder.id, newStatus);
-    }
+    if (!newStatus || newStatus === draggedOrder.status) return;
+
+    // Invalid-drop prevention: reject BEFORE firing the mutation if the shared
+    // transitions module says this move isn't allowed (backend would reject it too).
+    if (!canTransition(draggedOrder.status, newStatus)) return;
+
+    onStatusChange(draggedOrder.id, newStatus);
+  };
+
+  // Screen-reader announcements for keyboard drag-and-drop.
+  const announcements = {
+    onDragStart({ active }: { active: { id: string | number } }) {
+      const o = orders.find(ord => ord.id === active.id);
+      return o ? `Picked up order #${o.id.slice(-6).toUpperCase()}.` : undefined;
+    },
+    onDragOver({ over }: { over: { id: string | number } | null }) {
+      if (!over) return undefined;
+      const col = COLUMNS.find(c => c.id === over.id);
+      return col ? `Over ${col.title} column.` : undefined;
+    },
+    onDragEnd({ active, over }: { active: { id: string | number }; over: { id: string | number } | null }) {
+      const o = orders.find(ord => ord.id === active.id);
+      const shortId = o ? `#${o.id.slice(-6).toUpperCase()}` : '';
+      if (!over) return `Order ${shortId} dropped. No change.`;
+      const col = COLUMNS.find(c => c.id === over.id);
+      return col ? `Order ${shortId} dropped on ${col.title}.` : `Order ${shortId} dropped.`;
+    },
+    onDragCancel({ active }: { active: { id: string | number } }) {
+      const o = orders.find(ord => ord.id === active.id);
+      return `Move of order ${o ? `#${o.id.slice(-6).toUpperCase()}` : ''} cancelled.`;
+    },
   };
 
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={closestCorners}
+      accessibility={{ announcements }}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
       <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-thin">
         {COLUMNS.map(column => (
@@ -435,6 +506,7 @@ export function OrdersKanbanBoard({
             isUpdatingOrder={isUpdatingOrder}
             currentUpdatingOrder={currentUpdatingOrder}
             onViewDetails={onViewDetails}
+            isInvalidTarget={!!activeOrder && !isValidTargetColumn(column)}
           />
         ))}
       </div>

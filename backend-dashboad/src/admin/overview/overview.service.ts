@@ -78,6 +78,7 @@ class AdminOverviewService {
 
     const inventoryAlertsByShop = new Map<string, typeof unreadInventoryNotifications>();
     for (const alert of unreadInventoryNotifications) {
+      if (!alert.shopId) continue; // skip system-wide notifications (no shop)
       const bucket = inventoryAlertsByShop.get(alert.shopId) ?? [];
       bucket.push(alert);
       inventoryAlertsByShop.set(alert.shopId, bucket);

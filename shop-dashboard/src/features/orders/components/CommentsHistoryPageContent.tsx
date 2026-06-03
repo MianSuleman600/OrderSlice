@@ -32,7 +32,7 @@ const FILTER_LABELS: Record<FilterKey, string> = {
 };
 
 export default function CommentsHistoryPageContent() {
-  const { entries, feedbackCount } = useOrderFeedbackHistory();
+  const { entries, feedbackCount, isLoading, isError } = useOrderFeedbackHistory();
   const [activeFilter, setActiveFilter] = useState<FilterKey>('today');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -164,7 +164,19 @@ export default function CommentsHistoryPageContent() {
           </DropdownMenu>
         </CardHeader>
         <CardContent className="space-y-4 p-6">
-          {groupedThreads.map((group) => (
+          {isLoading && (
+            <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+              Loading comments…
+            </div>
+          )}
+
+          {!isLoading && isError && (
+            <div className="rounded-2xl border border-dashed border-destructive/40 bg-destructive/5 px-4 py-10 text-center text-sm text-destructive">
+              Failed to load comment history. Please try again.
+            </div>
+          )}
+
+          {!isLoading && !isError && groupedThreads.map((group) => (
             <article key={group.orderId} className="rounded-2xl border border-border bg-background p-4 shadow-sm">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="space-y-2">
@@ -198,7 +210,7 @@ export default function CommentsHistoryPageContent() {
             </article>
           ))}
 
-          {groupedThreads.length === 0 && (
+          {!isLoading && !isError && groupedThreads.length === 0 && (
             <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
               No comments found for this filter.
             </div>

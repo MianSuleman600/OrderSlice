@@ -38,6 +38,9 @@ export default function InventoryPage() {
     movements,
     isLoading,
     isMovementsLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
     createInventoryItem,
     updateInventoryItem,
     adjustStock,
@@ -168,6 +171,23 @@ return (
         ) : (
           <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
             <MemoizedInventoryTable items={items} onAdjust={handleAdjust} onEdit={handleEdit} />
+          </div>
+        )}
+
+        {!isLoading && hasNextPage && (
+          <div className="flex justify-center pt-2">
+            <Button
+              variant="outline"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="h-10 rounded-lg sm:rounded-xl border-border hover:bg-muted font-bold text-xs uppercase tracking-widest"
+            >
+              {isFetchingNextPage ? (
+                <LoadingInline label="Loading..." size="sm" />
+              ) : (
+                'Load More'
+              )}
+            </Button>
           </div>
         )}
       </div>

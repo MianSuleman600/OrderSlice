@@ -1,6 +1,6 @@
 import { InventoryUnit } from "../features/inventory/inventory.enums.js";
 
-const UNIT_FACTORS: Partial<Record<InventoryUnit, number>> = {
+const UNIT_FACTORS: Record<InventoryUnit, number> = {
   kg: 1000,
   g: 1,
   lb: 453.59237,
@@ -9,9 +9,19 @@ const UNIT_FACTORS: Partial<Record<InventoryUnit, number>> = {
   ml: 1,
   dozen: 12,
   pcs: 1,
+  // Discrete/packaging units: each is its own base unit (factor 1). They only
+  // convert to themselves — a "box" cannot be expressed in "bags".
+  box: 1,
+  bag: 1,
+  bottle: 1,
+  can: 1,
+  sachet: 1,
+  roll: 1,
+  sheet: 1,
 };
 
-const UNIT_GROUPS: Partial<Record<InventoryUnit, "weight" | "volume" | "count">> = {
+// Each discrete unit lives in its own group so it never cross-converts.
+const UNIT_GROUPS: Record<InventoryUnit, string> = {
   kg: "weight",
   g: "weight",
   lb: "weight",
@@ -20,6 +30,13 @@ const UNIT_GROUPS: Partial<Record<InventoryUnit, "weight" | "volume" | "count">>
   ml: "volume",
   dozen: "count",
   pcs: "count",
+  box: "box",
+  bag: "bag",
+  bottle: "bottle",
+  can: "can",
+  sachet: "sachet",
+  roll: "roll",
+  sheet: "sheet",
 };
 
 export function canConvertUnit(from: InventoryUnit, to: InventoryUnit): boolean {

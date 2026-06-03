@@ -50,3 +50,26 @@ export function useMarkAllAsRead() {
     },
   });
 }
+
+export function useNotificationPreferences() {
+  const { isAuthenticated } = useCustomer();
+
+  return useQuery({
+    queryKey: ['customer-notification-prefs'],
+    queryFn: () => notificationApi.getPreferences(),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdateNotificationPreferences() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: Partial<import('../api/notificationApi').NotificationPreferences>) =>
+      notificationApi.updatePreferences(data),
+    onSuccess: (prefs) => {
+      queryClient.setQueryData(['customer-notification-prefs'], prefs);
+    },
+  });
+}

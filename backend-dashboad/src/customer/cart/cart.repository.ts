@@ -41,6 +41,32 @@ export const CartRepository = {
     });
   },
 
+  /** Server-side menu item lookup, scoped to the shop. Source of truth for price/name. */
+  async findMenuItem(shopId: string, menuItemId: string) {
+    return prisma.menuItem.findFirst({
+      where:  { id: menuItemId, shopId },
+      select: { id: true, name: true, isActive: true, hasVariants: true, sellingPrice: true },
+    });
+  },
+
+  /** Variant lookup, scoped to the shop + parent menu item. */
+  async findVariant(shopId: string, menuItemId: string, variantId: string) {
+    return prisma.variant.findFirst({
+      where:  { id: variantId, menuItemId, shopId },
+      select: { id: true, sizeName: true, isAvailable: true, sellingPrice: true },
+    });
+  },
+
+  /** Returns the ids of the given modifiers that belong to the shop and are active. */
+  async findActiveModifierIds(shopId: string, modifierIds: string[]) {
+    if (modifierIds.length === 0) return [] as string[];
+    const rows = await prisma.inventoryModifier.findMany({
+      where:  { shopId, isActive: true, id: { in: modifierIds } },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  },
+
   async deleteCart(cartId: string) {
     return prisma.cart.delete({ where: { id: cartId } });
   },
@@ -76,26 +102,24 @@ export const CartRepository = {
     cartId: string;
     menuItemId: string;
     variantId?: string | null;
-    dealId?: string | null;
     name: string;
     sizeName?: string | null;
     unitPrice: number;
     quantity: number;
     notes?: string | null;
-    dealSnapshot?: Array<{ menuItemId: string; name: string; quantity: number; unitPrice: number; variantName?: string }> | null;
+    selectedModifiers?: Array<{ modifierId: string; quantity?: number }>;
   }) {
     return prisma.cartItem.create({
       data: {
-        cartId:     data.cartId,
-        menuItemId: data.menuItemId,
-        variantId:  data.variantId ?? null,
-        dealId:     data.dealId ?? null,
-        name:       data.name,
-        sizeName:   data.sizeName ?? null,
-        unitPrice:  data.unitPrice,
-        quantity:   data.quantity,
-        notes:      data.notes ?? null,
-        dealSnapshot: data.dealSnapshot ?? undefined,
+        cartId:            data.cartId,
+        menuItemId:        data.menuItemId,
+        variantId:         data.variantId ?? null,
+        name:              data.name,
+        sizeName:          data.sizeName ?? null,
+        unitPrice:         data.unitPrice,
+        quantity:          data.quantity,
+        notes:             data.notes ?? null,
+        selectedModifiers: data.selectedModifiers ?? [],
       },
     });
   },

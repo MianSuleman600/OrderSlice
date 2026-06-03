@@ -106,19 +106,17 @@ const CartContext = createContext<CartContextType | null>(null);
 
 type PendingSwitch = {
   fromShopName: string;
-  resolve: (action: 'replace' | 'separate') => void;
+  resolve: (action: 'replace') => void;
   reject: (reason?: any) => void;
 };
 
 function ShopSwitchDialog({
   pending,
   onConfirm,
-  onOrderSeparately,
   onCancel,
 }: {
   pending: PendingSwitch;
   onConfirm: () => void;
-  onOrderSeparately: () => void;
   onCancel: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -175,8 +173,8 @@ function ShopSwitchDialog({
         </h2>
         <p className="mt-2 text-[14px] leading-6 text-neutral-500">
           Your cart has items from{' '}
-          <span className="font-semibold text-neutral-700">{pending.fromShopName}</span>. You can
-          replace them or order from both shops separately.
+          <span className="font-semibold text-neutral-700">{pending.fromShopName}</span>. Adding this
+          item will replace your current cart.
         </p>
 
         <div className="mt-6 flex flex-col gap-2">
@@ -186,13 +184,6 @@ function ShopSwitchDialog({
             className="w-full rounded-full bg-orange-500 py-3 text-[13px] font-bold text-white shadow-md shadow-orange-500/25 transition hover:bg-orange-600"
           >
             Replace cart
-          </button>
-          <button
-            type="button"
-            onClick={onOrderSeparately}
-            className="w-full rounded-full border border-orange-200 bg-orange-50 py-3 text-[13px] font-bold text-orange-700 transition hover:bg-orange-100"
-          >
-            Order separately
           </button>
           <button
             type="button"
@@ -267,17 +258,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const prev = cancelAndSnapshot();
       if (!prev) return { prev };
 
+      // The server now prices everything, so the optimistic item has NO
+      // authoritative price/name yet. We mark unitPrice as '' (rendered as a
+      // placeholder / spinner in the cart UI) and let onSettled refetch replace
+      // this temp item with the server-priced CartItem.
       const optimistic: CartItem = {
         id: tempId(),
         cartId: prev.id,
         menuItemId: data.menuItemId,
         variantId: data.variantId ?? null,
         dealId: data.dealId ?? null,
-        name: data.name,
-        sizeName: data.sizeName ?? null,
-        unitPrice: String(data.unitPrice),
+        name: '',
+        sizeName: null,
+        unitPrice: '',
         quantity: data.quantity,
         notes: data.notes ?? null,
+        selectedModifiers: null,
         dealSnapshot: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -353,15 +349,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
         toast(
           (t) => {
             const handleUndo = () => {
+              // Re-add by identifiers only; server re-prices and re-derives name.
               cartApi.addItem({
                 menuItemId: item.menuItemId,
                 shopId: cartRef.current?.shopId ?? '',
                 quantity: item.quantity,
-                name: item.name,
-                unitPrice: Number(item.unitPrice),
                 variantId: item.variantId ?? undefined,
                 dealId: item.dealId ?? undefined,
-                sizeName: item.sizeName ?? undefined,
                 notes: item.notes ?? undefined,
               }).then(() => invalidate()).catch(() => invalidate());
               toast.dismiss(t.id);
@@ -436,16 +430,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
         currentCart.shopId !== data.shopId &&
         currentCart.items.length > 0
       ) {
-        const action = await new Promise<'replace' | 'separate'>((resolve, reject) => {
+        // Only "replace" is offered. True multi-shop carts aren't implemented,
+        // so the "Order separately" option was removed to avoid misleading users.
+        await new Promise<'replace'>((resolve, reject) => {
           setSwitchPending({
             fromShopName: currentCart.shop?.profile?.shopName ?? 'another shop',
             resolve,
             reject,
           });
         });
-        // If user chose to replace, the current cart gets cleared by the backend
-        // when the new item is added. For "separate", we still clear the cart
-        // — orders are linked via group order logic on the backend when placed.
+        // The current cart is cleared by the backend when the new item is added.
       }
 
       // Use mutateAsync so the caller can await completion and catch API errors
@@ -460,12 +454,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const pending = switchPending;
     setSwitchPending(null);
     pending?.resolve('replace');
-  }
-
-  function handleOrderSeparately() {
-    const pending = switchPending;
-    setSwitchPending(null);
-    pending?.resolve('separate');
   }
 
   function handleSwitchCancel() {
@@ -530,7 +518,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
             <ShopSwitchDialog
               pending={switchPending}
               onConfirm={handleSwitchConfirm}
-              onOrderSeparately={handleOrderSeparately}
               onCancel={handleSwitchCancel}
             />
           )}

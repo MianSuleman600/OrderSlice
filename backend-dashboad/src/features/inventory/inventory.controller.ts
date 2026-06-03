@@ -64,6 +64,14 @@ export const getStats = async (req: Request, res: Response) => {
   res.status(200).json({ success: true, data: stats });
 };
 
+export const getForecast = async (req: Request, res: Response) => {
+  if (!req.shopId) throw new AppError("Missing shop context", 400);
+
+  const windowDays = parseInt(req.query.windowDays as string) || 30;
+  const forecast = await InventoryService.getForecast(req.shopId, windowDays);
+  res.status(200).json({ success: true, data: forecast });
+};
+
 // ─── Movements ────────────────────────────────────────────────────────────────
 
 export const createMovement = async (

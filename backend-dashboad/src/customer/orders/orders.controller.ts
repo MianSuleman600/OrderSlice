@@ -4,9 +4,10 @@ import { getCustomerId } from "../helpers.js";
 import { placeOrderSchema, getOrdersQuerySchema, orderParamsSchema } from "./orders.schema.js";
 
 export async function placeOrder(req: Request, res: Response) {
-  const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, customerMobile } = placeOrderSchema.parse(req.body);
+  const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, customerMobile, redeemPoints } = placeOrderSchema.parse(req.body);
 
   const result = await orderService.placeOrder(getCustomerId(req), {
+    actorUserId: req.user!.id,
     orderType,
     ...(addressId       != null && { addressId }),
     ...(paymentType     != null && { paymentType }),
@@ -15,6 +16,7 @@ export async function placeOrder(req: Request, res: Response) {
     ...(returnUrl       != null && { returnUrl }),
     ...(idempotencyKey  != null && { idempotencyKey }),
     ...(customerMobile  != null && { customerMobile }),
+    ...(redeemPoints    != null && { redeemPoints }),
   });
 
   res.status(201).json({ success: true, data: { order: result.order, payment: result.payment } });
@@ -30,5 +32,17 @@ export async function getOrders(req: Request, res: Response) {
 export async function getOrderById(req: Request, res: Response) {
   const { orderId } = orderParamsSchema.parse(req.params);
   const order = await orderService.getOrderById(getCustomerId(req), orderId);
+  res.json({ success: true, data: { order } });
+}
+
+export async function cancelOrder(req: Request, res: Response) {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  const order = await orderService.cancelOrder(getCustomerId(req), orderId, req.user!.id);
+  res.json({ success: true, data: { order } });
+}
+
+export async function confirmDelivery(req: Request, res: Response) {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  const order = await orderService.confirmDelivery(getCustomerId(req), orderId, req.user!.id);
   res.json({ success: true, data: { order } });
 }

@@ -22,6 +22,7 @@ import orderRouter                                        from "../features/orde
 import uploadRouter                                       from "../features/Upload/upload.routes.js";
 import bannerRouter                                       from "../features/banners/banners.route.js";
 import dealRouter                                         from "../features/deals/deals.route.js";
+import commentsRouter                                     from "../features/comments/comments.route.js";
 import notificationsRouter                                from "../features/notifications/notifications.route.js";
 import shopRouter                                         from "../features/shop/shop.route.js";
 import reportsRouter                                      from "../features/reports/reports.route.js";
@@ -36,6 +37,8 @@ import tablesRouter                                        from "../features/tab
 import {
   handleJazzCashWebhook,
   handleEasyPaisaWebhook,
+  handleJazzCashReturn,
+  handleEasyPaisaReturn,
 } from "../features/payments/webhook.service.js";
 
 export function setupRoutes(app: Express): void {
@@ -65,6 +68,12 @@ export function setupRoutes(app: Express): void {
   app.post("/api/payments/jazzcash-webhook",    asyncHandler(handleJazzCashWebhook));
   app.post("/api/payments/easypaisa-webhook",   asyncHandler(handleEasyPaisaWebhook));
 
+  // ── Gateway browser-return endpoints (no auth) ─────────────────────────────
+  // JazzCash POSTs its result here; EasyPaisa redirects (GET). Both then 302 the
+  // customer's browser to the customer-app result page.
+  app.all("/api/v1/payments/return/jazzcash",   asyncHandler(handleJazzCashReturn));
+  app.all("/api/v1/payments/return/easypaisa",  asyncHandler(handleEasyPaisaReturn));
+
   // ── Customer routes (must mount BEFORE owner catch-all) ────────────────────
   app.use("/api/v1/customer", customerRouter);
 
@@ -78,6 +87,7 @@ export function setupRoutes(app: Express): void {
   app.use("/api/v1/inventory",   ...ownerAuth, inventoryRouter);
   app.use("/api/v1",             ...ownerAuth, bannerRouter);
   app.use("/api/v1",             ...ownerAuth, dealRouter);
+  app.use("/api/v1",             ...ownerAuth, commentsRouter);
   app.use("/api/v1",             ...ownerAuth, notificationsRouter);
   app.use("/api/v1",             ...ownerAuth, shopRouter);
   app.use("/api/v1",             ...ownerAuth, reportsRouter);

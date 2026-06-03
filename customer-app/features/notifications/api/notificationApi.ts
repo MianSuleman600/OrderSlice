@@ -43,4 +43,23 @@ export const notificationApi = {
   markAllAsRead: async (): Promise<void> => {
     await apiClient.patch('/notifications/read-all', {}, { baseURL: '/api/v1/customer' });
   },
+
+  getPreferences: async (): Promise<NotificationPreferences> => {
+    const res = await apiClient.get<{ success: boolean; data: NotificationPreferences }>(
+      '/notifications/preferences', { baseURL: '/api/v1/customer' },
+    );
+    return res.data.data;
+  },
+
+  updatePreferences: async (data: Partial<NotificationPreferences>): Promise<NotificationPreferences> => {
+    const res = await apiClient.patch<{ success: boolean; data: NotificationPreferences }>(
+      '/notifications/preferences', data, { baseURL: '/api/v1/customer' },
+    );
+    return res.data.data;
+  },
+};
+
+export type NotificationPreferences = {
+  notifyOrderUpdates: boolean;
+  notifyPromotions: boolean;
 };

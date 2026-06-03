@@ -1,7 +1,26 @@
 // Processes the offline mutation queue when connectivity returns.
-// On init (browser only), replays queued cart operations in FIFO order.
+// On init (browser only), replays queued cart/order operations in FIFO order.
+//
+// The queue is stored in IndexedDB (see lib/queueStore.ts) and is SHARED with
+// the service worker, which enqueues offline POST /orders requests.
 
-import { getAll, dequeue, clear, queueSize, type QueueAction } from './queueStore';
+import {
+  getAll,
+  remove,
+  update,
+  queueSize,
+  MAX_RETRIES,
+  type QueueAction,
+  type QueueEntry,
+} from './queueStore';
+
+// HTTP statuses that mean "the server already has this" — safe to treat as done
+// rather than a real failure to retry. 409 = idempotency conflict / duplicate.
+const IDEMPOTENT_CONFLICT_STATUSES = new Set([409]);
+
+function statusOf(err: unknown): number | undefined {
+  return (err as { response?: { status?: number } })?.response?.status;
+}
 
 async function processAction(action: QueueAction): Promise<void> {
   const { cartApi } = await import('@/features/orders/api/cartApi');
@@ -21,34 +40,72 @@ async function processAction(action: QueueAction): Promise<void> {
       await cartApi.clearCart();
       break;
     case 'placeOrder':
-      try {
-        const { default: toast } = await import('react-hot-toast');
-        await orderApi.placeOrder(action.payload as any);
-        toast.success('Your order has been submitted!');
-      } catch {
-        // Order may already exist (idempotency) — ignore duplicate
-      }
+      await orderApi.placeOrder(action.payload as any);
       break;
   }
 }
 
-export async function flushQueue(): Promise<void> {
-  const count = queueSize();
-  if (count === 0) return;
+let flushing = false;
 
-  // Dequeue one at a time so a single failure doesn't block the rest
-  let entry = dequeue();
-  while (entry) {
-    try {
-      await processAction(entry.action);
-    } catch {
-      // If it fails again, re-enqueue and stop processing
-      const { enqueue } = await import('./queueStore');
-      enqueue(entry.action);
-      break;
+export async function flushQueue(): Promise<void> {
+  if (flushing) return;
+  if ((await queueSize()) === 0) return;
+  flushing = true;
+
+  try {
+    const entries = await getAll();
+    for (const entry of entries) {
+      try {
+        await processAction(entry.action);
+        await remove(entry.id);
+        await notifySuccess(entry);
+      } catch (err) {
+        const status = statusOf(err);
+
+        // Idempotency conflict: the server already processed this (e.g. the SW
+        // queued the order AND the app retried). Not a real failure — drop it.
+        if (status && IDEMPOTENT_CONFLICT_STATUSES.has(status)) {
+          await remove(entry.id);
+          await notifySuccess(entry);
+          continue;
+        }
+
+        // Offline again — stop; we'll retry on the next 'online'/interval tick.
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          break;
+        }
+
+        // Real failure: bump retry count, dead-letter past the cap so a poison
+        // message can't loop forever.
+        const next: QueueEntry = { ...entry, retries: entry.retries + 1 };
+        if (next.retries >= MAX_RETRIES) {
+          await remove(entry.id);
+          await notifyDropped(entry);
+        } else {
+          await update(next);
+        }
+        // Continue with the next entry rather than blocking the whole queue.
+      }
     }
-    entry = dequeue();
+  } finally {
+    flushing = false;
   }
+}
+
+async function notifySuccess(entry: QueueEntry): Promise<void> {
+  if (entry.action.type !== 'placeOrder') return;
+  try {
+    const { default: toast } = await import('react-hot-toast');
+    toast.success('Your queued order has been submitted!');
+  } catch { /* toast unavailable */ }
+}
+
+async function notifyDropped(entry: QueueEntry): Promise<void> {
+  if (entry.action.type !== 'placeOrder') return;
+  try {
+    const { default: toast } = await import('react-hot-toast');
+    toast.error('A queued order could not be submitted. Please try again.');
+  } catch { /* toast unavailable */ }
 }
 
 export function initOfflineSync(): () => void {
@@ -63,6 +120,12 @@ export function initOfflineSync(): () => void {
   const handler = () => flushQueue();
   window.addEventListener('online', handler);
 
+  // Listen for the SW telling us it queued something while offline.
+  const swHandler = (event: MessageEvent) => {
+    if (event.data?.type === 'offline-queued' && navigator.onLine) flushQueue();
+  };
+  navigator.serviceWorker?.addEventListener('message', swHandler);
+
   // Periodically check (for flaky connections)
   const interval = setInterval(() => {
     if (navigator.onLine) flushQueue();
@@ -70,6 +133,7 @@ export function initOfflineSync(): () => void {
 
   return () => {
     window.removeEventListener('online', handler);
+    navigator.serviceWorker?.removeEventListener('message', swHandler);
     clearInterval(interval);
   };
 }

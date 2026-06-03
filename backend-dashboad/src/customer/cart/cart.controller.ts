@@ -9,18 +9,16 @@ export async function getCart(req: Request, res: Response) {
 }
 
 export async function addItem(req: Request, res: Response) {
-  const { shopId, menuItemId, variantId, name, sizeName, unitPrice, quantity, notes } =
+  const { shopId, menuItemId, variantId, quantity, selectedModifiers, notes } =
     addItemSchema.parse(req.body);
 
   const item = await cartService.addItem(getCustomerId(req), {
     shopId,
     menuItemId,
-    name,
-    unitPrice,
     quantity,
-    ...(variantId != null && { variantId }),
-    ...(sizeName  != null && { sizeName }),
-    ...(notes     != null && { notes }),
+    ...(variantId         != null && { variantId }),
+    ...(selectedModifiers != null && { selectedModifiers }),
+    ...(notes             != null && { notes }),
   });
 
   res.status(201).json({ success: true, data: { item } });

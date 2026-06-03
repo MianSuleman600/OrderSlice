@@ -45,16 +45,52 @@ function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: num
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// MOCK Reverse Geocoding parser (Pakistan Priority)
-// In production, pass the real Google Maps response here
-function extractPakistanArea(lat: number, lng: number): { city: string; area: string; fullAddress: string } {
-  // Real implementation would parse address_components
-  // Mocking based on standard coordinates for now
-  return {
-    city: 'Lahore',
+// REAL Reverse Geocoding via BigDataCloud (free, no API key, CORS-enabled)
+async function extractPakistanArea(
+  lat: number,
+  lng: number
+): Promise<{ city: string | null; area: string; fullAddress: string }> {
+  const coordsFallback = {
+    city: null,
     area: 'Current Location',
     fullAddress: `Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`,
   };
+
+  try {
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
+    );
+    if (!res.ok) return coordsFallback;
+
+    const data = await res.json();
+
+    // City: prefer city, then locality, then principalSubdivision
+    const city: string | null =
+      data.city || data.locality || data.principalSubdivision || null;
+
+    // Area: prefer locality, then city, then most specific administrative entry
+    const adminList: Array<{ name?: string }> =
+      data?.localityInfo?.administrative || [];
+    const mostSpecificAdmin =
+      adminList.length > 0 ? adminList[adminList.length - 1]?.name : null;
+    const area: string =
+      data.locality || data.city || mostSpecificAdmin || '';
+
+    // Full address: "area, city" deduped, falling back to subdivision / coords
+    const parts = [area, city].filter(
+      (p, i, arr): p is string => Boolean(p) && arr.indexOf(p) === i
+    );
+    const fullAddress =
+      parts.join(', ') || data.principalSubdivision || coordsFallback.fullAddress;
+
+    return {
+      city,
+      area: area || 'Current Location',
+      fullAddress,
+    };
+  } catch {
+    return coordsFallback;
+  }
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
@@ -135,9 +171,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const attemptGPS = () => {
     return new Promise<boolean>((resolve) => {
       navigator.geolocation.getCurrentPosition(
-        (position) => {
+        async (position) => {
           const { latitude, longitude, accuracy } = position.coords;
-          const { city, area, fullAddress } = extractPakistanArea(latitude, longitude);
+          const { city, area, fullAddress } = await extractPakistanArea(latitude, longitude);
 
           const newLoc: LocationState = {
             lat: latitude,
@@ -182,14 +218,14 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     if (ageHours < 4) return; // Fresh enough
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const distKm = haversineDistanceKm(
           saved.lat, saved.lng,
           pos.coords.latitude, pos.coords.longitude
         );
 
         if (distKm > 10) {
-          const { city, area, fullAddress } = extractPakistanArea(pos.coords.latitude, pos.coords.longitude);
+          const { city, area, fullAddress } = await extractPakistanArea(pos.coords.latitude, pos.coords.longitude);
           updateLocation({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,

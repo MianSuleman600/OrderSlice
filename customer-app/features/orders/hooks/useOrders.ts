@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 import { orderApi } from '../api/orderApi';
+import { redirectToGateway } from '../lib/gatewayRedirect';
 import type { PlaceOrderPayload, PaymentInitResult, OrderPaymentStatus } from '../types';
 
 export function useOrders(limit = 20, offset = 0) {
@@ -24,6 +25,21 @@ export function useOrderById(orderId: string) {
   });
 }
 
+export function useConfirmDelivery(orderId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => orderApi.confirmDelivery(orderId),
+    onSuccess: () => {
+      toast.success('Thanks! Order marked as received.');
+      queryClient.invalidateQueries({ queryKey: ['customer-order', orderId] });
+      queryClient.invalidateQueries({ queryKey: ['customer-orders'] });
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Could not confirm delivery.');
+    },
+  });
+}
+
 export function usePlaceOrder() {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -35,9 +51,7 @@ export function usePlaceOrder() {
       queryClient.invalidateQueries({ queryKey: ['customer-cart'] });
       toast.success('Order placed successfully!');
 
-      if (payment?.redirectUrl) {
-        window.location.href = payment.redirectUrl;
-      } else {
+      if (!redirectToGateway(payment)) {
         router.push(`/orders/${order.id}`);
       }
     },
@@ -52,9 +66,7 @@ export function useInitiatePayment() {
     mutationFn: ({ orderId, provider, returnUrl, customerMobile }: { orderId: string; provider: string; returnUrl: string; customerMobile?: string }) =>
       orderApi.initiatePayment(orderId, provider, returnUrl, customerMobile),
     onSuccess: (result: PaymentInitResult) => {
-      if (result.redirectUrl) {
-        window.location.href = result.redirectUrl;
-      }
+      redirectToGateway(result);
     },
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to initiate payment.');

@@ -6,6 +6,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle as AlertDialogTitleComp,
+} from '@/components/ui/alert-dialog';
 import { ImageIcon, Info, Tag, AlertCircle } from 'lucide-react';
 import { menuItemSchema, MenuItemFormData } from '@/src/features/menu/schemas/itemSchemas';
 import { Category, MenuItem } from '@/src/features/menu/types';
@@ -33,7 +43,7 @@ type TabKey = 'basic' | 'pricing' | 'images';
 const TAB_FIELDS: Record<TabKey, (keyof MenuItemFormData)[]> = {
   basic: ['categoryId', 'name', 'description', 'preparationTime', 'displayPriority', 'isActive', 'isFeatured', 'isBestseller', 'isNew'],
   pricing: ['basePrice', 'originalBasePrice', 'hasVariants', 'variants', 'trackInventory'],
-  images: ['imageUrl'],
+  images: ['imageUrl', 'imageAlt'],
 };
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
@@ -55,6 +65,8 @@ export function ItemFormDialog({
 }: ItemFormDialogProps) {
   const isEditing = !!item;
   const [activeTab, setActiveTab] = useState<TabKey>('basic');
+  // Controls the "discard unsaved changes?" confirmation dialog.
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   const defaultValues: MenuItemFormData = useMemo(
     () => ({
@@ -73,6 +85,7 @@ export function ItemFormDialog({
       trackInventory: false,
       inventoryTrackingMode: 'manual',
       imageUrl: '',
+      imageAlt: '',
       variants: [],
     }),
     [categoryId]
@@ -132,6 +145,8 @@ export function ItemFormDialog({
         trackInventory:        item.trackInventory ?? false,
         inventoryTrackingMode: 'manual',
         imageUrl:              item.imageUrl ?? '',
+        // No persisted alt yet (backend lacks the field); default to the item name.
+        imageAlt:             item.name ?? '',
 
         // ✅ FIX: variant prices are also Decimal strings from the API
         variants: item.variants?.map((v) => ({
@@ -153,12 +168,37 @@ export function ItemFormDialog({
 
   const handleSubmit: SubmitHandler<MenuItemFormData> = (data) => onSubmit(data);
 
+  // Unsaved-changes guard: if the form is dirty, confirm before closing
+  // (covers Cancel button, overlay click and Escape via Dialog's onOpenChange).
+  const requestClose = () => {
+    if (form.formState.isDirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onOpenChange(false);
+  };
+
+  const handleDialogOpenChange = (next: boolean) => {
+    // Opening (or programmatic open) passes straight through.
+    if (next) {
+      onOpenChange(true);
+      return;
+    }
+    requestClose();
+  };
+
+  const confirmDiscard = () => {
+    setConfirmDiscardOpen(false);
+    onOpenChange(false);
+  };
+
   // ✅ Determine if the submit button should be disabled
   const isFormValid = form.formState.isValid;
   const isButtonDisabled = isSubmitting || isUploadingImage || (!isEditing && !isFormValid);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent className="sm:max-w-2xl p-0 gap-0 overflow-hidden max-h-[90vh] flex flex-col border-border">
 
         <DialogHeader className="px-6 pt-6 pb-4 border-b border-border bg-card shrink-0">
@@ -229,7 +269,7 @@ export function ItemFormDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => onOpenChange(false)}
+                  onClick={requestClose}
                   disabled={isSubmitting || isUploadingImage}
                   className="border-border"
                 >
@@ -255,5 +295,27 @@ export function ItemFormDialog({
         </Form>
       </DialogContent>
     </Dialog>
+
+      {/* Unsaved-changes discard confirmation */}
+      <AlertDialog open={confirmDiscardOpen} onOpenChange={setConfirmDiscardOpen}>
+        <AlertDialogContent role="alertdialog" aria-label="Discard unsaved changes">
+          <AlertDialogHeader>
+            <AlertDialogTitleComp className="flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-amber-500" aria-hidden />
+              Discard unsaved changes?
+            </AlertDialogTitleComp>
+            <AlertDialogDescription>
+              You have unsaved changes to this item. If you close now, your changes will be lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={confirmDiscard}>
+              Discard changes
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

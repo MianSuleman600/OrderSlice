@@ -38,7 +38,8 @@ const KIND_LABELS: Record<OrderFeedbackKind, string> = {
 };
 
 export function OrderFeedbackPanel({ order, author }: { order: Order; author: string }) {
-  const { entries, feedbackCount, addFeedback } = useOrderFeedback(order.id);
+  const { entries, feedbackCount, addFeedback, isLoading, isError, isAdding } =
+    useOrderFeedback(order.id);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerMode, setComposerMode] = useState<ComposerMode>({ type: 'new' });
   const [message, setMessage] = useState('');
@@ -47,21 +48,15 @@ export function OrderFeedbackPanel({ order, author }: { order: Order; author: st
 
   const latestEntry = useMemo(() => entries[entries.length - 1], [entries]);
 
-  const threadRoots = useMemo(
-    () => entries.filter((entry) => !entry.parentId),
-    [entries],
-  );
+  // The backend stores flat comments (no threaded replies), so every entry is
+  // rendered as a top-level bubble.
+  const threadRoots = entries;
 
-  const repliesByParent = useMemo(() => {
-    const map = new Map<string, OrderFeedbackEntry[]>();
-    for (const entry of entries) {
-      if (!entry.parentId) continue;
-      const list = map.get(entry.parentId) ?? [];
-      list.push(entry);
-      map.set(entry.parentId, list);
-    }
-    return map;
-  }, [entries]);
+  const openComposer = () => {
+    setComposerMode({ type: 'new' });
+    setMessage('');
+    setComposerOpen(true);
+  };
 
   const openReply = (entry: OrderFeedbackEntry) => {
     setComposerMode({ type: 'reply', parent: entry });
@@ -69,24 +64,25 @@ export function OrderFeedbackPanel({ order, author }: { order: Order; author: st
     setComposerOpen(true);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!message.trim()) {
       toast.error('Add a comment first.');
       return;
     }
 
-    addFeedback({
-      orderId: order.id,
-      author: shopAuthor,
-      message,
-      kind: 'shop-comment',
-      parentId: composerMode.type === 'reply' ? composerMode.parent?.id : undefined,
-    });
-
-    toast.success('Reply added.');
-    setMessage('');
-    setComposerOpen(false);
-    setComposerMode({ type: 'new' });
+    try {
+      await addFeedback({
+        orderId: order.id,
+        author: shopAuthor,
+        message,
+        kind: 'shop-comment',
+      });
+      setMessage('');
+      setComposerOpen(false);
+      setComposerMode({ type: 'new' });
+    } catch {
+      // Error toast is handled by the mutation's onError.
+    }
   };
 
   return (
@@ -112,36 +108,38 @@ export function OrderFeedbackPanel({ order, author }: { order: Order; author: st
                 Last update {new Date(latestEntry.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </Badge>
             )}
+            <Button onClick={openComposer} size="sm" className="gap-2 font-black uppercase tracking-[0.2em]">
+              <Send className="h-4 w-4" />
+              Add comment
+            </Button>
           </div>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-4 p-6">
-        {threadRoots.map((entry) => (
+        {isLoading && (
+          <div className="rounded-[1.5rem] border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+            Loading comments…
+          </div>
+        )}
+
+        {!isLoading && isError && (
+          <div className="rounded-[1.5rem] border border-dashed border-destructive/40 bg-destructive/5 px-4 py-10 text-center text-sm text-destructive">
+            Failed to load comments. Please try again.
+          </div>
+        )}
+
+        {!isLoading && !isError && threadRoots.map((entry) => (
           <article key={entry.id} className="rounded-[1.5rem] border border-border bg-background p-4 shadow-sm">
             <CommentBubble
               entry={entry}
               onReply={() => openReply(entry)}
               orderId={order.id}
             />
-
-            {(repliesByParent.get(entry.id) ?? []).length > 0 && (
-              <div className="mt-4 space-y-3 border-l border-border/70 pl-4 sm:pl-6">
-                {(repliesByParent.get(entry.id) ?? []).map((reply) => (
-                  <CommentBubble
-                    key={reply.id}
-                    entry={reply}
-                    isReply
-                    onReply={() => openReply(reply)}
-                    orderId={order.id}
-                  />
-                ))}
-              </div>
-            )}
           </article>
         ))}
 
-        {threadRoots.length === 0 && (
+        {!isLoading && !isError && threadRoots.length === 0 && (
           <div className="rounded-[1.5rem] border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
             No comments yet for this order.
           </div>
@@ -152,9 +150,11 @@ export function OrderFeedbackPanel({ order, author }: { order: Order; author: st
         <DialogContent className="max-w-xl rounded-[2rem] border-border p-0">
           <div className="border-b border-border bg-muted/20 px-6 py-5">
             <DialogHeader>
-              <DialogTitle className="text-xl font-black tracking-tight">Reply to comment</DialogTitle>
+              <DialogTitle className="text-xl font-black tracking-tight">
+                {composerMode.type === 'reply' ? 'Reply to comment' : 'Add comment'}
+              </DialogTitle>
               <DialogDescription>
-                Your reply will be added from the shop side under this comment.
+                Your comment will be added from the shop side on this order.
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -180,12 +180,12 @@ export function OrderFeedbackPanel({ order, author }: { order: Order; author: st
           </div>
 
           <DialogFooter className="border-t border-border bg-muted/10 px-6 py-4">
-            <Button variant="outline" onClick={() => setComposerOpen(false)}>
+            <Button variant="outline" onClick={() => setComposerOpen(false)} disabled={isAdding}>
               Cancel
             </Button>
-            <Button onClick={handleSubmit} className="gap-2 font-black uppercase tracking-[0.2em]">
+            <Button onClick={handleSubmit} disabled={isAdding} className="gap-2 font-black uppercase tracking-[0.2em]">
               <Send className="h-4 w-4" />
-              Reply
+              {isAdding ? 'Sending…' : 'Send'}
             </Button>
           </DialogFooter>
         </DialogContent>

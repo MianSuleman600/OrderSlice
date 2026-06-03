@@ -20,7 +20,7 @@
 
 // Install: npm install express-rate-limit
 // Types are bundled — no @types package needed.
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import type { Options } from "express-rate-limit";
 import type { Request, Response }  from "express";
 
@@ -44,8 +44,12 @@ import type { Request, Response }  from "express";
 // KEY GENERATORS
 // =============================================================================
 
-/** IP address only — suitable for endpoints where email isn't in the body */
-const byIp = (req: Request): string => req.clientIp ?? req.ip ?? "unknown";
+/**
+ * IP address only — suitable for endpoints where email isn't in the body.
+ * `ipKeyGenerator` normalises IPv6 addresses to a /64 subnet so a single
+ * client cannot trivially rotate through addresses to escape the limit.
+ */
+const byIp = (req: Request): string => ipKeyGenerator(req.clientIp ?? req.ip ?? "unknown");
 
 /**
  * IP + lowercased email — tightest key for login / OTP endpoints.

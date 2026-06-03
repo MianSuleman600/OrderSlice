@@ -21,14 +21,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAdminSupport, useUpdateTicket } from '@/hooks/useAdminSupport';
-import type { SupportTicket, SupportStatus } from '@/hooks/useAdminSupport';
+import type { SupportTicket, SupportStatus, SupportPriority } from '@/hooks/useAdminSupport';
 
-const QUEUE_GRID = 'lg:grid-cols-[minmax(0,2fr)_120px_170px_170px_130px_140px]';
+const QUEUE_GRID = 'lg:grid-cols-[minmax(0,2fr)_120px_110px_170px_170px_130px_140px]';
 
 const STATUS_STYLES: Record<SupportStatus, string> = {
-  submitted: 'bg-primary/10 text-primary border-primary/20',
-  'in-review': 'bg-amber-500/10 text-amber-600 border-amber-500/20',
+  open: 'bg-primary/10 text-primary border-primary/20',
+  in_progress: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
   resolved: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20',
+  closed: 'bg-muted text-muted-foreground border-border',
+};
+
+const PRIORITY_STYLES: Record<SupportPriority, string> = {
+  high: 'bg-destructive/10 text-destructive border-destructive/20',
+  medium: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
+  low: 'bg-muted text-muted-foreground border-border',
 };
 
 export default function SupportCenter() {
@@ -66,6 +73,7 @@ export default function SupportCenter() {
         <div className={`${QUEUE_GRID} hidden gap-4 border-b border-border bg-muted/30 px-5 py-4 text-[10px] font-black uppercase tracking-widest text-muted-foreground lg:grid`}>
           <div className="text-left">Issue</div>
           <div className="text-center">Status</div>
+          <div className="text-center">Priority</div>
           <div className="text-left">Shop Name</div>
           <div className="text-left">Sent By</div>
           <div className="text-center">Date / Time</div>
@@ -98,7 +106,13 @@ export default function SupportCenter() {
 
                 <div className="flex justify-start lg:justify-center">
                   <span className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-tight ${STATUS_STYLES[ticket.status]}`}>
-                    {ticket.status.replace('-', ' ')}
+                    {ticket.status.replace('_', ' ')}
+                  </span>
+                </div>
+
+                <div className="flex justify-start lg:justify-center">
+                  <span className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-tight ${PRIORITY_STYLES[ticket.priority]}`}>
+                    {ticket.priority}
                   </span>
                 </div>
 
@@ -170,20 +184,32 @@ function TicketActions({
           <Eye className="h-4 w-4" />
           Open Complaint
         </DropdownMenuItem>
-        {ticket.status === 'submitted' && (
-          <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'in-review')}>
+        {ticket.status === 'open' && (
+          <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'in_progress')}>
             <Clock3 className="h-4 w-4" />
             Move To Review
           </DropdownMenuItem>
         )}
-        {ticket.status === 'in-review' && (
+        {ticket.status === 'in_progress' && (
           <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'resolved')}>
             <CheckCheck className="h-4 w-4" />
             Mark Resolved
           </DropdownMenuItem>
         )}
         {ticket.status === 'resolved' && (
-          <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'in-review')}>
+          <>
+            <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'closed')}>
+              <CheckCheck className="h-4 w-4" />
+              Close Ticket
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'in_progress')}>
+              <Clock3 className="h-4 w-4" />
+              Reopen Ticket
+            </DropdownMenuItem>
+          </>
+        )}
+        {ticket.status === 'closed' && (
+          <DropdownMenuItem onClick={() => onUpdateStatus(ticket.id, 'in_progress')}>
             <Clock3 className="h-4 w-4" />
             Reopen Ticket
           </DropdownMenuItem>

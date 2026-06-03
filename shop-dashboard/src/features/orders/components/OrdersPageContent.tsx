@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import OrdersTablePanel from "@/src/features/home/components/OrdersTablePanel";
 import { OrdersKanbanBoard } from '../components/OrdersKanbanBoard';
@@ -81,6 +81,29 @@ export default function MyOrdersPage() {
   };
 
   const hasActiveFilters = query || activeStatuses.length > 0 || activeTypes.length > 0;
+
+  // Apply the URL-driven filters to the live order list (previously the filter
+  // controls only updated the URL and never actually filtered the data).
+  const filteredOrders = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return orders.filter((order) => {
+      if (activeStatuses.length > 0 && !activeStatuses.includes(order.status)) return false;
+      if (activeTypes.length > 0 && !activeTypes.includes(order.orderType)) return false;
+      if (q) {
+        const haystack = [
+          order.id,
+          order.customerName,
+          order.customerPhone,
+          order.tableNumber,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, query, activeStatuses, activeTypes]);
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -210,7 +233,7 @@ export default function MyOrdersPage() {
       ) : viewMode === 'kanban' ? (
         <div className="rounded-2xl border border-border bg-card p-4 overflow-hidden">
           <OrdersKanbanBoard
-            orders={orders}
+            orders={filteredOrders}
             onStatusChange={handleStatusChange}
             isUpdatingOrder={isUpdatingOrder}
             currentUpdatingOrder={currentMutation?.orderId}
@@ -219,7 +242,7 @@ export default function MyOrdersPage() {
         </div>
       ) : (
         <OrdersTablePanel
-          orders={orders}
+          orders={filteredOrders}
           title="Orders"
           variant="full"
           isLoading={isLoading}

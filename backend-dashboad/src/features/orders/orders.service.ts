@@ -18,7 +18,9 @@ import {
   reserveOrderInventoryInTx,
   consumeReservedInventoryInTx,
   releaseReservedInventoryInTx,
+  restockConsumedInventoryInTx,
   syncInventoryAlertNotifications,
+  parseSelectedModifiers,
 } from "../inventory/inventory.service.js";
 import { toNumber } from "../../admin/shared/admin.utils.js";
 import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
@@ -289,6 +291,10 @@ class OrdersService {
             quantity:             item.quantity,
             subtotal,
             notes:                item.notes ?? null,
+            // Persisted so reserve/consume can account for modifier-driven
+            // ingredient deltas. Dashboard order DTO does not yet capture
+            // modifier selections — defaults to [] until it does.
+            selectedModifiers:    [] as Array<{ modifierId: string; quantity?: number }>,
           };
         })
     );
@@ -337,6 +343,10 @@ class OrdersService {
         .add(platformFee)
         .toDecimalPlaces(2)
         .toNumber();
+
+      // ── Enforce: subscription must be active + within monthly order limit ──
+      // (expired/cancelled → blocked; past_due → grace, allowed.)
+      await QuotaService.assertOrderAllowed(data.shopId);
 
       // ── Enforce: Daily order quota ────────────────────────────────────────
       const todayStart = new Date();
@@ -400,6 +410,7 @@ class OrdersService {
           menuItemId: i.menuItemId,
           variantId:  i.variantId,
           quantity:   i.quantity,
+          modifiers:  parseSelectedModifiers(i.selectedModifiers),
         })),
       });
 
@@ -655,12 +666,20 @@ class OrdersService {
               actorUserId,
             });
           } else {
-            // Stock was already consumed at "preparing" — warn the operator.
-            // They must create a manual stock adjustment (purchase/return movement).
-            console.warn(
-              `[Orders] Order ${orderId} cancelled at status="${currentStatus}" — ` +
-              "stock was already consumed. Manual inventory adjustment required.",
-            );
+            // Stock was already consumed at "preparing" — automatically credit
+            // the consumed quantities back so inventory never silently drifts.
+            const restock = await restockConsumedInventoryInTx(tx, {
+              shopId,
+              orderId,
+              actorUserId,
+              performedBy,
+            });
+            if (restock.restocked) {
+              console.info(
+                `[Orders] Order ${orderId} cancelled at status="${currentStatus}" — ` +
+                `auto-restocked ${restock.itemCount} inventory item(s).`,
+              );
+            }
           }
         }
 
@@ -686,7 +705,7 @@ class OrdersService {
         const cancelledLateNote =
           nextStatus === OrderStatus.cancelled &&
           ![OrderStatus.new, OrderStatus.accepted].includes(currentStatus)
-            ? " Stock was already consumed — manual inventory adjustment required."
+            ? " Consumed stock was automatically restocked."
             : "";
 
         await tx.notification.create({

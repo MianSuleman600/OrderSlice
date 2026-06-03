@@ -14,6 +14,7 @@ import { useProfile } from '@/features/profile/hooks/useProfile';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
+import NotificationPreferencesCard from '@/features/notifications/components/NotificationPreferencesCard';
 import { cn } from '@/lib/utils';
 
 type AddressFormData = {
@@ -50,8 +51,11 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
 }) {
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm" onClick={onClose} />
-      <div className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-lg rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-xl">
+      <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-sm" onClick={onClose} />
+      <div
+        className="fixed inset-x-0 bottom-0 z-[60] mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-xl"
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 6.5rem)' }}
+      >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-neutral-200" />
         <div className="flex items-center justify-between mb-5">
           <div>
@@ -314,6 +318,9 @@ function ProfileContent() {
                 </div>
               )}
             </div>
+
+            {/* Notification Preferences */}
+            <NotificationPreferencesCard />
           </div>
         )}
       </main>

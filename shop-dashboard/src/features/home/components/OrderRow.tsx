@@ -277,7 +277,7 @@ export function OrderRow({ order, onStatusChange, onViewDetails, isUpdating = fa
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel Order #{shortId}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will cancel the order for <strong>{order.customerName}</strong> (Rs. {formatPKR(order.amount)}).
+              This will cancel the order for <strong>{order.customerName}</strong> ({formatPKR(order.amount)}).
               {order.status === 'preparing' || order.status === 'ready'
                 ? ' Stock was already consumed - manual inventory adjustment required.'
                 : ''}

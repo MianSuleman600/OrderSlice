@@ -69,6 +69,13 @@ export const menuItemSchema = z
       .min(1, 'Item image is required')
       .url('Please upload an item image'),
 
+    // Optional human-readable alt/caption text for the item image (accessibility).
+    // NOTE: the backend `menu-items` payload has no alt column yet, so this is
+    // currently used only for the in-dashboard preview's alt attribute and falls
+    // back to the item name when empty. Wire it into toBackendPayload once the
+    // API/schema gains an image-alt field.
+    imageAlt: z.string().max(200).optional().or(z.literal('')),
+
     variants: z.array(variantSchema).optional(),
     recipe: recipeDraftSchema.optional(),
     variantRecipes: z.array(recipeDraftSchema).optional(),

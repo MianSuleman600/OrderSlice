@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, A
 import PageHeader from '@/components/admin/PageHeader';
 import { apiGet, apiPost, extractApiError } from '@/lib/api';
 import { formatCurrencyPKR } from '@/lib/formatters';
-import { toast } from 'sonner';
+import { toast } from 'react-hot-toast';
 
 type PaymentTransaction = {
   id: string;

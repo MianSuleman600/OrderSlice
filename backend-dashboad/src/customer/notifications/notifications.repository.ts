@@ -83,4 +83,33 @@ export const CustomerNotificationsRepository = {
       where: { customerId: { in: customerIds } },
     });
   },
+
+  // ── Notification preferences ───────────────────────────────────────────
+
+  async getPreferences(customerId: string) {
+    return prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { notifyOrderUpdates: true, notifyPromotions: true },
+    });
+  },
+
+  async updatePreferences(
+    customerId: string,
+    data: { notifyOrderUpdates?: boolean; notifyPromotions?: boolean },
+  ) {
+    return prisma.customer.update({
+      where: { id: customerId },
+      data,
+      select: { notifyOrderUpdates: true, notifyPromotions: true },
+    });
+  },
+
+  /** Of the given customers, return only those who still accept promotions. */
+  async filterPromoOptIn(customerIds: string[]) {
+    const rows = await prisma.customer.findMany({
+      where: { id: { in: customerIds }, notifyPromotions: true },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  },
 };

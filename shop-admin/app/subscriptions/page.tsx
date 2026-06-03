@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Save, Trash2, Clock, CheckCircle, XCircle, AlertTriangle, Ban } from 'lucide-react';
+import { Loader2, Save, Trash2, Clock, CheckCircle, XCircle, AlertTriangle, Ban, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -48,6 +48,18 @@ type ShopSub = {
   };
 };
 
+type Pagination = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+type SubscriptionsResponse = {
+  subscriptions: ShopSub[];
+  pagination: Pagination;
+};
+
 type PlanDef = {
   id: string;
   name: string;
@@ -76,13 +88,19 @@ export default function SubscriptionsPage() {
   const queryClient = useQueryClient();
   const [selectedShop, setSelectedShop] = useState<ShopSub | null>(null);
   const [action, setAction] = useState<'limits' | 'grace' | 'cancel' | null>(null);
+  const [pendingPlanChange, setPendingPlanChange] = useState<{ sub: ShopSub; newPlanId: string } | null>(null);
   const [graceDays, setGraceDays] = useState(7);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
 
-  const { data: subscriptions, isLoading, isError } = useQuery<ShopSub[]>({
-    queryKey: ['subscriptions'],
-    queryFn: () => apiGet<ShopSub[]>('/subscriptions'),
+  const { data, isLoading, isError } = useQuery<SubscriptionsResponse>({
+    queryKey: ['subscriptions', page, limit],
+    queryFn: () => apiGet<SubscriptionsResponse>('/subscriptions', { page, limit }),
   });
+
+  const subscriptions = data?.subscriptions;
+  const pagination = data?.pagination;
 
   const { data: plans } = useQuery<PlanDef[]>({
     queryKey: ['plan-definitions'],
@@ -143,7 +161,9 @@ export default function SubscriptionsPage() {
     if (!shop) return;
     const currentPlan = shop.planId;
     if (newPlanId === currentPlan) return;
-    assignPlanMutation.mutate({ shopId, planId: newPlanId });
+    // Changing a paying shop's plan is high-impact (affects billing & limits):
+    // require explicit confirmation rather than firing on select.
+    setPendingPlanChange({ sub: shop, newPlanId });
   };
 
   return (
@@ -294,6 +314,48 @@ export default function SubscriptionsPage() {
                 })}
               </TableBody>
             </Table>
+
+            {pagination && pagination.total > 0 && (
+              <div className="flex items-center justify-between border-t p-4">
+                <p className="text-sm text-muted-foreground">
+                  Showing {(pagination.page - 1) * pagination.limit + 1}
+                  &ndash;
+                  {Math.min(pagination.page * pagination.limit, pagination.total)}
+                  {' '}of{' '}
+                  {pagination.total} subscriptions
+                </p>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={limit}
+                    onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}
+                    className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                  >
+                    <option value={25}>25 / page</option>
+                    <option value={50}>50 / page</option>
+                    <option value={100}>100 / page</option>
+                  </select>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="h-4 w-4" /> Prev
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    Page {pagination.page} of {pagination.totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page >= pagination.totalPages}
+                    onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                  >
+                    Next <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -315,6 +377,7 @@ export default function SubscriptionsPage() {
                 <Label className="text-xs">{LIMIT_LABELS[key] ?? key}</Label>
                 <Input
                   type="number"
+                  min={-1}
                   placeholder="Default"
                   value={overrides[key] ?? ''}
                   onChange={(e) => setOverrides((prev) => ({ ...prev, [key]: e.target.value }))}
@@ -331,13 +394,19 @@ export default function SubscriptionsPage() {
                 if (!selectedShop) return;
                 const data: Record<string, unknown> = {};
                 for (const [k, v] of Object.entries(overrides)) {
-                  if (v !== '' && v !== undefined && v !== null) data[k] = Number(v);
+                  if (v === '' || v === undefined || v === null) continue;
+                  const num = Number(v);
+                  if (!Number.isFinite(num) || num < -1) {
+                    toast.error(`${LIMIT_LABELS[k] ?? k} must be -1 (unlimited) or 0 or greater`);
+                    return;
+                  }
+                  data[k] = num;
                 }
                 if (Object.keys(data).length === 0) {
                   toast.error('Enter at least one limit value');
                   return;
                 }
-                updateLimitsMutation.mutate({ shopId: selectedShop.id, data });
+                updateLimitsMutation.mutate({ shopId: selectedShop.shopId, data });
               }}
               disabled={updateLimitsMutation.isPending}
             >
@@ -378,11 +447,44 @@ export default function SubscriptionsPage() {
             </Button>
             <Button
               onClick={() => {
-                if (selectedShop) grantGraceMutation.mutate({ shopId: selectedShop.id, days: graceDays });
+                if (selectedShop) grantGraceMutation.mutate({ shopId: selectedShop.shopId, days: graceDays });
               }}
               disabled={grantGraceMutation.isPending}
             >
               <Clock className="h-4 w-4 mr-1" /> Grant {graceDays} Days
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ──────────────────────────────────────────────── */}
+      {/* ACTION: Confirm plan change */}
+      {/* ──────────────────────────────────────────────── */}
+      <Dialog open={!!pendingPlanChange} onOpenChange={(o) => { if (!o) setPendingPlanChange(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Change plan for {pendingPlanChange?.sub.shop?.profile?.shopName}?</DialogTitle>
+            <DialogDescription>
+              This moves the shop from <strong>{getPlanName(pendingPlanChange?.sub.planId ?? '')}</strong> to{' '}
+              <strong>{getPlanName(pendingPlanChange?.newPlanId ?? '')}</strong>. Their billing and resource
+              limits will change immediately.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingPlanChange(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (!pendingPlanChange) return;
+                assignPlanMutation.mutate(
+                  { shopId: pendingPlanChange.sub.shopId, planId: pendingPlanChange.newPlanId },
+                  { onSettled: () => setPendingPlanChange(null) },
+                );
+              }}
+              disabled={assignPlanMutation.isPending}
+            >
+              Confirm change
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -411,7 +513,7 @@ export default function SubscriptionsPage() {
             <Button
               variant="destructive"
               onClick={() => {
-                if (selectedShop) cancelSubscriptionMutation.mutate(selectedShop.id);
+                if (selectedShop) cancelSubscriptionMutation.mutate(selectedShop.shopId);
               }}
               disabled={cancelSubscriptionMutation.isPending}
             >

@@ -5,6 +5,17 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, Loader2, Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 
 import { Switch } from '@/components/ui/switch';
@@ -20,6 +31,9 @@ const FIELDS = [
   'monthlyOrderLimit', 'maxBanners', 'maxMenuItems', 'maxCategories',
   'maxInventoryItems', 'maxOrdersPerDay', 'maxTeamMembers',
 ];
+
+// Price fields must be >= 0. Limit fields may be -1 (unlimited) or >= 0.
+const PRICE_FIELDS = ['monthlyPrice', 'yearlyPrice', 'lifetimePrice'];
 
 const FIELD_LABELS: Record<string, string> = {
   monthlyPrice: 'Monthly Price',
@@ -102,9 +116,35 @@ export default function ManagePlansPage() {
   };
 
   const save = () => {
-    const id = form.id as string;
-    if (!id?.trim()) { toast.error('Plan ID is required'); return; }
+    const id = (form.id as string)?.trim();
+    if (!id) { toast.error('Plan ID is required'); return; }
+    if (creating && !/^[a-z0-9_-]+$/.test(id)) {
+      toast.error('Plan ID may only contain lowercase letters, numbers, hyphens and underscores');
+      return;
+    }
+    if (!(form.name as string)?.trim()) { toast.error('Plan name is required'); return; }
+
+    // Validate numeric fields: reject NaN; prices must be >= 0;
+    // limit fields allow -1 (unlimited) but no other negatives.
+    for (const key of FIELDS) {
+      const value = Number(form[key]);
+      if (!Number.isFinite(value)) {
+        toast.error(`${FIELD_LABELS[key]} must be a valid number`);
+        return;
+      }
+      if (PRICE_FIELDS.includes(key) && value < 0) {
+        toast.error(`${FIELD_LABELS[key]} cannot be negative`);
+        return;
+      }
+      if (!PRICE_FIELDS.includes(key) && value < -1) {
+        toast.error(`${FIELD_LABELS[key]} must be -1 (unlimited) or 0 or greater`);
+        return;
+      }
+    }
+
     const { id: _id, createdAt, updatedAt, ...data } = form;
+    // Coerce all numeric fields so the API never receives NaN / strings.
+    for (const key of FIELDS) data[key] = Number(form[key]);
     upsertMutation.mutate({ id, data });
   };
 
@@ -149,7 +189,15 @@ export default function ManagePlansPage() {
               {FIELDS.map((key) => (
                 <div key={key} className="space-y-1">
                   <Label>{FIELD_LABELS[key]}</Label>
-                  <Input type="number" value={form[key] as string} onChange={(e) => setVal(key, Number(e.target.value))} />
+                  <Input
+                    type="number"
+                    min={PRICE_FIELDS.includes(key) ? 0 : -1}
+                    value={(form[key] ?? '') as string | number}
+                    onChange={(e) => setVal(key, e.target.value === '' ? '' : Number(e.target.value))}
+                  />
+                  {!PRICE_FIELDS.includes(key) && (
+                    <p className="text-[11px] text-muted-foreground">Use -1 for unlimited</p>
+                  )}
                 </div>
               ))}
             </div>
@@ -191,14 +239,29 @@ export default function ManagePlansPage() {
                     <Button variant="outline" size="sm" onClick={() => startEdit(plan)}>
                       <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
                     </Button>
-                    <Button variant="destructive" size="sm"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (confirm('Delete this plan?')) deleteMutation.mutate(plan.id as string);
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
-                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="destructive" size="sm" disabled={deleteMutation.isPending}>
+                          <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Delete “{plan.name as string}” plan?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            This permanently deletes the plan definition and cannot be undone.
+                            Shops currently on this plan must be reassigned first, or the
+                            deletion will be rejected.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => deleteMutation.mutate(plan.id as string)}>
+                            Delete plan
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </div>
               </CardHeader>
@@ -219,7 +282,7 @@ export default function ManagePlansPage() {
           {(!plans || plans.length === 0) && (
             <Card>
               <CardContent className="py-12 text-center text-muted-foreground">
-                No plans defined. Click "New Plan" to create one.
+                No plans defined. Click &quot;New Plan&quot; to create one.
               </CardContent>
             </Card>
           )}

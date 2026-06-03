@@ -15,6 +15,15 @@ interface GatewayDef {
   label: string;
   caption: string;
   docsHint: string;
+  /** Label for the merchant-identifier field (Merchant ID vs Store ID). */
+  merchantLabel: string;
+  merchantPlaceholder: string;
+  /** Label for the secret field (Password vs Hash Key). */
+  secretLabel: string;
+  /** Optional third credential (JazzCash Integrity Salt → stored as apiKey). */
+  saltLabel?: string;
+  saltPlaceholder?: string;
+  saltHint?: string;
   color: string;
   bgColor: string;
   borderColor: string;
@@ -26,7 +35,13 @@ const GATEWAYS: GatewayDef[] = [
     key: 'jazzcash',
     label: 'JazzCash',
     caption: 'Accept payments via JazzCash mobile wallet',
-    docsHint: 'Find your Merchant ID & Secret Key in the JazzCash merchant portal',
+    docsHint: 'Enter your Merchant ID, Password & Integrity Salt from the JazzCash portal',
+    merchantLabel: 'Merchant ID',
+    merchantPlaceholder: 'e.g. MC123456',
+    secretLabel: 'Password',
+    saltLabel: 'Integrity Salt',
+    saltPlaceholder: 'e.g. 3w3ew23x12',
+    saltHint: 'Used to sign requests (Hash). Found next to your Password in the portal.',
     color: 'text-red-600',
     bgColor: 'bg-red-50',
     borderColor: 'border-red-200',
@@ -36,7 +51,10 @@ const GATEWAYS: GatewayDef[] = [
     key: 'easypaisa',
     label: 'EasyPaisa',
     caption: 'Accept payments via EasyPaisa account',
-    docsHint: 'Find your Merchant ID & Secret Key in the EasyPaisa merchant portal',
+    docsHint: 'Enter your Store ID & Hash Key from the EasyPaisa (Easypay) portal',
+    merchantLabel: 'Store ID',
+    merchantPlaceholder: 'e.g. 12345',
+    secretLabel: 'Hash Key (16 characters)',
     color: 'text-green-600',
     bgColor: 'bg-green-50',
     borderColor: 'border-green-200',
@@ -100,7 +118,11 @@ function ConnectModal({ gateway, config, onClose, onSaved }: {
       return;
     }
     if (!form.secretKey.trim() && !config) {
-      toast.error('Secret Key is required');
+      toast.error(`${gateway.secretLabel} is required`);
+      return;
+    }
+    if (gateway.saltLabel && !form.apiKey?.trim() && !config) {
+      toast.error(`${gateway.saltLabel} is required`);
       return;
     }
     setSaving(true);
@@ -143,22 +165,22 @@ function ConnectModal({ gateway, config, onClose, onSaved }: {
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Merchant ID</Label>
+            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">{gateway.merchantLabel}</Label>
             <Input
               className="h-11 rounded-xl bg-muted/30 font-mono font-bold"
-              placeholder="e.g. 7492XXXXXX"
+              placeholder={gateway.merchantPlaceholder}
               value={form.merchantId}
               onChange={(e) => setForm((p) => ({ ...p, merchantId: e.target.value }))}
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Secret Key / Password</Label>
+            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">{gateway.secretLabel}</Label>
             <div className="relative">
               <Input
                 className="h-11 rounded-xl bg-muted/30 font-mono font-bold pr-10"
                 type={showSecret ? 'text' : 'password'}
-                placeholder="Enter your secret key"
+                placeholder={config ? 'Leave blank to keep current' : `Enter your ${gateway.secretLabel.toLowerCase()}`}
                 value={form.secretKey}
                 onChange={(e) => setForm((p) => ({ ...p, secretKey: e.target.value }))}
               />
@@ -172,6 +194,19 @@ function ConnectModal({ gateway, config, onClose, onSaved }: {
               </button>
             </div>
           </div>
+
+          {gateway.saltLabel && (
+            <div className="space-y-1.5">
+              <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">{gateway.saltLabel}</Label>
+              <Input
+                className="h-11 rounded-xl bg-muted/30 font-mono font-bold"
+                placeholder={config ? 'Leave blank to keep current' : gateway.saltPlaceholder}
+                value={form.apiKey ?? ''}
+                onChange={(e) => setForm((p) => ({ ...p, apiKey: e.target.value }))}
+              />
+              {gateway.saltHint && <p className="text-[11px] text-muted-foreground ml-1">{gateway.saltHint}</p>}
+            </div>
+          )}
 
           <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/20 p-3">
             <Switch

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ordersService } from '../services/ordersService';
 import type { OrderStatus, Order } from '../schemas/orderSchemas';
+import { canTransition } from '../utils/orderTransitions';
 import { useRef, useCallback } from 'react';
 
 interface UseOrderMutationOptions {
@@ -148,18 +149,7 @@ export function useOrderMutation(options?: UseOrderMutationOptions) {
         return;
       }
 
-      const validTransitions: Record<OrderStatus, OrderStatus[]> = {
-        new: ['accepted', 'cancelled'],
-        accepted: ['preparing', 'cancelled'],
-        preparing: ['ready', 'cancelled'],
-        ready: ['dispatched', 'delivered'],
-        dispatched: ['delivered'],
-        delivered: [],
-        cancelled: [],
-      };
-
-      const allowed = validTransitions[currentStatus] || [];
-      if (!allowed.includes(newStatus)) {
+      if (!canTransition(currentStatus, newStatus)) {
         toast.error(`Cannot change from ${currentStatus} to ${newStatus}`);
         return;
       }

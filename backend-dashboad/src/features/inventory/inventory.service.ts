@@ -230,6 +230,30 @@ const toNum = (v: Prisma.Decimal | number | string | null | undefined): number =
 const normalizeVariantId = (value?: string | null): string | null =>
   value?.trim() || null;
 
+/**
+ * Safely parses the JSON `OrderItem.selectedModifiers` column into the
+ * { modifierId, quantity? } shape that resolveRecipeDemand expects.
+ * Tolerant of null / legacy / malformed data — returns [] in those cases.
+ */
+export function parseSelectedModifiers(
+  value: Prisma.JsonValue | null | undefined,
+): Array<{ modifierId: string; quantity?: number }> {
+  if (!Array.isArray(value)) return [];
+  const result: Array<{ modifierId: string; quantity?: number }> = [];
+  for (const entry of value) {
+    if (entry == null || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const modifierId = record.modifierId;
+    if (typeof modifierId !== "string" || modifierId.length === 0) continue;
+    const quantity = record.quantity;
+    result.push({
+      modifierId,
+      ...(typeof quantity === "number" ? { quantity } : {}),
+    });
+  }
+  return result;
+}
+
 function resolveStockDelta(type: InventoryMovementType, quantity: number): Prisma.Decimal {
   if (quantity <= 0 && type !== InventoryMovementType.adjustment) {
     throw new AppError("Quantity must be positive", 400);
@@ -633,7 +657,12 @@ export async function reserveOrderInventoryInTx(
     shopId:      string;
     orderId:     string;
     actorUserId: string;
-    orderItems:  Array<{ menuItemId: string; variantId: string | null; quantity: number }>;
+    orderItems:  Array<{
+      menuItemId: string;
+      variantId:  string | null;
+      quantity:   number;
+      modifiers?: Array<{ modifierId: string; quantity?: number }>;
+    }>;
   },
 ): Promise<{ reserved: boolean; errors: string[] }> {
   const { shopId, orderId, actorUserId, orderItems } = params;
@@ -693,7 +722,10 @@ export async function reserveOrderInventoryInTx(
         toRecipeInput(recipe, inventoryUnitById),
         inventoryById,
         line.quantity,
-        [],
+        (line.modifiers ?? []).map((m) => ({
+          modifierId: m.modifierId,
+          ...(m.quantity !== undefined ? { quantity: m.quantity } : {}),
+        })),
         recipe.modifiers.map((m) => toModifierInput(m, inventoryUnitById)),
       );
       for (const row of demand) {
@@ -942,6 +974,80 @@ export async function releaseReservedInventoryInTx(
 }
 
 /**
+ * LATE CANCELLATION RESTOCK — called when an order is cancelled AFTER its
+ * ingredients were already consumed (status was preparing/ready/dispatched).
+ *
+ * Creates compensating inbound movements that credit the consumed quantities
+ * back to currentStock, so inventory never silently drifts. Idempotent via a
+ * dedicated referenceType so it can't double-credit on retries.
+ *
+ * @returns the number of items restocked (0 if nothing was consumed).
+ */
+export async function restockConsumedInventoryInTx(
+  tx: PrismaTx,
+  params: { shopId: string; orderId: string; actorUserId: string; performedBy?: string },
+): Promise<{ restocked: boolean; itemCount: number }> {
+  const { shopId, orderId, actorUserId, performedBy } = params;
+
+  // Idempotency — never restock the same cancellation twice.
+  const alreadyRestocked = await tx.inventoryMovement.count({
+    where: { shopId, referenceId: orderId, referenceType: "order_cancellation_restock" },
+  });
+  if (alreadyRestocked > 0) return { restocked: false, itemCount: 0 };
+
+  // What was actually consumed for this order?
+  const consumptionMovements = await tx.inventoryMovement.findMany({
+    where:  { shopId, referenceId: orderId, referenceType: "order", type: InventoryMovementType.consumption },
+    select: { itemId: true, quantity: true },
+  });
+  if (consumptionMovements.length === 0) return { restocked: false, itemCount: 0 };
+
+  const qtyByItem = new Map<string, Prisma.Decimal>();
+  for (const mov of consumptionMovements) {
+    const existing = qtyByItem.get(mov.itemId) ?? new Prisma.Decimal(0);
+    qtyByItem.set(mov.itemId, existing.add(mov.quantity));
+  }
+
+  const itemIds = [...qtyByItem.keys()];
+  await lockInventoryItems(tx, itemIds);
+
+  // Only credit back items that still exist.
+  const existingItems = await tx.inventoryItem.findMany({
+    where: { shopId, id: { in: itemIds } },
+    select: { id: true },
+  });
+  const existingIds = new Set(existingItems.map((i) => i.id));
+
+  let itemCount = 0;
+  for (const [itemId, qty] of qtyByItem.entries()) {
+    if (!existingIds.has(itemId)) continue;
+
+    await tx.inventoryItem.update({
+      where: { id: itemId },
+      data:  { currentStock: { increment: qty } },
+    });
+
+    await tx.inventoryMovement.create({
+      data: {
+        shopId,
+        itemId,
+        type:          InventoryMovementType.adjustment,
+        quantity:      qty,
+        createdById:   actorUserId,
+        referenceId:   orderId,
+        referenceType: "order_cancellation_restock",
+        notes:         performedBy
+                         ? `Auto-restock — order ${orderId} cancelled after consumption (by ${performedBy})`
+                         : `Auto-restock — order ${orderId} cancelled after consumption`,
+      },
+    });
+    itemCount += 1;
+  }
+
+  return { restocked: itemCount > 0, itemCount };
+}
+
+/**
  * Fallback direct deduction (no prior reservation).
  * Used when consumeReservedInventoryInTx finds no reservation records,
  * or when an explicit deduction is requested from the operator dashboard.
@@ -989,7 +1095,7 @@ export async function deductOrderInventoryInTx(
           menuItemId: item.menuItemId,
           variantId:  item.variantId,
           quantity:   item.quantity,
-          modifiers:  [] as Array<{ modifierId: string; quantity?: number }>,
+          modifiers:  parseSelectedModifiers(item.selectedModifiers),
         }));
 
   if (orderLines.length === 0) {
@@ -1427,6 +1533,64 @@ class InventoryService {
       })),
       outOfStockItems: outOfStockItems.map(mapInventoryItem),
     };
+  }
+
+  /**
+   * Consumption-based forecast. Average daily usage is derived from ACTUAL
+   * `consumption` movements over a trailing window (default 30 days), not from
+   * the par-level gap. days-remaining = currentStock / avgDailyConsumption.
+   */
+  async getForecast(shopId: string, windowDays = 30) {
+    const safeWindow = Math.min(Math.max(windowDays, 7), 180);
+    const since = new Date();
+    since.setDate(since.getDate() - safeWindow);
+
+    const [items, consumption] = await Promise.all([
+      prisma.inventoryItem.findMany({
+        where: { shopId, isActive: true },
+        select: {
+          id: true, name: true, sku: true, unit: true,
+          currentStock: true, reorderPoint: true, parLevel: true,
+        },
+      }),
+      prisma.inventoryMovement.groupBy({
+        by: ["itemId"],
+        where: {
+          shopId,
+          type: InventoryMovementType.consumption,
+          createdAt: { gte: since },
+        },
+        _sum: { quantity: true },
+      }),
+    ]);
+
+    const consumedByItem = new Map<string, number>();
+    for (const row of consumption) {
+      consumedByItem.set(row.itemId, toNum(row._sum.quantity));
+    }
+
+    return items.map((item) => {
+      const currentStock = toNum(item.currentStock);
+      const reorderPoint = toNum(item.reorderPoint);
+      const parLevel = toNum(item.parLevel);
+      const totalConsumed = consumedByItem.get(item.id) ?? 0;
+      const dailyConsumption = totalConsumed / safeWindow;
+      const daysRemaining =
+        dailyConsumption > 0 ? Math.floor(currentStock / dailyConsumption) : null;
+
+      return {
+        id: item.id,
+        name: item.name,
+        sku: item.sku,
+        unit: item.unit,
+        currentStock,
+        reorderPoint,
+        parLevel,
+        dailyConsumption: Number(dailyConsumption.toFixed(2)),
+        estimatedDaysRemaining: daysRemaining, // null = no recent consumption
+        suggestedReorder: Math.max(0, parLevel - currentStock),
+      };
+    });
   }
 
   // â”€â”€ Movements â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

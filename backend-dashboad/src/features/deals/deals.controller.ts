@@ -9,7 +9,7 @@ export const listDeals = async (req: Request, res: Response): Promise<Response> 
 
 export const getDeal = async (req: Request, res: Response): Promise<Response> => {
   const { dealId } = dealParamsSchema.parse(req.params);
-  const deal = await DealsService.getDeal(dealId);
+  const deal = await DealsService.getDeal(dealId, req.shopId!);
   return res.json({ success: true, data: deal });
 };
 

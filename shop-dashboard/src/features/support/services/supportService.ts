@@ -8,6 +8,7 @@ export interface CreateSupportTicketPayload {
   description: string;
   category: 'order_issue' | 'payment_issue' | 'technical' | 'account' | 'other';
   priority: 'low' | 'medium' | 'high';
+  relatedOrderId?: string;
   attachmentUrls?: string[];
 }
 
