@@ -328,7 +328,77 @@ export const LoyaltyService = {
   },
 
   /**
-   * Get customer loyalty balance and tier.
+   * Validate a checkout redemption and compute the capped points + rupee
+   * discount. Returns null when the shop has no loyalty program, the customer
+   * has no account, or they can't meet the minimum. The points used are capped
+   * to (a) what the customer holds and (b) what the order total can absorb — so
+   * the discount never exceeds the order and points are never wasted.
+   */
+  async previewRedemption(
+    shopId:           string,
+    customerId:       string,
+    requestedPoints:  number,
+    preDiscountTotal: number,
+  ): Promise<{ effectivePoints: number; discount: number; accountId: string } | null> {
+    const settings = await prisma.shopSettings.findUnique({
+      where:  { shopId },
+      select: { enableLoyaltyProgram: true, pointsRedemptionThreshold: true, pointsRedemptionValue: true },
+    });
+    if (!settings?.enableLoyaltyProgram) return null;
+
+    const threshold = settings.pointsRedemptionThreshold ?? 500;
+    const value     = settings.pointsRedemptionValue ?? 150;
+    const pointValue = threshold > 0 ? value / threshold : 0;
+    if (pointValue <= 0) return null;
+
+    const account = await prisma.customerLoyaltyAccount.findUnique({
+      where:  { customerId_shopId: { customerId, shopId } },
+      select: { id: true, pointsBalance: true },
+    });
+    if (!account) return null;
+
+    // Never spend more than they hold, nor more than the order can absorb.
+    const maxByOrder = Math.floor(preDiscountTotal / pointValue);
+    const effectivePoints = Math.min(requestedPoints, account.pointsBalance, maxByOrder);
+
+    // Must still meet the minimum redemption threshold.
+    if (effectivePoints < threshold) return null;
+
+    const discount = Math.min(
+      preDiscountTotal,
+      Math.round(effectivePoints * pointValue * 100) / 100,
+    );
+    return { effectivePoints, discount, accountId: account.id };
+  },
+
+  /** Apply a redemption inside an existing transaction (guarded decrement + ledger). */
+  async redeemInTx(
+    tx:   Prisma.TransactionClient,
+    data: { accountId: string; points: number; orderId: string; discountValue: number },
+  ): Promise<void> {
+    const dec = await tx.customerLoyaltyAccount.updateMany({
+      where: { id: data.accountId, pointsBalance: { gte: data.points } },
+      data:  { pointsBalance: { decrement: data.points }, totalRedeemed: { increment: data.points } },
+    });
+    if (dec.count === 0) {
+      throw new AppError("Insufficient loyalty points balance", 400);
+    }
+    await tx.loyaltyTransaction.create({
+      data: {
+        id:        crypto.randomUUID(),
+        accountId: data.accountId,
+        type:      "redeem",
+        points:    data.points,
+        orderId:   data.orderId,
+        note:      `Redeemed ${data.points} points for PKR ${data.discountValue} discount`,
+      },
+    });
+  },
+
+  /**
+   * Get customer loyalty balance + the shop's redemption config (so the
+   * checkout can show "redeem X points → save PKR Y"). Always returns an
+   * object: zeros if the customer has no account yet, plus the shop config.
    */
   async getCustomerBalance(
     customerId: string,
@@ -338,20 +408,38 @@ export const LoyaltyService = {
     totalEarned:   number;
     totalRedeemed: number;
     tier:          string;
-  } | null> {
-    const account = await prisma.customerLoyaltyAccount.findUnique({
-      where: { customerId_shopId: { customerId, shopId } },
-    });
+    config: {
+      enabled:    boolean;
+      threshold:  number;
+      value:      number;
+      pointValue: number;
+    };
+  }> {
+    const [account, settings] = await Promise.all([
+      prisma.customerLoyaltyAccount.findUnique({
+        where: { customerId_shopId: { customerId, shopId } },
+      }),
+      prisma.shopSettings.findUnique({
+        where:  { shopId },
+        select: { enableLoyaltyProgram: true, pointsRedemptionThreshold: true, pointsRedemptionValue: true },
+      }),
+    ]);
 
-    if (!account) return null;
-
-    const tier = calculateTier(account.totalEarned);
+    const threshold = settings?.pointsRedemptionThreshold ?? 500;
+    const value     = settings?.pointsRedemptionValue ?? 150;
+    const config = {
+      enabled:    !!settings?.enableLoyaltyProgram,
+      threshold,
+      value,
+      pointValue: threshold > 0 ? Math.round((value / threshold) * 10000) / 10000 : 0,
+    };
 
     return {
-      pointsBalance: account.pointsBalance,
-      totalEarned:   account.totalEarned,
-      totalRedeemed: account.totalRedeemed,
-      tier,
+      pointsBalance: account?.pointsBalance ?? 0,
+      totalEarned:   account?.totalEarned ?? 0,
+      totalRedeemed: account?.totalRedeemed ?? 0,
+      tier:          calculateTier(account?.totalEarned ?? 0),
+      config,
     };
   },
 

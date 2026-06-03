@@ -128,6 +128,7 @@ export type PlaceOrderPayload = {
   returnUrl?: string;
   idempotencyKey?: string;
   customerMobile?: string;
+  redeemPoints?: number;
 };
 
 export type GatewayFormPost = {

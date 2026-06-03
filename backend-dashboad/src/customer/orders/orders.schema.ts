@@ -13,6 +13,9 @@ export const placeOrderSchema = z
     returnUrl:       z.string().url().optional(),
     idempotencyKey:  z.string().uuid().optional(),
     customerMobile:  z.string().max(20).optional(),
+    // Loyalty points the customer wants to redeem at checkout (optional). The
+    // backend caps the actual points used to what the order total can absorb.
+    redeemPoints:    z.number().int().positive().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.orderType === "dine_in" && !data.tableNumber) {

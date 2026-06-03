@@ -9,6 +9,7 @@ import {
 import { useCart } from '@/src/providers/CartContext';
 import { useAddresses } from '@/features/profile/hooks/useAddresses';
 import { usePlaceOrder } from '@/features/orders/hooks/useOrders';
+import { useLoyaltyBalance } from '@/features/loyalty/hooks/useLoyalty';
 import type { OrderType, PaymentType } from '@/features/orders/types';
 import TablePicker from '@/features/tables/components/TablePicker';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
@@ -199,6 +200,26 @@ function CartContent() {
   const computedPlatformFee = 0;
   const computedTotal = cartTotal + computedDeliveryFee + computedTax + computedPlatformFee;
 
+  // ── Loyalty redemption ──────────────────────────────────────────────────────
+  const { data: loyalty } = useLoyaltyBalance(cart?.shop?.id);
+  const [usePoints, setUsePoints] = useState(false);
+
+  // Mirror the backend cap: never redeem below the threshold, nor more than the
+  // order can absorb. The server is authoritative and re-applies this on place.
+  const loyaltyRedeem = useMemo(() => {
+    const cfg = loyalty?.config;
+    if (!loyalty || !cfg?.enabled || cfg.pointValue <= 0) return null;
+    if (loyalty.pointsBalance < cfg.threshold) return null;
+    const maxByOrder = Math.floor(computedTotal / cfg.pointValue);
+    const effectivePoints = Math.min(loyalty.pointsBalance, maxByOrder);
+    if (effectivePoints < cfg.threshold) return null;
+    const discount = Math.min(computedTotal, Math.round(effectivePoints * cfg.pointValue * 100) / 100);
+    return { effectivePoints, discount, balance: loyalty.pointsBalance };
+  }, [loyalty, computedTotal]);
+
+  const appliedLoyaltyDiscount = usePoints && loyaltyRedeem ? loyaltyRedeem.discount : 0;
+  const finalTotal = Math.max(0, Math.round((computedTotal - appliedLoyaltyDiscount) * 100) / 100);
+
   const availablePaymentTypes = useMemo(
     () => getAvailablePaymentTypes(cart?.shop?.settings?.enabledPaymentMethods, gatewayAvailability),
     [cart?.shop?.settings?.enabledPaymentMethods, gatewayAvailability],
@@ -260,8 +281,9 @@ function CartContent() {
       tableNumber: orderType === 'dine_in' && selectedTable ? selectedTable : undefined,
       notes: orderNotes.trim() || undefined,
       customerMobile: customerMobile.trim() || undefined,
+      redeemPoints: usePoints && loyaltyRedeem ? loyaltyRedeem.balance : undefined,
     });
-  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, customerMobile, placeOrder]);
+  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, customerMobile, placeOrder, usePoints, loyaltyRedeem]);
 
   return (
     <div className="min-h-screen bg-neutral-50">
@@ -365,10 +387,41 @@ function CartContent() {
                 <span className="text-sm text-neutral-500">Platform Fee</span>
                 <span className="text-sm font-semibold text-neutral-900">Rs. {computedPlatformFee.toLocaleString()}</span>
               </div>
+
+              {/* Loyalty points redemption */}
+              {loyaltyRedeem && (
+                <>
+                  <hr className="border-neutral-100" />
+                  <button
+                    type="button"
+                    onClick={() => setUsePoints((v) => !v)}
+                    className={cn(
+                      'flex w-full items-center justify-between rounded-xl border px-3 py-2.5 transition',
+                      usePoints ? 'border-emerald-300 bg-emerald-50' : 'border-neutral-200 bg-neutral-50 hover:bg-neutral-100',
+                    )}
+                  >
+                    <span className="flex items-center gap-2 text-left">
+                      <span className={cn('flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold', usePoints ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-neutral-300 text-transparent')}>✓</span>
+                      <span>
+                        <span className="block text-sm font-semibold text-neutral-900">Use {loyaltyRedeem.effectivePoints.toLocaleString()} points</span>
+                        <span className="block text-[11px] text-neutral-500">You have {loyaltyRedeem.balance.toLocaleString()} points</span>
+                      </span>
+                    </span>
+                    <span className="text-sm font-bold text-emerald-600">− Rs. {loyaltyRedeem.discount.toLocaleString()}</span>
+                  </button>
+                </>
+              )}
+              {appliedLoyaltyDiscount > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-emerald-600">Loyalty discount</span>
+                  <span className="text-sm font-semibold text-emerald-600">− Rs. {appliedLoyaltyDiscount.toLocaleString()}</span>
+                </div>
+              )}
+
               <hr className="border-neutral-100" />
               <div className="flex items-center justify-between">
                 <span className="text-base font-bold text-neutral-900">Total</span>
-                <span className="text-lg font-bold text-orange-500">Rs. {computedTotal.toLocaleString()}</span>
+                <span className="text-lg font-bold text-orange-500">Rs. {finalTotal.toLocaleString()}</span>
               </div>
             </div>
 
@@ -562,7 +615,7 @@ function CartContent() {
                   {placeOrder.isPending ? (
                     <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> Placing order…</>
                   ) : (
-                    <>Place Order · Rs. {computedTotal.toLocaleString()} <ChevronRight className="h-4 w-4" /></>
+                    <>Place Order · Rs. {finalTotal.toLocaleString()} <ChevronRight className="h-4 w-4" /></>
                   )}
                 </button>
               </div>

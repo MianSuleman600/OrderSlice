@@ -54,6 +54,7 @@ class CustomerOrderService {
       returnUrl?: string;
       idempotencyKey?: string;
       customerMobile?: string;
+      redeemPoints?: number;
     }
   ) {
     // ── Idempotency check (fast-path) ─────────────────────────────────────
@@ -237,7 +238,24 @@ class CustomerOrderService {
     const platformFee = 0;
 
     // ── Total ────────────────────────────────────────────────────────────────
-    const totalAmount = Math.round((subtotal + deliveryFee + taxAmount + platformFee) * 100) / 100;
+    const preDiscountTotal = Math.round((subtotal + deliveryFee + taxAmount + platformFee) * 100) / 100;
+
+    // ── Loyalty redemption (optional) ─────────────────────────────────────────
+    // Preview caps the points used to what the order can absorb; the actual
+    // guarded decrement happens inside the order-creation transaction below.
+    let loyaltyDiscount = 0;
+    let loyaltyRedeem: { effectivePoints: number; discount: number; accountId: string } | null = null;
+    if (data.redeemPoints && data.redeemPoints > 0) {
+      loyaltyRedeem = await LoyaltyService.previewRedemption(
+        cart.shopId,
+        customerId,
+        data.redeemPoints,
+        preDiscountTotal,
+      );
+      if (loyaltyRedeem) loyaltyDiscount = loyaltyRedeem.discount;
+    }
+
+    const totalAmount = Math.round((preDiscountTotal - loyaltyDiscount) * 100) / 100;
 
     // 3. If delivery, validate address + geofence
     if (data.orderType === "delivery" && data.addressId) {
@@ -293,6 +311,16 @@ class CustomerOrderService {
         tableNumber: data.tableNumber ?? null,
         notes: data.notes ?? null,
       });
+
+      // ── Loyalty redemption — guarded decrement + ledger (atomic) ──────────
+      if (loyaltyRedeem && loyaltyDiscount > 0) {
+        await LoyaltyService.redeemInTx(tx, {
+          accountId:     loyaltyRedeem.accountId,
+          points:        loyaltyRedeem.effectivePoints,
+          orderId:       newOrder.id,
+          discountValue: loyaltyDiscount,
+        });
+      }
 
       // ── Occupy table for dine-in orders ──────────────────────────────────
       if (data.orderType === "dine_in" && data.tableNumber) {
