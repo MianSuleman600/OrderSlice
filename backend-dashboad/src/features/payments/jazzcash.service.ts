@@ -79,11 +79,16 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
 
   const fields: Record<string, string> = {
     pp_Version: JC_VERSION,
-    pp_TxnType: "",
+    pp_TxnType: "MWALLET",
     pp_Language: "EN",
     pp_MerchantID: credentials.merchantId,
     pp_SubMerchantID: "",
     pp_Password: credentials.secretKey,
+    // Standard JazzCash Page-Redirect form fields. Empty values are skipped by
+    // the hash on BOTH sides, so including them is safe and matches the canonical
+    // merchant form (some merchant configs reject a form that omits them).
+    pp_BankID: "",
+    pp_ProductID: "",
     pp_TxnRefNo: txnRefNo,
     pp_Amount: amount,
     pp_TxnCurrency: "PKR",
