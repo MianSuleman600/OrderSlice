@@ -145,7 +145,7 @@ export const env = {
     dashboardUrl:  v.SHOP_DASHBOARD_URL,
     /** Resolve the shop dashboard URL for invitation links */
     resolveBaseUrl(): string {
-      return v.SHOP_DASHBOARD_URL;
+      return v.SHOP_DASHBOARD_URL ?? v.FRONTEND_URL;
     },
   },
 
