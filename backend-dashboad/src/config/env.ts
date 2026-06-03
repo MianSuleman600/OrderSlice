@@ -136,9 +136,9 @@ export const env = {
     url:           v.FRONTEND_URL,
     ownerUrl:      v.OWNER_FRONTEND_URL,
     dashboardUrl:  v.SHOP_DASHBOARD_URL,
-    /** Resolve the best available frontend URL for links (invites, etc.) */
+    /** Resolve the shop dashboard URL for invitation links */
     resolveBaseUrl(): string {
-      return v.OWNER_FRONTEND_URL ?? v.SHOP_DASHBOARD_URL ?? v.FRONTEND_URL;
+      return v.SHOP_DASHBOARD_URL;
     },
   },
 
