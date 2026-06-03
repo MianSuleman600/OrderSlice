@@ -5,6 +5,7 @@ import { maintenanceQueue } from "../queues/queues.js";
 import customerNotificationsService from "../customer/notifications/notifications.service.js";
 import { PaymentRepository } from "../features/payments/payment.repository.js";
 import { GatewayAdapterRegistry, resolveCredentials } from "../features/payments/gateway.adapter.js";
+import { LoyaltyService } from "../features/shop/loyalty.service.js";
 
 async function purgeOldNotifications(): Promise<void> {
   const cutoff = new Date();
@@ -539,7 +540,7 @@ async function autoCompleteDispatchedOrders(): Promise<void> {
   try {
     const stale = await prisma.order.findMany({
       where:  { status: "dispatched", updatedAt: { lt: cutoff } },
-      select: { id: true, shopId: true, customerId: true },
+      select: { id: true, shopId: true, customerId: true, totalAmount: true },
     });
 
     if (stale.length === 0) return;
@@ -547,20 +548,32 @@ async function autoCompleteDispatchedOrders(): Promise<void> {
     let completed = 0;
     for (const order of stale) {
       try {
-        await prisma.order.update({
-          where: { id: order.id },
-          data:  { status: "delivered" },
-        });
+        await prisma.$transaction(async (tx) => {
+          await tx.order.update({
+            where: { id: order.id },
+            data:  { status: "delivered" },
+          });
 
-        await prisma.notification.create({
-          data: {
-            shopId:        order.shopId,
-            title:         "Order Auto-Completed",
-            message:       `Order #${order.id.slice(-6).toUpperCase()} was automatically marked delivered after ${AUTO_COMPLETE_AFTER_HRS}h on the way.`,
-            type:          "info",
-            referenceId:   order.id,
-            referenceType: "order",
-          },
+          // Award loyalty points just like the owner/customer delivery paths.
+          if (order.customerId) {
+            await LoyaltyService.awardPointsForOrder(tx, {
+              shopId:     order.shopId,
+              customerId: order.customerId,
+              orderId:    order.id,
+              orderTotal: Number(order.totalAmount),
+            });
+          }
+
+          await tx.notification.create({
+            data: {
+              shopId:        order.shopId,
+              title:         "Order Auto-Completed",
+              message:       `Order #${order.id.slice(-6).toUpperCase()} was automatically marked delivered after ${AUTO_COMPLETE_AFTER_HRS}h on the way.`,
+              type:          "info",
+              referenceId:   order.id,
+              referenceType: "order",
+            },
+          });
         });
 
         broadcastShopEvent(order.shopId, "order:updated", { orderId: order.id, status: "delivered" }).catch(() => {});

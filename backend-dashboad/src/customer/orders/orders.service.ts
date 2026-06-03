@@ -14,6 +14,7 @@ import { prisma } from "../../config/prisma.js";
 import paymentService from "../../features/payments/payment.service.js";
 import groupOrderService from "./group.service.js";
 import tablesService from "../../features/tables/tables.service.js";
+import { LoyaltyService } from "../../features/shop/loyalty.service.js";
 import { QuotaService } from "../../services/quota.service.js";
 import {
   reserveOrderInventoryInTx,
@@ -583,7 +584,7 @@ class CustomerOrderService {
   async confirmDelivery(customerId: string, orderId: string, actorUserId: string) {
     const order = await prisma.order.findFirst({
       where:  { id: orderId, customerId },
-      select: { id: true, shopId: true, status: true, tableId: true },
+      select: { id: true, shopId: true, status: true, tableId: true, totalAmount: true },
     });
     if (!order) throw new AppError("Order not found", 404);
 
@@ -611,6 +612,19 @@ class CustomerOrderService {
         where: { id: order.id },
         data:  { status: "delivered" },
       });
+
+      // Award loyalty points on delivery (same as the owner-driven flow).
+      // Idempotent inside the service (skips if already earned for this order).
+      try {
+        await LoyaltyService.awardPointsForOrder(tx, {
+          shopId:     order.shopId,
+          customerId,
+          orderId:    order.id,
+          orderTotal: Number(order.totalAmount),
+        });
+      } catch (err) {
+        console.warn(`[Orders] Loyalty award failed on customer confirm for ${order.id}:`, err);
+      }
 
       // Let the shop know the customer confirmed receipt.
       await tx.notification.create({

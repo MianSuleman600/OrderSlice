@@ -264,17 +264,30 @@ export const LoyaltyService = {
       }
     }
 
-    const discountValue = settings.pointsRedemptionValue ?? 150;
+    // Each point is worth (value / threshold) rupees; the threshold is just the
+    // MINIMUM redemption. The discount is PROPORTIONAL to the points redeemed,
+    // so redeeming more gives more discount and we never over-deduct points for
+    // a flat discount (the previous code deducted N points but always applied
+    // the same fixed value, so redeeming above the threshold lost points).
+    const redemptionValue = settings.pointsRedemptionValue ?? 150;
+    const pointValue = threshold > 0 ? redemptionValue / threshold : 0;
+    const discountValue = Math.round(points * pointValue * 100) / 100;
 
     // Run the update + transaction ledger entry in a transaction
     const result = await prisma.$transaction(async (tx) => {
-      const updated = await tx.customerLoyaltyAccount.update({
-        where: { id: account.id },
+      // Atomic, guarded decrement — only succeeds if the balance still covers
+      // the points. Prevents concurrent double-spend / negative balance (the
+      // earlier read-then-write check had a race window).
+      const dec = await tx.customerLoyaltyAccount.updateMany({
+        where: { id: account.id, pointsBalance: { gte: points } },
         data: {
           pointsBalance: { decrement: points },
           totalRedeemed: { increment: points },
         },
       });
+      if (dec.count === 0) {
+        throw new AppError("Insufficient loyalty points balance", 400);
+      }
 
       await tx.loyaltyTransaction.create({
         data: {
@@ -294,8 +307,7 @@ export const LoyaltyService = {
           select: { totalAmount: true },
         });
         if (order) {
-          const currentTotal = Number(order.totalAmount);
-          const discounted = Math.max(0, currentTotal - discountValue);
+          const discounted = Math.max(0, Number(order.totalAmount) - discountValue);
           await tx.order.update({
             where: { id: orderId },
             data:  { totalAmount: discounted },
@@ -303,7 +315,8 @@ export const LoyaltyService = {
         }
       }
 
-      return updated;
+      const updated = await tx.customerLoyaltyAccount.findUnique({ where: { id: account.id } });
+      return updated!;
     });
 
     log.info(
