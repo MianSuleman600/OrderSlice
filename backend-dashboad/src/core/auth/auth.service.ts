@@ -699,6 +699,49 @@ export async function login(
 // then ensures User + Customer records exist in our DB.
 // =============================================================================
 
+/**
+ * Updates Supabase metadata with the customer role and refreshes the session
+ * so the returned JWT includes the role. Falls back to the original token
+ * if the refresh fails (non-fatal).
+ */
+async function resolveSocialLoginTokens(
+  supabaseUserId: string,
+  data: SocialLoginDTO,
+  supabaseUser: { user_metadata?: Record<string, unknown> },
+  authUser: AuthUser,
+): Promise<LoginResponse> {
+  await supabaseAdmin.auth.admin
+    .updateUserById(supabaseUserId, {
+      user_metadata: { ...(supabaseUser.user_metadata ?? {}), role: "customer" },
+    })
+    .catch((err: unknown) => {
+      console.warn(`[AUTH] socialLogin: metadata update failed uid=${supabaseUserId}`, err);
+    });
+
+  if (data.refreshToken) {
+    const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession({
+      refresh_token: data.refreshToken,
+    });
+    if (!refreshErr && refreshed?.session) {
+      return {
+        accessToken:  refreshed.session.access_token,
+        refreshToken: refreshed.session.refresh_token,
+        user:         authUser,
+      };
+    }
+    console.warn(
+      `[AUTH] socialLogin: token refresh failed — returning original token uid=${supabaseUserId}`,
+      refreshErr,
+    );
+  }
+
+  return {
+    accessToken:  data.accessToken,
+    refreshToken: data.refreshToken ?? "",
+    user:         authUser,
+  };
+}
+
 export async function socialLogin(
   data:    SocialLoginDTO,
   context?: { ipAddress?: string | undefined; userAgent?: string | undefined },
@@ -808,11 +851,7 @@ export async function socialLogin(
         metadata:  { provider: data.provider },
       });
 
-      return {
-        accessToken:  data.accessToken,
-        refreshToken: data.refreshToken ?? "",
-        user:         authUser,
-      };
+      return await resolveSocialLoginTokens(supabaseUserId, data, user, authUser);
     }
     // Partial/orphaned record — fall through to create the missing profile/customer.
   }
@@ -853,11 +892,7 @@ export async function socialLogin(
       metadata:  { provider: data.provider },
     });
 
-    return {
-      accessToken:  data.accessToken,
-      refreshToken: data.refreshToken ?? "",
-      user:         authUser,
-    };
+    return await resolveSocialLoginTokens(supabaseUserId, data, user, authUser);
   }
 
   // Step 3: create the missing pieces. Handles both a brand-new user (no
@@ -924,11 +959,7 @@ export async function socialLogin(
     metadata:  { provider: data.provider },
   });
 
-  return {
-    accessToken:  data.accessToken,
-    refreshToken: data.refreshToken ?? "",
-    user:         authUser,
-  };
+  return await resolveSocialLoginTokens(supabaseUserId, data, user, authUser);
 }
 
 // =============================================================================
