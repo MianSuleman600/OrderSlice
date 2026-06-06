@@ -1,0 +1,6 @@
+shopName,planTier,amount,currency,billingInterval,status,currentPeriodStart,currentPeriodEnd
+"arslan pizza corner",yearly,15000.00,PKR,yearly,active,2026-06-03T04:04:13.817Z,
+"Pizza Palace",monthly,0.00,PKR,monthly,active,2026-06-03T00:11:17.384Z,
+"Urban Pizza",yearly,0.00,PKR,monthly,active,2026-06-02T12:57:29.928Z,
+"MS Pizza Hub",yearly,0.00,PKR,monthly,active,2026-05-31T21:49:40.763Z,
+"MS Pizza Hub",monthly,0.00,PKR,monthly,active,2026-05-31T21:48:00.703Z,

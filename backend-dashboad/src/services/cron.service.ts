@@ -1,6 +1,6 @@
 import { prisma } from "../config/prisma.js";
 import { syncInventoryAlertNotifications } from "../features/inventory/inventory.service.js";
-import { broadcastShopEvent } from "../core/realtime/shopBroadcast.js";
+import { emitOrderStatus } from "../core/realtime/orderEmitter.js";
 import { maintenanceQueue } from "../queues/queues.js";
 import customerNotificationsService from "../customer/notifications/notifications.service.js";
 import { PaymentRepository } from "../features/payments/payment.repository.js";
@@ -191,12 +191,7 @@ async function autoRejectStaleOrders(): Promise<void> {
             });
           });
 
-          await broadcastShopEvent(shop.id, "order:status_changed", {
-            orderId: order.id,
-            previousStatus: "new",
-            newStatus: "cancelled",
-            reason: "auto_timeout",
-          });
+          emitOrderStatus(shop.id, order.customerId, { id: order.id, status: "cancelled" });
 
           if (order.customerId) {
             customerNotificationsService.sendOrderStatusToCustomer(
@@ -351,14 +346,7 @@ async function releaseStaleReservedTables(): Promise<void> {
       data:  { status: "available" },
     });
 
-    for (const table of staleTables) {
-      broadcastShopEvent(table.shopId, "table:status_changed", {
-        tableId:     table.id,
-        tableNumber: table.tableNumber,
-        status:      "available",
-        reason:      "reservation_ttl_expired",
-      }).catch(() => {});
-    }
+    // Table status changed — no socket.io equivalent needed for cron background task
 
     console.info(`[Cron] Released ${staleTables.length} stale reserved tables`);
   } catch (err) {
@@ -576,7 +564,7 @@ async function autoCompleteDispatchedOrders(): Promise<void> {
           });
         });
 
-        broadcastShopEvent(order.shopId, "order:updated", { orderId: order.id, status: "delivered" }).catch(() => {});
+        emitOrderStatus(order.shopId, order.customerId, { id: order.id, status: "delivered" });
 
         if (order.customerId) {
           customerNotificationsService.sendOrderStatusToCustomer(order.shopId, order.customerId, order.id, "delivered");

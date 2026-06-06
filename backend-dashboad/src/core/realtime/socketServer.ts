@@ -1,6 +1,7 @@
 import { Server as HTTPServer } from 'http';
 import { Server } from 'socket.io';
 import { supabaseAdmin } from '../../config/supabaseClient.js';
+import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../lib/logger.js';
 
@@ -39,7 +40,7 @@ export function initSocketServer(httpServer: HTTPServer) {
       const metaRole: unknown = user.user_metadata?.role;
       const role = typeof metaRole === 'string' && ['admin', 'owner', 'customer'].includes(metaRole) ? metaRole : null;
 
-      (socket as any).user = {
+      const socketUser: any = {
         id: user.id,
         email: user.email,
         role,
@@ -47,6 +48,23 @@ export function initSocketServer(httpServer: HTTPServer) {
         shopName: user.user_metadata?.shopName as string | undefined,
         customerId: user.user_metadata?.customerId as string | undefined,
       };
+
+      // Owners: look up shopId from DB if not in metadata
+      if (role === 'owner' && !socketUser.shopId) {
+        try {
+          const shop = await prisma.shop.findFirst({
+            where: { owner: { userId: user.id }, status: 'active' },
+            select: { id: true },
+          });
+          if (shop) {
+            socketUser.shopId = shop.id;
+          }
+        } catch {
+          // DB lookup failed — proceed without shopId (some features may degrade)
+        }
+      }
+
+      (socket as any).user = socketUser;
 
       next();
     } catch (err) {

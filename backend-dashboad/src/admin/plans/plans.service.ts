@@ -96,9 +96,12 @@ class AdminPlansService {
     return PlansRepository.transaction(async (tx: any) => {
       const existing = await PlansRepository.findSubscriptionByShopId(shopId, tx);
 
+      const billingInterval = dto.billingInterval
+        ?? (dto.tier === "lifetime" ? "lifetime"
+          : dto.tier === "yearly" ? "yearly"
+          : "monthly");
+
       const isDowngrade = existing && planRank(dto.tier) < planRank(existing.planId);
-      // On a downgrade with grace, keep the OLD (higher) plan's limits effective
-      // until gracePeriodUntil; QuotaService honors gracePlanId/gracePeriodUntil.
       const grantGrace = Boolean(isDowngrade && dto.graceDays && existing);
       const gracePeriodUntil = grantGrace
         ? new Date(Date.now() + dto.graceDays! * 86_400_000)
@@ -106,13 +109,19 @@ class AdminPlansService {
 
       const now = new Date();
       const periodEnd =
-        dto.tier === "lifetime"
+        billingInterval === "lifetime"
           ? null
           : (() => {
               const d = new Date(now);
-              d.setMonth(d.getMonth() + (dto.tier === "yearly" ? 12 : 1));
+              d.setMonth(d.getMonth() + (billingInterval === "yearly" ? 12 : 1));
               return d;
             })();
+
+      const amount = billingInterval === "yearly"
+        ? (planDef?.pricing?.yearly ?? 0)
+        : billingInterval === "lifetime"
+          ? (planDef?.pricing?.lifetime ?? 0)
+          : (planDef?.pricing?.monthly ?? 0);
 
       const subscription = await PlansRepository.upsertSubscription(
         shopId,
@@ -121,12 +130,9 @@ class AdminPlansService {
           status: "active",
           currentPeriodStart: now,
           currentPeriodEnd: periodEnd,
-          billingInterval: dto.tier === "lifetime" ? "lifetime"
-            : dto.tier === "yearly" ? "yearly"
-            : "monthly",
+          billingInterval,
+          amount: amount || 0,
           billingCycleStart: now,
-          // Set grace on downgrade; explicitly clear it otherwise so a later
-          // upgrade/assignment never leaves a stale grace window.
           gracePeriodUntil: gracePeriodUntil,
           gracePlanId: grantGrace ? existing!.planId : null,
           ...(dto.customLimits ? { ...dto.customLimits } : {}),
@@ -136,6 +142,7 @@ class AdminPlansService {
 
       await PlansRepository.createHistory(
         {
+          id: crypto.randomUUID(),
           shopId,
           subscriptionId: subscription.id,
           fromPlanId: existing?.planId ?? null,
@@ -171,6 +178,7 @@ class AdminPlansService {
 
       await PlansRepository.createHistory(
         {
+          id: crypto.randomUUID(),
           shopId,
           subscriptionId: sub.id,
           fromPlanId: existing.planId,
@@ -202,6 +210,7 @@ class AdminPlansService {
 
       await PlansRepository.createHistory(
         {
+          id: crypto.randomUUID(),
           shopId,
           subscriptionId: sub.id,
           fromPlanId: existing.planId,

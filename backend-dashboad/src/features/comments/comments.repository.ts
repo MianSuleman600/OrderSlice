@@ -31,4 +31,22 @@ export const CommentsRepository = {
     });
     return Boolean(order);
   },
+
+  /** Confirms an order belongs to a specific customer (for customer-facing API). */
+  async orderBelongsToShopByCustomer(orderId: string, customerId: string): Promise<boolean> {
+    const order = await prisma.order.findFirst({
+      where: { id: orderId, customerId },
+      select: { id: true, shopId: true },
+    });
+    return Boolean(order);
+  },
+
+  /** Get the customerId for an order (used to target socket rooms). */
+  async getOrderCustomer(orderId: string): Promise<{ customerId: string | null } | null> {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { customerId: true },
+    });
+    return order;
+  },
 };

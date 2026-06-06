@@ -1,5 +1,5 @@
 import { prisma } from "../config/prisma.js";
-import { broadcastShopEvent } from "../core/realtime/shopBroadcast.js";
+import { emitOrderStatus } from "../core/realtime/orderEmitter.js";
 import customerNotificationsService from "../customer/notifications/notifications.service.js";
 
 export async function processOrderAutoCancel(
@@ -58,12 +58,7 @@ export async function processOrderAutoCancel(
       });
     });
 
-    await broadcastShopEvent(shopId, "order:status_changed", {
-      orderId,
-      previousStatus: "new",
-      newStatus: "cancelled",
-      reason: "auto_timeout",
-    });
+    emitOrderStatus(shopId, order.customerId, { id: orderId, status: "cancelled" });
 
     if (order.customerId) {
       customerNotificationsService.sendOrderStatusToCustomer(

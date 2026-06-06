@@ -2,9 +2,8 @@
 'use client';
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import toast from "react-hot-toast";
-import { getRealtimeSupabaseClient } from "@/lib/realtimeSupabase";
+import { connectSocket } from "@/src/lib/socketClient";
 import { ordersService } from "../services/ordersService";
 import type { Order } from "../schemas/orderSchemas";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -63,7 +62,6 @@ export function useLiveOrders(
   const queryClient = useQueryClient();
 
   const { data, isLoading, error } = useQuery({
-    // Tenant-scoped key so cached orders never leak across shops.
     queryKey: ['orders', shopId, initialLimit, filterStatus ?? null, filterType ?? null],
     queryFn: () => ordersService.getOrders({
       limit: initialLimit,
@@ -75,63 +73,45 @@ export function useLiveOrders(
     retry: 2,
   });
 
-  const channelRef = useRef<RealtimeChannel | null>(null);
-
+  // Socket: listen for real-time order events
   useEffect(() => {
     if (!shopId) return;
 
-    const supabase = getRealtimeSupabaseClient();
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    const socket = connectSocket();
+    setConnectionStatus("live");
 
-    const startPolling = () => {
-      if (pollTimer) clearInterval(pollTimer);
-      pollTimer = setInterval(() => {
-        queryClient.invalidateQueries({ queryKey: ['orders'] });
-      }, FALLBACK_POLL_MS);
+    const handleOrderNew = (data: { order: { totalAmount?: number } }) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      playNewOrderChime();
+      const total = data?.order?.totalAmount;
+      toast.success(
+        total != null ? `New order received — Rs ${total}` : "New order received!",
+        { icon: "🛎️", duration: 6000 },
+      );
     };
 
-    if (!supabase) {
-      setConnectionStatus("fallback");
-      startPolling();
-      return () => {
-        if (pollTimer) clearInterval(pollTimer);
-      };
-    }
+    const handleOrderStatus = () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+    };
 
-    const channel = supabase.channel(`shop:${shopId}`);
-    channelRef.current = channel;
-
-    channel
-      .on("broadcast", { event: "order:created" }, (payload) => {
-        queryClient.invalidateQueries({ queryKey: ['orders'] });
-        // Audible + visual alert — the single most important realtime cue for a
-        // shop operator. Without this, new orders arrived silently.
-        playNewOrderChime();
-        const total = (payload?.payload as { totalAmount?: number } | undefined)?.totalAmount;
-        toast.success(
-          total != null ? `New order received — Rs ${total}` : "New order received!",
-          { icon: "🛎️", duration: 6000 },
-        );
-      })
-      .on("broadcast", { event: "order:status_changed" }, () => {
-        queryClient.invalidateQueries({ queryKey: ['orders'] });
-      })
-      .subscribe((subscriptionStatus) => {
-        if (subscriptionStatus === "SUBSCRIBED") {
-          setConnectionStatus("live");
-        } else if (subscriptionStatus === "TIMED_OUT" || subscriptionStatus === "CLOSED") {
-          setConnectionStatus("fallback");
-          startPolling();
-        } else if (subscriptionStatus === "CHANNEL_ERROR") {
-          setConnectionStatus("offline");
-          startPolling();
-        }
-      });
+    socket.on('order:new', handleOrderNew);
+    socket.on('order:status', handleOrderStatus);
 
     return () => {
-      supabase.removeChannel(channel);
-      if (pollTimer) clearInterval(pollTimer);
+      socket.off('order:new', handleOrderNew);
+      socket.off('order:status', handleOrderStatus);
     };
+  }, [shopId, queryClient]);
+
+  // Polling fallback
+  useEffect(() => {
+    if (!shopId) return;
+
+    const pollTimer = setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+    }, FALLBACK_POLL_MS);
+
+    return () => clearInterval(pollTimer);
   }, [shopId, queryClient]);
 
   const refresh = useCallback(async () => {

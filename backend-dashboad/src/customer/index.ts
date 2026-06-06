@@ -15,6 +15,7 @@ import customerSavedRouter from "./saved/saved.route.js";
 import customerNotificationsRouter from "./notifications/notifications.route.js";
 import customerLoyaltyRouter from "../features/loyalty/loyalty.route.js";
 import customerReviewsRouter from "../features/reviews/reviews.route.js";
+import customerCommentsRouter from "./comments/comments.route.js";
 
 const router = Router();
 
@@ -33,6 +34,7 @@ router.use("/saved", ...authMiddleware, customerSavedRouter);
 router.use("/notifications", ...authMiddleware, customerNotificationsRouter);
 router.use("/loyalty", ...authMiddleware, customerLoyaltyRouter);
 router.use("/reviews", ...authMiddleware, customerReviewsRouter);
+router.use("/orders", ...authMiddleware, customerCommentsRouter);
 
 // ── Catch-all 404 for unmatched customer routes (prevents fall-through to owner routes) ─
 router.use((_req, res) => {

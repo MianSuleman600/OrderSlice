@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getRealtimeSupabaseClient } from '@/lib/realtimeSupabase';
+import { connectSocket } from '@/src/lib/socketClient';
 import {
   ShopProfilePayload,
   UpdateShopProfilePayload,
@@ -54,21 +53,15 @@ export function useShopProfile(shopId?: string) {
   });
 
   // ── Order-intake mutation ─────────────────────────────────────────────────
-  // FIX: removed stale optimistic update from onMutate — the page component
-  // owns the optimistic UI now via optimisticOverride state. Having two
-  // places manage the same optimistic value caused them to fight each other.
   const orderIntakeMutation = useMutation({
     mutationFn: async (isAcceptingOrders: boolean) => {
       if (!shopId) throw new Error('Missing shop id');
       return shopService.updateOrderIntake(shopId, isAcceptingOrders);
     },
     onSuccess: (next) => {
-      // Authoritative server value — write it into the cache so the page
-      // component's useEffect clears the optimistic override.
       queryClient.setQueryData(queryKey, next);
     },
     onError: () => {
-      // Invalidate so the next render reflects the real server state.
       void queryClient.invalidateQueries({ queryKey });
     },
   });
@@ -96,51 +89,35 @@ export function useShopProfile(shopId?: string) {
     [taxDeliveryMutation],
   );
 
-  // ── Realtime subscription ─────────────────────────────────────────────────
+  // ── Socket: real-time shop settings updates ───────────────────────────────
   useEffect(() => {
     if (!shopId) return;
 
-    const supabase = getRealtimeSupabaseClient();
-    if (!supabase) return;
+    const socket = connectSocket();
 
-    const channel: RealtimeChannel = supabase.channel(
-      `realtime:shop:${shopId}`,
-    );
-
-    channel
-      .on(
-        'broadcast',
-        { event: 'shop:settings_changed' },
-        ({ payload }) => {
-          queryClient.setQueryData<ShopProfilePayload | null>(
-            buildProfileQueryKey(shopId),
-            (current) => {
-              if (!current) return current;
-
-              // FIX: guard against malformed payloads. Only merge fields that
-              // are actually present in the broadcast so we don't wipe valid
-              // cached data with undefined values.
-              const updates: Partial<ShopProfilePayload> = {};
-
-              if (typeof payload?.isAcceptingOrders === 'boolean') {
-                updates.isAcceptingOrders = payload.isAcceptingOrders;
-              }
-              if (
-                typeof payload?.ordersPausedAt === 'string' ||
-                payload?.ordersPausedAt === null
-              ) {
-                updates.ordersPausedAt = payload.ordersPausedAt;
-              }
-
-              return { ...current, ...updates };
-            },
-          );
+    const handler = (data: { payload: Partial<ShopProfilePayload> }) => {
+      queryClient.setQueryData<ShopProfilePayload | null>(
+        buildProfileQueryKey(shopId),
+        (current) => {
+          if (!current) return current;
+          const updates: Partial<ShopProfilePayload> = {};
+          if (typeof data.payload?.isAcceptingOrders === 'boolean') {
+            updates.isAcceptingOrders = data.payload.isAcceptingOrders;
+          }
+          if (
+            typeof data.payload?.ordersPausedAt === 'string' ||
+            data.payload?.ordersPausedAt === null
+          ) {
+            updates.ordersPausedAt = data.payload.ordersPausedAt;
+          }
+          return { ...current, ...updates };
         },
-      )
-      .subscribe();
+      );
+    };
 
+    socket.on('shop:settings', handler);
     return () => {
-      void supabase.removeChannel(channel);
+      socket.off('shop:settings', handler);
     };
   }, [queryClient, shopId]);
 

@@ -1,10 +1,8 @@
-// src/components/NotificationBadge.tsx
-// Notification dropdown — shows bell with badge and dropdown panel on click.
-
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { Bell, X, ChevronDown } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useUnreadCount, useMarkAsRead, useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { formatDistanceToNow } from 'date-fns';
@@ -12,11 +10,12 @@ import type { NotificationItem } from '@/features/notifications/api/notification
 
 export function NotificationBadge() {
   const { data: unreadCount = 0 } = useUnreadCount();
-  const { data: notificationData, isLoading } = useNotifications(5); // Recent 5
+  const { data: notificationData, isLoading } = useNotifications(5);
   const notificationList = notificationData?.notifications ?? [];
   const markAsRead = useMarkAsRead();
   const { isAuthenticated } = useCustomer();
   const [open, setOpen] = useState(false);
+  const router = useRouter();
 
   if (!isAuthenticated) {
     return (
@@ -27,11 +26,15 @@ export function NotificationBadge() {
     );
   }
 
-  const recentNotifications = notificationList.slice(0, 5);
-
-  const handleMarkAsRead = (id: string) => {
-    markAsRead.mutate(id);
-  };
+  const handleNotificationClick = useCallback((notif: NotificationItem) => {
+    if (!notif.readAt) {
+      markAsRead.mutate(notif.id);
+    }
+    setOpen(false);
+    if (notif.deepLink) {
+      router.push(notif.deepLink);
+    }
+  }, [markAsRead, router]);
 
   return (
     <div className="relative">
@@ -51,7 +54,7 @@ export function NotificationBadge() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-56 origin-top-right rounded-2xl border border-border/60 bg-card shadow-lg z-50 py-1">
+        <div className="absolute right-0 mt-2 w-72 origin-top-right rounded-2xl border border-border/60 bg-card shadow-lg z-50 py-1">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
             <div>
@@ -83,41 +86,37 @@ export function NotificationBadge() {
             </div>
           ) : (
             <>
-              <div className="space-y-1">
+              <div className="space-y-1 max-h-96 overflow-y-auto">
                 {notificationList.map((notif) => (
-                  <div
+                  <button
                     key={notif.id}
-                    onClick={() => {
-                      handleMarkAsRead(notif.id);
-                      setOpen(false);
-                    }}
-                    className="flex items-start gap-3 px-4 py-3 text-sm rounded-border border border-transparent hover:bg-muted"
+                    type="button"
+                    onClick={() => handleNotificationClick(notif)}
+                    className="flex w-full items-start gap-3 px-4 py-3 text-left rounded-sm border border-transparent hover:bg-muted transition-colors"
                   >
                     {/* Unread indicator */}
-                    {!notif.readAt && (
+                    {!notif.readAt ? (
                       <div className="flex-shrink-0 h-2.5 w-2.5 rounded-full bg-primary mt-0.5" />
-                    )}
-                    {notif.readAt && (
+                    ) : (
                       <div className="flex-shrink-0 h-2.5 w-2.5 rounded-full bg-transparent mt-0.5" />
                     )}
 
                     {/* Content */}
                     <div className="min-w-0 flex-1">
-                      <p className={`font-semibold ${notif.readAt ? 'text-muted-foreground' : 'text-foreground'}`}>
+                      <p className={`text-[13px] ${notif.readAt ? 'font-medium text-muted-foreground' : 'font-semibold text-foreground'}`}>
                         {notif.title}
                       </p>
-                      <p className={`mt-0.5 text-xs leading-none ${notif.readAt ? 'text-muted-foreground/70' : 'text-foreground/60'}`}>
+                      <p className={`mt-0.5 text-xs leading-snug ${notif.readAt ? 'text-muted-foreground/70' : 'text-foreground/60'}`}>
                         {notif.message}
                       </p>
-                      {notif.shopName && (
-                        <p className="mt-0.5 text-xs text-muted-foreground/50">
-                          <span className="mr-1">•</span> {notif.shopName}
-                        </p>
-                      )}
+                      <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground/50">
+                        {notif.shopName && <span>{notif.shopName}</span>}
+                        <span>{formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}</span>
+                      </div>
                     </div>
 
-                    <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground/40" />
-                  </div>
+                    <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground/40" />
+                  </button>
                 ))}
               </div>
 

@@ -5,6 +5,7 @@ export type CategoryType =
   | 'wings'
   | 'drinks'
   | 'pasta'
+  | 'fries'
   | 'burgers'
   | 'deals'
   | 'generic';
@@ -19,6 +20,7 @@ export function detectCategoryType(categoryName: string): CategoryType {
   if (name.includes('wing'))                            return 'wings';
   if (name.includes('drink') || name.includes('beverage') || name.includes('juice')) return 'drinks';
   if (name.includes('pasta') || name.includes('noodle')) return 'pasta';
+  if (name.includes('fries') || name.includes('french') || name.includes('chips')) return 'fries';
   if (name.includes('burger') || name.includes('sandwich') || name.includes('wrap')) return 'burgers';
   if (name.includes('deal') || name.includes('combo') || name.includes('offer'))     return 'deals';
   return 'generic';
@@ -60,10 +62,17 @@ const CONFIGS: Record<CategoryType, CategoryConfig> = {
   },
   pasta: {
     type: 'pasta',
-    supportsVariants: false,
-    presetSizes: [],
-    sizeLabel: 'Size',
-    variantHint: 'Pasta is a single-portion dish. Set one base price.',
+    supportsVariants: true,
+    presetSizes: ['Half', 'Full'],
+    sizeLabel: 'Portion',
+    variantHint: 'Pasta is available in Half and Full portions. Set pricing for each portion size.',
+  },
+  fries: {
+    type: 'fries',
+    supportsVariants: true,
+    presetSizes: ['Half', 'Full'],
+    sizeLabel: 'Portion',
+    variantHint: 'Fries are available in Half and Full portions. Set pricing for each portion size.',
   },
   burgers: {
     type: 'burgers',

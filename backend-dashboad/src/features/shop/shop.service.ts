@@ -6,8 +6,8 @@ import { prisma } from "../../config/prisma.js";
 import { ShopRepository } from "./shop.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import type { UpdateOrderIntakeDTO, UpdateShopProfileDTO, UpdateTaxDeliveryDTO } from "./shop.schema.js";
-import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
 import { getCurrentMinutesInTimezone } from "../../utils/time.utils.js";
+import { getIO } from "../../core/realtime/socketServer.js";
 
 const DEFAULT_OPENING_MINUTES = 11 * 60;
 const DEFAULT_CLOSING_MINUTES = 23 * 60;
@@ -115,14 +115,18 @@ class ShopService {
     const shop = await ShopRepository.findByIdSelect(shopId);
     if (!shop) throw new AppError("Shop not found", 404);
 
-    const updated = await ShopRepository.updateOrderIntake(shopId, data.isAcceptingOrders);
+    await ShopRepository.updateOrderIntake(shopId, data.isAcceptingOrders);
 
-    await broadcastShopEvent(shopId, "shop:settings_changed", {
-      isAcceptingOrders: updated.isAcceptingOrders,
-      ordersPausedAt: updated.ordersPausedAt?.toISOString() ?? null,
+    const profile = await this.getProfile(shopId);
+
+    getIO().to(`shop:${shopId}`).emit('shop:settings', {
+      payload: {
+        isAcceptingOrders: profile.isAcceptingOrders,
+        ordersPausedAt: profile.ordersPausedAt,
+      },
     });
 
-    return this.getProfile(shopId);
+    return profile;
   }
 
   async getTaxDeliverySettings(shopId: string) {

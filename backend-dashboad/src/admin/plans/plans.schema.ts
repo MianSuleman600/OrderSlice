@@ -14,6 +14,7 @@ export const createSubscriptionSchema = z.object({
 
 export const assignPlanSchema = z.object({
   tier: z.string().min(1, "Plan tier is required"),
+  billingInterval: z.enum(["monthly", "yearly", "lifetime"]).optional(),
   note: z.string().max(500).optional(),
   graceDays: z.number().int().min(0).max(90).optional(),
   customLimits: z

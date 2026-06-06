@@ -235,8 +235,8 @@ export default function Notifications({ className = '' }: NotificationsProps) {
                             markAsRead(notification.id).catch(() => undefined);
                           }
 
-                          if (notification.referenceType === 'order' && notification.referenceId) {
-                            router.push(`/dashboard/orders/${notification.referenceId}`);
+                          if (notification.deepLink) {
+                            router.push(notification.deepLink);
                             setIsOpen(false);
                             return;
                           }

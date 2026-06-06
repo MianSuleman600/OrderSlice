@@ -61,7 +61,7 @@ export const assignPlan = async (req: Request, res: Response) => {
     userId: req.user?.id,
     shopId: params.data.shopId,
     ...requestContext(req),
-    metadata: { tier: body.data.tier, graceDays: body.data.graceDays, customLimits: body.data.customLimits },
+    metadata: { tier: body.data.tier, billingInterval: body.data.billingInterval, graceDays: body.data.graceDays, customLimits: body.data.customLimits },
   });
 
   res.status(200).json({

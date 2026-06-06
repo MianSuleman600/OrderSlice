@@ -6,8 +6,7 @@
 import { Prisma } from "../../../generated/prisma/client.js";
 import { CustomerOrdersRepository } from "./orders.repository.js";
 import { AppError } from "../../utils/AppError.js";
-import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
-import { emitNewOrder } from "../../core/realtime/orderEmitter.js";
+import { emitNewOrder, emitOrderStatus } from "../../core/realtime/orderEmitter.js";
 import { isShopOpenNow } from "../../utils/time.utils.js";
 import { isWithinServiceRadius } from "../../utils/geo.utils.js";
 import { prisma } from "../../config/prisma.js";
@@ -438,22 +437,6 @@ class CustomerOrderService {
       await groupOrderService.recalculateGroupTotal(linkedOrder.groupOrderId);
     }
 
-    await broadcastShopEvent(cart.shopId, "order:created", {
-      orderId: order.id,
-      orderType: order.orderType,
-      totalAmount: Number(order.totalAmount),
-      status: order.status,
-    });
-
-    // Notify clients of table status change for dine-in orders
-    if ((order as any).tableId) {
-      await broadcastShopEvent(cart.shopId, "table:status_changed", {
-        tableId:     (order as any).tableId,
-        tableNumber: order.tableNumber,
-        status:      "occupied",
-      });
-    }
-
     try {
       emitNewOrder(cart.shopId, order);
     } catch { /* non-fatal */ }
@@ -585,20 +568,8 @@ class CustomerOrderService {
 
     // Notify shop clients in real time (non-fatal).
     try {
-      await broadcastShopEvent(order.shopId, "order:updated", {
-        orderId: order.id,
-        status:  "cancelled",
-      });
+      emitOrderStatus(order.shopId, customerId, { id: order.id, status: "cancelled" });
     } catch { /* non-fatal */ }
-
-    if (order.tableId) {
-      try {
-        await broadcastShopEvent(order.shopId, "table:status_changed", {
-          tableId: order.tableId,
-          status:  "available",
-        });
-      } catch { /* non-fatal */ }
-    }
 
     return updated;
   }
@@ -670,20 +641,8 @@ class CustomerOrderService {
     });
 
     try {
-      await broadcastShopEvent(order.shopId, "order:updated", {
-        orderId: order.id,
-        status:  "delivered",
-      });
+      emitOrderStatus(order.shopId, customerId, { id: order.id, status: "delivered" });
     } catch { /* non-fatal */ }
-
-    if (order.tableId) {
-      try {
-        await broadcastShopEvent(order.shopId, "table:status_changed", {
-          tableId: order.tableId,
-          status:  "available",
-        });
-      } catch { /* non-fatal */ }
-    }
 
     return updated;
   }

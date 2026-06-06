@@ -52,12 +52,14 @@ export const NotificationsRepository = {
   },
 
   async create(data: {
-    shopId:         string;
+    shopId?:        string;
+    customerId?:    string;
     title:          string;
     message:        string;
     type:           NotificationType;
     referenceId?:   string;
     referenceType?: string;
+    deepLink?:      string;
   }) {
     return prisma.notification.create({ data });
   },

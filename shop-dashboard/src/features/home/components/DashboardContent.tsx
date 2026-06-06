@@ -15,6 +15,7 @@ import { useInventoryItems } from '@/src/features/inventory/hooks/useInventory';
 import { useDashboardAnalytics } from '@/src/features/home/hooks/useDashboardAnalytics';
 import { useUpdateOrderStatus } from '@/src/features/orders/hooks/useOrders';
 import { getInventoryHealthStatus } from '@/src/features/inventory/utils/inventoryCalculations';
+import ShopShareCard from '@/src/features/home/components/ShopShareCard';
 
 import Link from 'next/link';
 import { ShoppingBag, TrendingUp, DollarSign, RefreshCw, Inbox, Timer, QrCode, UtensilsCrossed } from 'lucide-react';
@@ -199,7 +200,7 @@ export default function DashboardContent() {
 
   return (
     <div className="space-y-6 sm:space-y-8" role="main" aria-label="Overview dashboard">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 sm:gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-6">
         <div>
           <h1 className="text-2xl sm:text-3xl lg:text-2xl font-bold sm:font-black text-foreground tracking-tight">
             Overview
@@ -209,6 +210,8 @@ export default function DashboardContent() {
             Updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </p>
         </div>
+
+        <ShopShareCard />
       </div>
 
       {/* Error banners */}

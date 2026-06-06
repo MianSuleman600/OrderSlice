@@ -23,7 +23,6 @@ import {
   parseSelectedModifiers,
 } from "../inventory/inventory.service.js";
 import { toNumber } from "../../admin/shared/admin.utils.js";
-import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
 import { emitOrderStatus, emitNewOrder } from "../../core/realtime/orderEmitter.js";
 import { orderQueue } from "../../queues/queues.js";
 import { isShopOpenNow } from "../../utils/time.utils.js";
@@ -464,23 +463,6 @@ class OrdersService {
       return created;
     });
 
-    // Broadcast outside the transaction — DB commit is final at this point
-    await broadcastShopEvent(data.shopId, "order:created", {
-      orderId:     order.id,
-      orderType:   order.orderType,
-      totalAmount: order.totalAmount,
-      status:      order.status,
-    });
-
-    // Notify clients of table status change for dine-in orders
-    if (order.tableId) {
-      await broadcastShopEvent(data.shopId, "table:status_changed", {
-        tableId:     order.tableId,
-        tableNumber: order.tableNumber,
-        status:      "occupied",
-      });
-    }
-
     // Socket.io realtime push
     try {
       emitNewOrder(data.shopId, order);
@@ -757,24 +739,6 @@ class OrdersService {
         return { updated: result, previousStatus: currentStatus };
       },
     );
-
-    await broadcastShopEvent(shopId, "order:status_changed", {
-      orderId,
-      previousStatus,
-      newStatus: nextStatus,
-    });
-
-    // Notify clients if table status changed (delivered/cancelled releases the table)
-    if (
-      updated.tableId &&
-      (nextStatus === OrderStatus.delivered || nextStatus === OrderStatus.cancelled)
-    ) {
-      await broadcastShopEvent(shopId, "table:status_changed", {
-        tableId:     updated.tableId,
-        tableNumber: updated.tableNumber,
-        status:      "available",
-      });
-    }
 
     try {
       emitOrderStatus(shopId, updated.customerId, updated);

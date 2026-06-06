@@ -2,7 +2,6 @@ import { AdminShopsRepository } from "./shops.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { QuotaService } from "../../services/quota.service.js";
 import type { UpdateAdminShopSettingsDTO, UpdateShopStatusDTO, ShopsQueryDTO, BulkShopActionDTO } from "./shops.schema.js";
-import { broadcastShopEvent } from "../../core/realtime/shopBroadcast.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 
 function mapShop(shop: {
@@ -167,12 +166,6 @@ class AdminShopsService {
 
     const shop = await AdminShopsRepository.updateOrderIntake(shopId, data.isAcceptingOrders);
 
-    await broadcastShopEvent(shopId, "shop:settings_changed", {
-      isAcceptingOrders: shop.isAcceptingOrders,
-      ordersPausedAt: shop.ordersPausedAt?.toISOString() ?? null,
-      source: "admin",
-    });
-
     return mapShop(shop);
   }
 
@@ -196,10 +189,6 @@ class AdminShopsService {
       case "pause_orders":
         count = (await AdminShopsRepository.bulkUpdateOrderIntake(shopIds, false)).count;
         break;
-    }
-
-    for (const shopId of shopIds) {
-      broadcastShopEvent(shopId, "shop:bulk_update", { action, source: "admin" }).catch(() => {});
     }
 
     return { affectedCount: count, action };
