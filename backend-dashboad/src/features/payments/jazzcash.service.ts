@@ -48,11 +48,13 @@ function generateSecureHash(fields: Record<string, string>, integritySalt: strin
   return crypto.createHmac("sha256", integritySalt).update(stringToSign, "utf8").digest("hex").toUpperCase();
 }
 
-function generateTxnRef(): string {
-  // T + yyyyMMddHHmmss (PKT) + short random — unique per attempt, JazzCash convention.
-  const ts = formatPKTDate(new Date());
-  const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
-  return `T${ts}${rand}`;
+function generateTxnRef(now: Date): string {
+  // JazzCash requires pp_TxnRefNo = T + YYYYMMDDHHMMSS + optional NUMERIC suffix only.
+  // Hex characters (A-F) in the suffix trigger pp_ResponseCode=110.
+  // We receive `now` from the caller so the timestamp here always matches pp_TxnDateTime.
+  const ts = formatPKTDate(now);
+  const rand = String(Math.floor(Math.random() * 10000)).padStart(4, "0");
+  return `T${ts}${rand}`;  // 19 chars: T + 14-digit datetime + 4 random digits
 }
 
 function sanitizeBillRef(ref: string): string {
@@ -68,8 +70,8 @@ function inquiryUrl(formUrl: string): string {
 
 async function initiatePayment(params: InitiateParams, credentials: DecryptedCredentials): Promise<InitiateResult> {
   const integritySalt = credentials.apiKey || credentials.secretKey;
-  const txnRefNo = generateTxnRef();
   const now = new Date();
+  const txnRefNo = generateTxnRef(now);  // uses same `now` so pp_TxnRefNo timestamp === pp_TxnDateTime
   const txnDateTime = formatPKTDate(now);
   const expiryDateTime = formatPKTDate(new Date(now.getTime() + 24 * 60 * 60 * 1000));
 
