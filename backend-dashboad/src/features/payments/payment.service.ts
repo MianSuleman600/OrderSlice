@@ -3,6 +3,7 @@ import { encrypt, decrypt, safeDecrypt } from "./encryption.service.js";
 import { GatewayAdapterRegistry, resolveCredentials, checkShopGatewayAvailability } from "./gateway.adapter.js";
 import { AppError } from "../../utils/AppError.js";
 import { prisma } from "../../config/prisma.js";
+import { env } from "../../config/env.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export class PaymentService {
@@ -119,11 +120,10 @@ export class PaymentService {
       metadata: { orderId },
     });
 
-    // The gateway sends the customer's browser to the frontend `returnUrl`
-    // (carrying our txnRef so the page can confirm), and POSTs the authoritative
-    // result server-to-server to the IPN webhook, which verifies + settles.
-    const sep = returnUrl.includes("?") ? "&" : "?";
-    const gatewayReturnUrl = `${returnUrl}${sep}txnRef=${transaction.id}`;
+    // The gateway sends the customer's browser to the backend browser-return URL,
+    // which processes the gateway's POST/GET result, verifies + settles the payment,
+    // and redirects the customer's browser back to the frontend returnUrl.
+    const gatewayReturnUrl = `${env.publicApiUrl}/api/v1/payments/return/${provider}?txnRef=${transaction.id}&redirect=${encodeURIComponent(returnUrl)}`;
 
     try {
       const adapter = GatewayAdapterRegistry.get(provider);
