@@ -31,6 +31,7 @@ export interface InitiateParams {
   orderRef: string;
   description: string;
   returnUrl: string;
+  frontendReturnUrl?: string;
   customerEmail?: string;
   customerMobile?: string;
   customerName?: string;

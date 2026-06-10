@@ -100,6 +100,10 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     ppmpf_1: params.orderRef.substring(0, 50),
   };
 
+  if (params.frontendReturnUrl) {
+    fields.ppmpf_2 = params.frontendReturnUrl.substring(0, 250);
+  }
+
   fields.pp_SecureHash = generateSecureHash(fields, integritySalt);
 
   // Browser auto-submits this form to JazzCash's hosted page.

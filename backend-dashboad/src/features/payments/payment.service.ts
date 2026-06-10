@@ -120,10 +120,11 @@ export class PaymentService {
       metadata: { orderId },
     });
 
-    // The gateway sends the customer's browser to the backend browser-return URL,
-    // which processes the gateway's POST/GET result, verifies + settles the payment,
-    // and redirects the customer's browser back to the frontend returnUrl.
-    const gatewayReturnUrl = `${env.publicApiUrl}/api/v1/payments/return/${provider}?txnRef=${transaction.id}&redirect=${encodeURIComponent(returnUrl)}`;
+    // We send the exact backend URL as the gateway's return target (so it matches
+    // the registered Return URL strictly without query params).
+    const gatewayReturnUrl = `${env.publicApiUrl}/api/v1/payments/return/${provider}`;
+    const sep = returnUrl.includes("?") ? "&" : "?";
+    const frontendReturnUrl = `${returnUrl}${sep}txnRef=${transaction.id}`;
 
     try {
       const adapter = GatewayAdapterRegistry.get(provider);
@@ -134,6 +135,7 @@ export class PaymentService {
           orderRef: orderId,
           description: `Order ${orderId.slice(0, 8)}`,
           returnUrl: gatewayReturnUrl,
+          frontendReturnUrl,
           customerEmail,
           customerMobile,
           customerName,

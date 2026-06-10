@@ -246,8 +246,8 @@ function firstStr(v: unknown): string | undefined {
 }
 
 async function processGatewayReturn(provider: PaymentGatewayProvider, req: Request, res: Response) {
-  const txnRef = firstStr(req.query.txnRef);
-  const redirectBase = firstStr(req.query.redirect) || env.frontend.url;
+  let txnRef = firstStr(req.query.txnRef);
+  const redirectBase = firstStr(req.query.redirect) || firstStr(req.body.ppmpf_2) || firstStr(req.query.ppmpf_2) || env.frontend.url;
 
   const finish = (status: "success" | "failed" | "pending" | "error", orderId?: string | null) => {
     const sep = redirectBase.includes("?") ? "&" : "?";
@@ -255,9 +255,21 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
     return res.redirect(302, `${redirectBase}${sep}${tail}`);
   };
 
-  if (!txnRef) return finish("error");
+  let transaction = null;
+  if (txnRef) {
+    transaction = await PaymentRepository.getTransaction(txnRef);
+  } else {
+    // If returning directly via registered Return URL, txnRef is not in the query string.
+    // JazzCash returns our custom reference (which is mapped to transactionId in DB) in pp_TxnRefNo.
+    const gatewayTxnId = firstStr(req.body.pp_TxnRefNo) || firstStr(req.query.pp_TxnRefNo) || firstStr(req.body.orderRefNum) || firstStr(req.query.orderRefNum);
+    if (gatewayTxnId) {
+      transaction = await PaymentRepository.getTransactionByGatewayId(gatewayTxnId);
+      if (transaction) {
+        txnRef = transaction.id;
+      }
+    }
+  }
 
-  const transaction = await PaymentRepository.getTransaction(txnRef);
   if (!transaction) return finish("error");
   if (transaction.status === "succeeded") return finish("success", transaction.orderId);
 
