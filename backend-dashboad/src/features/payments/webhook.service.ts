@@ -247,27 +247,32 @@ function firstStr(v: unknown): string | undefined {
 
 async function processGatewayReturn(provider: PaymentGatewayProvider, req: Request, res: Response) {
   let txnRef = firstStr(req.query.txnRef);
-  const redirectBase = firstStr(req.query.redirect) || firstStr(req.body?.ppmpf_2) || firstStr(req.query?.ppmpf_2) || env.frontend.url;
+  const redirectBase = firstStr(req.query.redirect) || firstStr(req.body?.ppmpf_2) || firstStr(req.query?.ppmpf_2) || env.frontend.url || "https://order-slice-losz.vercel.app";
 
   const finish = (status: "success" | "failed" | "pending" | "error", orderId?: string | null) => {
-    const sep = redirectBase.includes("?") ? "&" : "?";
+    const base = redirectBase || env.frontend.url || "/";
+    const sep = base.includes("?") ? "&" : "?";
     const tail = `status=${status}${orderId ? `&orderId=${encodeURIComponent(orderId)}` : ""}`;
-    return res.redirect(302, `${redirectBase}${sep}${tail}`);
+    return res.redirect(302, `${base}${sep}${tail}`);
   };
 
   let transaction = null;
-  if (txnRef) {
-    transaction = await PaymentRepository.getTransaction(txnRef);
-  } else {
-    // If returning directly via registered Return URL, txnRef is not in the query string.
-    // JazzCash returns our custom reference (which is mapped to transactionId in DB) in pp_TxnRefNo.
-    const gatewayTxnId = firstStr(req.body?.pp_TxnRefNo) || firstStr(req.query?.pp_TxnRefNo) || firstStr(req.body?.orderRefNum) || firstStr(req.query?.orderRefNum);
-    if (gatewayTxnId) {
-      transaction = await PaymentRepository.getTransactionByGatewayId(gatewayTxnId);
-      if (transaction) {
-        txnRef = transaction.id;
+  try {
+    if (txnRef) {
+      transaction = await PaymentRepository.getTransaction(txnRef);
+    } else {
+      // JazzCash echoes pp_TxnRefNo which maps to transactionId in DB.
+      const gatewayTxnId = firstStr(req.body?.pp_TxnRefNo) || firstStr(req.query?.pp_TxnRefNo) || firstStr(req.body?.orderRefNum) || firstStr(req.query?.orderRefNum);
+      if (gatewayTxnId) {
+        transaction = await PaymentRepository.getTransactionByGatewayId(gatewayTxnId);
+        if (transaction) {
+          txnRef = transaction.id;
+        }
       }
     }
+  } catch (lookupErr) {
+    console.error(`[${provider} return] DB lookup error:`, lookupErr);
+    return finish("error");
   }
 
   if (!transaction) return finish("error");
