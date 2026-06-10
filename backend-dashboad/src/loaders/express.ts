@@ -38,7 +38,12 @@ export function setupExpress(app: Express): void {
     const normalized = normalizeOrigin(origin);
     return (
       allowedOrigins.includes(normalized) ||
-      normalized.endsWith(".vercel.app")
+      normalized.endsWith(".vercel.app") ||
+      // JazzCash and EasyPaisa hosted-checkout pages form-POST to our return URLs
+      // with their own domain as the Origin header. Allow them so the payment
+      // return handler can redirect the customer to the frontend.
+      normalized.endsWith(".jazzcash.com.pk") ||
+      normalized.endsWith(".easypaisa.com.pk")
     );
   };
 
