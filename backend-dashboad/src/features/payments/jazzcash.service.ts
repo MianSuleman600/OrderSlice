@@ -100,9 +100,10 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
     ppmpf_1: params.orderRef.substring(0, 50),
   };
 
-  if (params.frontendReturnUrl) {
-    fields.ppmpf_2 = params.frontendReturnUrl.substring(0, 250);
-  }
+  // ppmpf_2 intentionally omitted: JazzCash validates it as a simple value and
+  // returns pp_ResponseCode=110 when it receives a full URL with query parameters.
+  // The backend return handler reconstructs the frontend redirect from env.frontend.url
+  // + transaction.orderId (stored in ppmpf_1 / the transaction record) instead.
 
   fields.pp_SecureHash = generateSecureHash(fields, integritySalt);
 

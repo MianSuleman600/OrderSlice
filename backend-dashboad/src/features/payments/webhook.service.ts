@@ -247,10 +247,18 @@ function firstStr(v: unknown): string | undefined {
 
 async function processGatewayReturn(provider: PaymentGatewayProvider, req: Request, res: Response) {
   let txnRef = firstStr(req.query.txnRef);
-  const redirectBase = firstStr(req.query.redirect) || firstStr(req.body?.ppmpf_2) || firstStr(req.query?.ppmpf_2) || env.frontend.url || "https://order-slice-losz.vercel.app";
+  // Fallback base when orderId is not yet known (e.g. transaction lookup failure).
+  // We no longer read ppmpf_2 because JazzCash rejects URLs-with-query-params in
+  // that field (pp_ResponseCode=110) and then excludes it from its own hash, causing
+  // a guaranteed HMAC mismatch. The order path is reconstructed from the transaction.
+  const fallbackBase = firstStr(req.query.redirect) || env.frontend.url || "https://order-slice-losz.vercel.app";
 
   const finish = (status: "success" | "failed" | "pending" | "error", orderId?: string | null) => {
-    const base = redirectBase || env.frontend.url || "/";
+    // Redirect to the specific order page when orderId is available so the customer
+    // lands on the right page regardless of what was in the original form fields.
+    const base = orderId
+      ? `${env.frontend.url || "https://order-slice-losz.vercel.app"}/orders/${orderId}`
+      : fallbackBase;
     const sep = base.includes("?") ? "&" : "?";
     const tail = `status=${status}${orderId ? `&orderId=${encodeURIComponent(orderId)}` : ""}`;
     return res.redirect(302, `${base}${sep}${tail}`);
