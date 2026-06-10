@@ -69,14 +69,17 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
       return res.status(404).json({ success: false, message: "Transaction not found" });
     }
 
-    if (transaction.status === "succeeded") {
+    // Already settled (either direction) — return 200 to stop JazzCash IPN retries.
+    if (transaction.status === "succeeded" || transaction.status === "failed") {
       return res.status(200).json({ success: true, message: "Already processed" });
     }
 
     const adapter = GatewayAdapterRegistry.get(transaction.provider);
     const credentials = await resolveCredentials(transaction.shopId, transaction.provider);
 
-    // Verify signature locally
+    // Verify signature locally. verifyPayment returns false for two distinct reasons:
+    //   A. HMAC mismatch  → untrusted payload, must reject
+    //   B. HMAC valid but pp_ResponseCode != "000" → genuine payment decline
     const isLocallyVerified = await adapter.verifyPayment(
       {
         gatewayTxnId: pp_TxnRefNo,
@@ -86,19 +89,36 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
     );
 
     if (!isLocallyVerified) {
-      // Fallback: check status via S2S API
+      // Use the Inquiry API to resolve which case we're in.
       const statusResult = await adapter.checkStatus(pp_TxnRefNo, credentials);
-      if (!statusResult.isSettled) {
-        return res.status(403).json({ success: false, message: "Invalid signature or payment failed" });
+
+      if (statusResult.isSettled) {
+        // Case A resolved: HMAC issue but payment actually succeeded — mark paid.
+        await PaymentRepository.updateTransaction(transaction.id, {
+          status: "succeeded",
+          processedAt: new Date(),
+          gatewayResponse: (req.body ?? statusResult.gatewayData) as any,
+        });
+        await syncOrderPaymentStatus(transaction.orderId, "paid");
+        return res.status(200).json({ success: true });
       }
 
-      await PaymentRepository.updateTransaction(transaction.id, {
-        status: "succeeded",
-        processedAt: new Date(),
-        gatewayResponse: (req.body ?? statusResult.gatewayData) as any,
-      });
-      await syncOrderPaymentStatus(transaction.orderId, "paid");
-      return res.status(200).json({ success: true });
+      // Inquiry confirms not settled.
+      if (pp_ResponseCode && pp_ResponseCode !== "000") {
+        // Case B: HMAC was valid but payment was declined (e.g. 999, insufficient balance).
+        // Inquiry agrees it's not settled → genuine decline. Mark failed, return 200
+        // so JazzCash stops retrying this IPN.
+        await PaymentRepository.updateTransaction(transaction.id, {
+          status: "failed",
+          errorMessage: pp_ResponseMessage ?? "Payment failed",
+          gatewayResponse: req.body as any,
+        });
+        await syncOrderPaymentStatus(transaction.orderId, "failed");
+        return res.status(200).json({ success: true });
+      }
+
+      // Case A: HMAC mismatch with no clear response code — reject as untrusted.
+      return res.status(403).json({ success: false, message: "Signature verification failed" });
     }
 
     // Signature matched — reconcile the authenticated amount before settling.
