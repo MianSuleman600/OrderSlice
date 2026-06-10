@@ -317,10 +317,30 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
       return finish("success", transaction.orderId);
     }
 
-    // Not verified. For JazzCash the ReturnURL POST IS the callback → it failed.
-    // For EasyPaisa the IPN webhook is authoritative → leave pending; the IPN (or
-    // the reconciliation cron) will settle it. The customer still sees a result.
+    // Not verified. For JazzCash the ReturnURL POST IS the callback → it may have
+    // failed, OR the Integrity Salt is misconfigured causing a false HMAC mismatch.
+    // Mirror what the webhook handler does: fall back to the Inquiry API before
+    // permanently marking failed, so a misconfigured salt doesn't strand customers.
     if (provider === "jazzcash") {
+      const gatewayTxnId = firstStr(rawData.pp_TxnRefNo) || transaction.transactionId || undefined;
+      if (gatewayTxnId) {
+        try {
+          const statusResult = await adapter.checkStatus(gatewayTxnId, credentials);
+          if (statusResult.isSettled) {
+            console.log(`[jazzcash return] Inquiry API confirmed payment settled despite local HMAC mismatch — marking succeeded. txn=${transaction.id}`);
+            await PaymentRepository.updateTransaction(transaction.id, {
+              status: "succeeded",
+              processedAt: new Date(),
+              gatewayResponse: rawData as any,
+            });
+            await syncOrderPaymentStatus(transaction.orderId, "paid");
+            return finish("success", transaction.orderId);
+          }
+        } catch (inquiryErr) {
+          console.error(`[jazzcash return] Inquiry API fallback failed:`, inquiryErr);
+        }
+      }
+      // Inquiry confirmed not settled (or inquiry unavailable) → genuinely failed.
       await PaymentRepository.updateTransaction(transaction.id, {
         status: "failed",
         errorMessage: firstStr(rawData.pp_ResponseMessage) ?? "Payment was not completed",
@@ -329,6 +349,8 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
       await syncOrderPaymentStatus(transaction.orderId, "failed");
       return finish("failed", transaction.orderId);
     }
+    // For EasyPaisa the IPN webhook is authoritative → leave pending; the IPN (or
+    // the reconciliation cron) will settle it. The customer still sees a result.
     return finish("pending", transaction.orderId);
   } catch (error) {
     console.error(`[${provider} return] processing error:`, error);

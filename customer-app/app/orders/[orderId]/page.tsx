@@ -372,8 +372,12 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
   const returnStatus = searchParams.get('status');
 
   useEffect(() => {
-    if (txnRef) {
-      // Legacy flow: the gateway returned to the frontend with a txnRef to confirm.
+    if (txnRef && !returnStatus) {
+      // Legacy flow: gateway returned directly to frontend with a txnRef to confirm.
+      // Only used when there is no ?status param (i.e. the backend return handler has
+      // NOT already processed this payment). When both txnRef and status are present,
+      // the new hosted-checkout flow already settled the payment on the backend — skip
+      // the confirmPayment call to avoid a TX_ALREADY_FAILED error.
       const gatewayData: Record<string, string> = {};
       searchParams.forEach((value, key) => { gatewayData[key] = value; });
       confirmPayment.mutate({ transactionId: txnRef, providerData: gatewayData }, {

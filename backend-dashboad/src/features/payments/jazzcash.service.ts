@@ -115,16 +115,43 @@ async function initiatePayment(params: InitiateParams, credentials: DecryptedCre
 }
 
 async function verifyPayment(params: VerifyParams, credentials: DecryptedCredentials): Promise<boolean> {
+  // credentials.apiKey must be the Integrity Salt from JazzCash portal.
+  // If it was not saved in the shop gateway config, we fall back to the Password —
+  // that will produce a wrong HMAC and verification will always fail.
+  if (!credentials.apiKey) {
+    console.error(
+      "[JazzCash verifyPayment] WARNING: Integrity Salt (apiKey) is not configured for this shop. " +
+      "Go to Payment Settings → JazzCash → Update and paste the Integrity Salt from your JazzCash merchant portal."
+    );
+  }
   const integritySalt = credentials.apiKey || credentials.secretKey;
   const { pp_SecureHash, ...returned } = params.rawData;
-  if (!pp_SecureHash) return false;
+  if (!pp_SecureHash) {
+    console.error("[JazzCash verifyPayment] No pp_SecureHash in JazzCash response — cannot verify.");
+    return false;
+  }
 
   const expected = generateSecureHash(returned, integritySalt);
   // Constant-time compare of equal-length hex strings.
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(pp_SecureHash.toUpperCase(), "utf8");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    console.error(
+      "[JazzCash verifyPayment] HMAC mismatch. " +
+      (credentials.apiKey
+        ? "Check that the Integrity Salt in Payment Settings matches the one on the JazzCash portal."
+        : "Integrity Salt (apiKey) is missing — add it in Payment Settings.") +
+      ` pp_ResponseCode=${returned.pp_ResponseCode} pp_ResponseMessage=${returned.pp_ResponseMessage}`
+    );
+    return false;
+  }
 
+  if (returned.pp_ResponseCode !== "000") {
+    console.error(
+      `[JazzCash verifyPayment] HMAC valid but payment declined. ` +
+      `pp_ResponseCode=${returned.pp_ResponseCode} pp_ResponseMessage=${returned.pp_ResponseMessage}`
+    );
+  }
   return returned.pp_ResponseCode === "000";
 }
 
