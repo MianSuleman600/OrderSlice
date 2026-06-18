@@ -89,7 +89,8 @@ export function setupExpress(app: Express): void {
   };
 
   const allowedMethods = ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"];
-  const allowedHeaders = ["Content-Type", "Authorization", "x-shop-id", "x-csrf-token", "x-request-id"];
+  const allowedHeaders  = ["Content-Type", "Authorization", "x-shop-id", "x-csrf-token", "x-request-id"];
+  const exposedHeaders  = ["X-CSRF-Token"];
 
   // Explicit OPTIONS handler
   app.use((req, res, next) => {
@@ -111,6 +112,7 @@ export function setupExpress(app: Express): void {
     res.header("Access-Control-Allow-Credentials", "true");
     res.header("Access-Control-Allow-Methods", allowedMethods.join(","));
     res.header("Access-Control-Allow-Headers", allowedHeaders.join(","));
+    res.header("Access-Control-Expose-Headers", exposedHeaders.join(","));
     return res.sendStatus(204);
   });
 
@@ -122,6 +124,7 @@ export function setupExpress(app: Express): void {
     credentials:         true,
     methods:             allowedMethods,
     allowedHeaders,
+    exposedHeaders,
     optionsSuccessStatus: 204,
   }));
 

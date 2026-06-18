@@ -57,15 +57,20 @@ function generateToken(): string {
 export function csrfMiddleware(req: Request, res: Response, next: NextFunction): void {
   // Ensure a CSRF token cookie exists on safe methods
   if (SAFE_METHODS.has(req.method)) {
-    if (!req.cookies?.[CSRF_COOKIE]) {
-      res.cookie(CSRF_COOKIE, generateToken(), {
+    let token = req.cookies?.[CSRF_COOKIE] as string | undefined;
+    if (!token) {
+      token = generateToken();
+      res.cookie(CSRF_COOKIE, token, {
         httpOnly: false,          // Must be JS-readable
         secure:   env.isProd,
-        sameSite: "strict",
+        sameSite: env.isProd ? "none" : "lax", // "none" required for cross-domain CORS
         maxAge:   24 * 60 * 60 * 1000, // 24 h
         path:     "/",
       });
     }
+    // Expose the token in a response header so cross-domain frontends can read
+    // it (document.cookie cannot read cookies from another domain).
+    res.setHeader("X-CSRF-Token", token);
     return next();
   }
 
