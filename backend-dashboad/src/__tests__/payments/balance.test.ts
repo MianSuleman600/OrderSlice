@@ -14,7 +14,6 @@ vi.mock("../../config/prisma.js", () => ({
     payoutRequest:      { findMany: vi.fn(), count: vi.fn() },
     order:              { findMany: vi.fn() },
     platformPaymentSettings: { findFirst: vi.fn() },
-    payoutRequest: { findMany: vi.fn(), count: vi.fn() },
   },
 }));
 

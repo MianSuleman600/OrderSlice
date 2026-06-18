@@ -19,5 +19,5 @@
     "skipLibCheck": true
   },
   "include": ["app.ts", "server.ts", "api/**/*.ts", "prisma/**/*.ts", "src/**/*.ts", "generated/**/*.ts"],
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", "src/__tests__/**"]
 }
