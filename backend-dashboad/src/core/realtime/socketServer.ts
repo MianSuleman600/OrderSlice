@@ -26,13 +26,14 @@ export function initSocketServer(httpServer: HTTPServer) {
   const redisClient = getRedisClient();
   if (redisClient) {
     import('@socket.io/redis-adapter')
-      .then(({ createAdapter }) => {
+      .then(async ({ createAdapter }) => {
         const subClient = redisClient.duplicate();
+        await subClient.connect();
         io!.adapter(createAdapter(redisClient, subClient));
         log.info('Socket.io Redis adapter enabled (multi-instance ready)');
       })
-      .catch(() => {
-        log.warn('Socket.io Redis adapter package not installed — run: npm i @socket.io/redis-adapter');
+      .catch((err: unknown) => {
+        log.warn({ err }, 'Socket.io Redis adapter setup failed — using in-memory adapter');
       });
   } else {
     log.warn('Socket.io using in-memory adapter — configure Redis for multi-instance support');

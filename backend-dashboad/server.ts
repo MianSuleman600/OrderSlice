@@ -18,7 +18,9 @@ process.on("uncaughtException", (err) => {
   process.exit(1);
 });
 process.on("unhandledRejection", (reason) => {
-  const isRedisError = String(reason).includes("ECONNREFUSED") || String(reason).includes("Redis");
+  const msg = String(reason);
+  const isRedisError = msg.includes("ECONNREFUSED") || msg.includes("Redis")
+    || msg.includes("Stream isn't writeable") || msg.includes("enableOfflineQueue");
   if (isRedisError) {
     process.stdout.write("[BOOT] Ignored unhandled Redis/network rejection: " + reason + "\n");
     return;
@@ -120,7 +122,9 @@ async function start(): Promise<void> {
 
   // Catch unhandled rejections — log and exit (don't let the process limp along)
   process.on("unhandledRejection", (reason) => {
-    const isRedisError = String(reason).includes("ECONNREFUSED") || String(reason).includes("Redis");
+    const msg = String(reason);
+    const isRedisError = msg.includes("ECONNREFUSED") || msg.includes("Redis")
+      || msg.includes("Stream isn't writeable") || msg.includes("enableOfflineQueue");
     if (isRedisError) {
       console.warn("[Server] Ignored background Redis/network rejection:", reason);
       return;
