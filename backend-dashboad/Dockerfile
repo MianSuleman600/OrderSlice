@@ -1,5 +1,5 @@
 # H:\OrderSlice\project\OrderSlice\backend-dashboad\Dockerfile
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -21,7 +21,7 @@ RUN npx tsc --noEmitOnError 2>&1 || (echo "TSC FAILED" && exit 1)
 RUN test -f dist/server.js || (echo "dist/server.js MISSING" && exit 1)
 
 
-FROM node:20-alpine AS production
+FROM node:22-alpine AS production
 
 WORKDIR /app
 
