@@ -88,7 +88,7 @@ export function setupExpress(app: Express): void {
   };
 
   const allowedMethods = ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"];
-  const allowedHeaders = ["Content-Type", "Authorization", "x-shop-id", "x-request-id"];
+  const allowedHeaders = ["Content-Type", "Authorization", "x-shop-id", "x-csrf-token", "x-request-id"];
 
   // Explicit OPTIONS handler
   app.use((req, res, next) => {

@@ -1,10 +1,10 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import { triggerAuthModal } from "./authModalService";
 
+const _apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+
 const apiClient: AxiosInstance = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL
-    ? `${process.env.NEXT_PUBLIC_API_URL}/api/v1/customer`
-    : "/api/v1/customer",
+  baseURL: _apiBase ? `${_apiBase}/api/v1/customer` : "/api/v1/customer",
   withCredentials: true,
   headers: { "Content-Type": "application/json" },
 });
