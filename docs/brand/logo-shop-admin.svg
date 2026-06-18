@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" fill="none">
+  <title>OrderSlice — Admin Panel</title>
+
+  <!--
+    Platform admin panel logo.
+    Same slash icon, same wordmark — differentiated by indigo "ADMIN" badge.
+    Indigo #6366F1 = authority, control, platform-level access.
+  -->
+
+  <!-- Slash icon block — slightly darker tint to feel more authoritative -->
+  <g transform="translate(0, 6)">
+    <rect width="52" height="52" rx="10" fill="#0D1B2A"/>
+    <!-- Main slash -->
+    <line x1="34" y1="9" x2="17" y2="43"
+      stroke="#00D4AA" stroke-width="6" stroke-linecap="round"/>
+    <!-- Shield-tick accent — platform authority mark -->
+    <path d="M 26 14 L 30 14 L 32 18 L 26 22 L 20 18 Z"
+      fill="none" stroke="#6366F1" stroke-width="1.8"
+      stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
+    <polyline points="23,18 25.5,20.5 29,16.5"
+      stroke="#6366F1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+      fill="none" opacity="0.8"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="66" y="38"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="26"
+    font-weight="600"
+    letter-spacing="-0.5"
+    fill="#0D1B2A">order<tspan
+      fill="#00D4AA"
+      font-weight="800">slice</tspan></text>
+
+  <!-- ADMIN badge pill -->
+  <g transform="translate(66, 44)">
+    <rect width="44" height="14" rx="7" fill="#6366F1" opacity="0.12"/>
+    <rect width="44" height="14" rx="7" fill="none" stroke="#6366F1" stroke-width="1" opacity="0.55"/>
+    <text x="22" y="10.5"
+      font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+      font-size="7.5"
+      font-weight="700"
+      letter-spacing="2.5"
+      fill="#4338CA"
+      text-anchor="middle">ADMIN</text>
+  </g>
+</svg>

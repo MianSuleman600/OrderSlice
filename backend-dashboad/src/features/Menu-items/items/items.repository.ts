@@ -76,7 +76,7 @@ export const MenuItemsRepository = {
 
   async findMany(shopId: string, where: Prisma.MenuItemWhereInput, opts: { take: number; cursor?: string }) {
     return prisma.menuItem.findMany({
-      where: { shopId, ...where },
+      where: { shopId, deletedAt: null, ...where },
       take: opts.take,
       ...(opts.cursor && { cursor: { id: opts.cursor }, skip: 1 }),
       orderBy: [{ displayPriority: "desc" }, { createdAt: "desc" }],
@@ -97,6 +97,28 @@ export const MenuItemsRepository = {
 
   async deleteById(menuItemId: string) {
     return prisma.menuItem.delete({ where: { id: menuItemId } });
+  },
+
+  async softDeleteById(menuItemId: string) {
+    return prisma.menuItem.update({
+      where: { id: menuItemId },
+      data:  { deletedAt: new Date(), isActive: false },
+    });
+  },
+
+  async findDeleted(shopId: string) {
+    return prisma.menuItem.findMany({
+      where:   { shopId, deletedAt: { not: null } },
+      include: menuItemInclude,
+      orderBy: { deletedAt: "desc" },
+    });
+  },
+
+  async restoreById(shopId: string, menuItemId: string) {
+    return prisma.menuItem.update({
+      where: { id: menuItemId, shopId },
+      data:  { deletedAt: null, isActive: true },
+    });
   },
 
   // ── Variant CRUD ────────────────────────────────────────────────────────────

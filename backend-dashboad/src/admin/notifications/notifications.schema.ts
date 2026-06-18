@@ -13,5 +13,10 @@ export const adminBroadcastSchema = z.object({
   deepLink: z.string().optional(),
 });
 
+export const adminMarkNotificationReadSchema = z.object({
+  notificationId: z.string().uuid(),
+});
+
 export type AdminNotificationsQueryDTO = z.infer<typeof adminNotificationsQuerySchema>;
 export type AdminBroadcastDTO = z.infer<typeof adminBroadcastSchema>;
+export type AdminMarkNotificationReadDTO = z.infer<typeof adminMarkNotificationReadSchema>;

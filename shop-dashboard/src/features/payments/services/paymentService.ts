@@ -52,7 +52,14 @@ export const paymentService = {
     return unwrapData<PayoutRecord[]>(response);
   },
 
-  async requestPayout(data: { amount: number }): Promise<PayoutRecord> {
+  async requestPayout(data: {
+    amount: number;
+    bankAccountName: string;
+    bankName: string;
+    bankAccountNumber: string;
+    bankCode?: string;
+    notes?: string;
+  }): Promise<PayoutRecord> {
     const response = await apiClient.post('/owner/payments/payouts', data);
     return unwrapData<PayoutRecord>(response);
   },

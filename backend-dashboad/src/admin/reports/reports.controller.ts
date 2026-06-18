@@ -8,6 +8,12 @@ export const listReports = async (req: Request, res: Response) => {
   res.status(200).json({ success: true, data });
 };
 
+export const getReconciliation = async (req: Request, res: Response) => {
+  const shopId = req.query.shopId as string | undefined;
+  const data = await reportsService.getReconciliation(shopId);
+  res.status(200).json({ success: true, data });
+};
+
 export const downloadReport = async (req: Request, res: Response) => {
   const { reportType } = reportTypeSchema.parse(req.params);
   const shopId = req.query.shopId as string | undefined;

@@ -88,7 +88,7 @@ export const LoyaltyService = {
     }
 
     // Check minimum order value
-    if (data.orderTotal < (settings.loyaltyMinOrderValue ?? 0)) {
+    if (data.orderTotal < Number(settings.loyaltyMinOrderValue ?? 0)) {
       log.info(
         { orderId: data.orderId, total: data.orderTotal, min: settings.loyaltyMinOrderValue },
         "Order below loyalty minimum — no points awarded",
@@ -269,7 +269,7 @@ export const LoyaltyService = {
     // so redeeming more gives more discount and we never over-deduct points for
     // a flat discount (the previous code deducted N points but always applied
     // the same fixed value, so redeeming above the threshold lost points).
-    const redemptionValue = settings.pointsRedemptionValue ?? 150;
+    const redemptionValue = Number(settings.pointsRedemptionValue ?? 150);
     const pointValue = threshold > 0 ? redemptionValue / threshold : 0;
     const discountValue = Math.round(points * pointValue * 100) / 100;
 
@@ -347,7 +347,7 @@ export const LoyaltyService = {
     if (!settings?.enableLoyaltyProgram) return null;
 
     const threshold = settings.pointsRedemptionThreshold ?? 500;
-    const value     = settings.pointsRedemptionValue ?? 150;
+    const value     = Number(settings.pointsRedemptionValue ?? 150);
     const pointValue = threshold > 0 ? value / threshold : 0;
     if (pointValue <= 0) return null;
 
@@ -426,7 +426,7 @@ export const LoyaltyService = {
     ]);
 
     const threshold = settings?.pointsRedemptionThreshold ?? 500;
-    const value     = settings?.pointsRedemptionValue ?? 150;
+    const value     = Number(settings?.pointsRedemptionValue ?? 150);
     const config = {
       enabled:    !!settings?.enableLoyaltyProgram,
       threshold,

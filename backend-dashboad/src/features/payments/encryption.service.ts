@@ -21,10 +21,8 @@ const LEGACY_STATIC_SALT = "orderslice-payment-salt";
  *
  * Hardening: the AES key must be strong. We require >= 32 characters, OR a
  * base64/hex value that decodes to >= 32 bytes. Validation runs at module load
- * (see bottom of file) so the server fails fast on a weak key — but we mirror
- * how env.ts validates config (clear error) rather than crashing unrelated
- * test runs: the env default key (41 chars) satisfies this check, so tests and
- * local dev keep working without extra setup.
+ * (see bottom of file) so the server fails fast on a weak key.
+ * PAYMENT_ENCRYPTION_KEY is required in env.ts — no default fallback exists.
  */
 function getMasterKey(): string {
   const key = env.payment.encryptionKey;

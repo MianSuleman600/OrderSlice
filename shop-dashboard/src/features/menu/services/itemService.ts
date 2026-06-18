@@ -175,6 +175,19 @@ export const itemService = {
     await apiClient.delete(`/menu-items/${menuItemId}`);
   },
 
+  getDeletedMenuItems: async (): Promise<MenuItem[]> => {
+    const res = await apiClient.get<unknown>('/menu-items/deleted');
+    const payload = res.data as { data?: MenuItem[] } | MenuItem[];
+    const items = (payload as { data?: MenuItem[] }).data ?? (payload as MenuItem[]);
+    return Array.isArray(items) ? items.map((item) => normalizeMenuItem(item)) : [];
+  },
+
+  restoreMenuItem: async (menuItemId: string): Promise<MenuItem> => {
+    const res = await apiClient.patch<unknown>(`/menu-items/${menuItemId}/restore`);
+    const payload = res.data as { data?: MenuItem } | MenuItem;
+    return normalizeMenuItem((payload as { data?: MenuItem }).data ?? (payload as MenuItem));
+  },
+
   addVariant: async (
     menuItemId: string,
     data: Omit<MenuItemVariant, "id" | "menuItemId" | "shopId">,

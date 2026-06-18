@@ -1,0 +1,124 @@
+{
+  "home": {
+    "hero": {
+      "title": "آپ کا پسندیدہ کھانا، گھر تک۔",
+      "subtitle": "اپنا پتہ درج کریں اور قریبی ریستوران تلاش کریں۔",
+      "searchPlaceholder": "ریستوران یا کھانا تلاش کریں...",
+      "findFood": "کھانا تلاش کریں",
+      "locationAriaLabel": "ڈیلیوری مقام تبدیل کریں"
+    },
+    "sections": {
+      "allCuisines": "سب",
+      "popularNearYou": "آپ کے قریب مشہور",
+      "quickestNearYou": "آپ کے قریب تیز ترین",
+      "results": "نتائج",
+      "clearFilters": "فلٹر صاف کریں",
+      "viewAllPopular": "تمام مشہور جگہیں دیکھیں",
+      "noShopsTitle": "کوئی دکان نہیں ملی",
+      "noShopsBody": "مختلف کیٹیگری یا سرچ آزمائیں۔",
+      "errorTitle": "دکانیں لوڈ نہیں ہو سکیں",
+      "errorBody": "اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+      "retry": "دوبارہ کوشش"
+    }
+  },
+  "cart": {
+    "title": "آپ کی ٹوکری",
+    "backAriaLabel": "دکانوں پر واپس",
+    "items": "{count} آئٹم",
+    "empty": "آپ کی ٹوکری خالی ہے",
+    "emptyBody": "چیک آؤٹ سے پہلے دکانیں براؤز کریں اور کچھ شامل کریں۔",
+    "browseShops": "دکانیں دیکھیں",
+    "clear": "صاف کریں",
+    "proceedToCheckout": "آگے بڑھیں",
+    "placeOrder": "آرڈر دیں · Rs. {total}",
+    "placingOrder": "آرڈر ہو رہا ہے…",
+    "close": "چیک آؤٹ بند کریں",
+    "subtotal": "ذیلی کل ({count} آئٹم)",
+    "deliveryFee": "ڈیلیوری چارج",
+    "freeDeliveryBadge": "مفت",
+    "freeAbove": "Rs. {amount} سے اوپر مفت",
+    "freeLabel": "مفت",
+    "tax": "ٹیکس ({rate}٪)",
+    "platformFee": "پلیٹ فارم چارج",
+    "total": "کل",
+    "loyaltyDiscount": "لائلٹی چھوٹ",
+    "usePoints": "{count} پوائنٹس استعمال کریں",
+    "loyaltyBalance": "آپ کے پاس {count} پوائنٹس ہیں",
+    "minOrderWarning": "کم از کم آرڈر تک پہنچنے کے لیے مزید Rs. {amount} شامل کریں۔",
+    "estimatedPrepTime": "تخمینی {mins} منٹ کی تیاری",
+    "acceptingOrders": "آرڈر قبول ہو رہے ہیں",
+    "notAcceptingOrders": "آرڈر قبول نہیں ہو رہے",
+    "orderType": "آرڈر کی قسم",
+    "selectTable": "میز منتخب کریں",
+    "deliveryAddress": "ڈیلیوری پتہ",
+    "noAddresses": "کوئی پتہ محفوظ نہیں",
+    "noAddressesBody": "جاری رکھنے کے لیے ڈیلیوری پتہ شامل کریں",
+    "defaultLabel": "پہلے سے طے شدہ",
+    "paymentMethod": "ادائیگی کا طریقہ",
+    "mobileNumber": "موبائل نمبر",
+    "mobileHint": "آپ کا جاز کیش/ایزی پیسہ رجسٹرڈ موبائل نمبر",
+    "specialInstructions": "خصوصی ہدایات",
+    "optional": "(اختیاری)",
+    "specialPlaceholder": "الرجی کی معلومات، گیٹ کوڈ، ڈیلیوری نوٹس…",
+    "checkoutTitle": "تفصیلات کی تصدیق",
+    "checkoutSubtitle": "آرڈر مکمل کریں",
+    "progressLabel": "چیک آؤٹ کی پیش رفت",
+    "progressSteps": {
+      "cart": "ٹوکری",
+      "details": "تفصیلات",
+      "payment": "ادائیگی",
+      "confirm": "تصدیق"
+    },
+    "orderTypes": {
+      "delivery": "ڈیلیوری",
+      "deliveryCaption": "آپ کے پتے پر ڈیلیوری",
+      "takeaway": "ٹیک اوے",
+      "takeawayCaption": "دکان سے خود لے جائیں",
+      "dineIn": "ریستوران میں",
+      "dineInCaption": "ریستوران میں کھائیں"
+    },
+    "payments": {
+      "cash": "کیش آن ڈیلیوری",
+      "cashCaption": "موصول ہونے پر ادا کریں",
+      "jazzcash": "جاز کیش",
+      "jazzcashCaption": "جاز کیش والیٹ سے ادا کریں",
+      "easypaisa": "ایزی پیسہ",
+      "easypaisaCaption": "ایزی پیسہ اکاؤنٹ سے ادا کریں"
+    },
+    "removedItem": "{name} ہٹا دیا",
+    "undo": "واپس لائیں",
+    "decreaseQty": "مقدار کم کریں",
+    "removeItem": "{name} ہٹائیں",
+    "increaseQty": "{name} کی مقدار بڑھائیں",
+    "signInHeading": "ٹوکری دیکھنے کے لیے سائن ان کریں",
+    "signInBody": "کارٹ آئٹمز محفوظ کرنے اور چیک آؤٹ مکمل کرنے کے لیے اکاؤنٹ کی ضرورت ہے۔"
+  },
+  "orders": {
+    "title": "میرے آرڈر",
+    "noOrders": "ابھی کوئی آرڈر نہیں",
+    "noOrdersBody": "آپ کی آرڈر ہسٹری یہاں نظر آئے گی۔",
+    "statuses": {
+      "pending": "زیر التوا",
+      "confirmed": "تصدیق شدہ",
+      "preparing": "تیاری جاری",
+      "ready": "تیار",
+      "picked_up": "اٹھا لیا گیا",
+      "delivered": "ڈیلیور ہو گیا",
+      "cancelled": "منسوخ"
+    }
+  },
+  "nav": {
+    "discover": "دریافت",
+    "orders": "آرڈر",
+    "saved": "محفوظ",
+    "profile": "پروفائل",
+    "cart": "ٹوکری",
+    "backAriaLabel": "واپس"
+  },
+  "language": {
+    "switchToUrdu": "اردو",
+    "switchToEnglish": "EN",
+    "ariaLabelToUrdu": "اردو میں تبدیل کریں",
+    "ariaLabelToEnglish": "انگریزی میں تبدیل کریں"
+  }
+}

@@ -70,6 +70,25 @@ export type MenuItemVariant = {
   originalPrice: string | null;
 };
 
+export type ModifierOption = {
+  id:              string;
+  name:            string;
+  priceAdjustment: string;
+  isDefault:       boolean;
+  sortOrder:       number;
+};
+
+export type ModifierGroup = {
+  id:          string;
+  name:        string;
+  description: string | null;
+  isRequired:  boolean;
+  minSelect:   number;
+  maxSelect:   number;
+  sortOrder:   number;
+  options:     ModifierOption[];
+};
+
 export type MenuItemData = {
   id: string;
   name: string;
@@ -82,6 +101,7 @@ export type MenuItemData = {
   sellingPrice: string;
   originalPrice: string | null;
   variants: MenuItemVariant[];
+  modifierGroups: ModifierGroup[];
   isPopular?: boolean;
   isVegetarian?: boolean;
 };
@@ -170,9 +190,12 @@ export const shopApi = {
   },
 
   // Saved shops
-  getSavedShops: async (): Promise<SavedShop[]> => {
+  getSavedShops: async (search?: string, sort?: string): Promise<SavedShop[]> => {
+    const params: Record<string, string> = {};
+    if (search) params.search = search;
+    if (sort) params.sort = sort;
     const res = await apiClient.get<{ success: boolean; data: SavedShop[] }>(
-      '/saved', { baseURL: '/api/v1/customer' }
+      '/saved', { params, baseURL: '/api/v1/customer' }
     );
     return res.data.data;
   },
@@ -207,7 +230,7 @@ export type SavedShop = {
     city: string | null;
     cuisineType: string | null;
     description: string | null;
-    coverImage: string | null;
+    bannerUrl: string | null;
     avgRating: number;
     totalReviews: number;
     isAcceptingOrders: boolean;

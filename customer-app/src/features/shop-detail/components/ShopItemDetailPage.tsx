@@ -24,7 +24,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { shopApi, type MenuCategory, type MenuItemData } from '@/features/shops/api/shopApi';
+import { shopApi, type MenuCategory, type MenuItemData, type ModifierGroup } from '@/features/shops/api/shopApi';
 import { useCart } from '@/src/providers/CartContext';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
@@ -53,6 +53,82 @@ function ImagePlaceholder() {
       <ImageOff className="h-12 w-12 text-muted-foreground/20" />
       <span className="text-xs font-medium text-muted-foreground/40">No image available</span>
     </div>
+  );
+}
+
+// Modifier group picker — renders a radio (maxSelect=1) or checkbox (maxSelect>1) section.
+function ModifierGroupSection({
+  group,
+  selectedOptionIds,
+  onToggle,
+}: {
+  group: ModifierGroup;
+  selectedOptionIds: Set<string>;
+  onToggle: (groupId: string, optionId: string, multi: boolean) => void;
+}) {
+  const isMulti = group.maxSelect > 1;
+
+  return (
+    <fieldset className="pb-4 border-b border-border/20 last:border-0 last:pb-0 space-y-2.5">
+      <div className="flex items-center gap-2">
+        <legend className="text-base font-bold text-foreground">{group.name}</legend>
+        {group.isRequired && (
+          <span className="text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">Required</span>
+        )}
+        {isMulti && (
+          <span className="text-[10px] text-muted-foreground">pick up to {group.maxSelect}</span>
+        )}
+      </div>
+      {group.description && (
+        <p className="text-xs text-muted-foreground -mt-1">{group.description}</p>
+      )}
+      <div className="flex flex-col gap-2">
+        {group.options.map((opt) => {
+          const active  = selectedOptionIds.has(opt.id);
+          const adjNum  = Number(opt.priceAdjustment);
+          return (
+            <motion.button
+              key={opt.id}
+              type="button"
+              whileTap={{ scale: 0.98 }}
+              onClick={() => onToggle(group.id, opt.id, isMulti)}
+              className={cn(
+                'flex items-center justify-between w-full px-4 py-3 rounded-xl border transition-all duration-200 text-left',
+                active
+                  ? 'border-primary bg-primary/5 shadow-sm shadow-primary/10'
+                  : 'border-border/50 bg-card hover:border-primary/30 hover:bg-muted/20',
+              )}
+            >
+              <div className="flex items-center gap-3">
+                <div className={cn(
+                  'flex items-center justify-center transition-all',
+                  isMulti
+                    ? cn('w-5 h-5 rounded border-2', active ? 'border-primary bg-primary' : 'border-muted-foreground/30')
+                    : cn('w-5 h-5 rounded-full border-2', active ? 'border-primary' : 'border-muted-foreground/30'),
+                )}>
+                  {active && (
+                    isMulti
+                      ? <Check className="h-3 w-3 text-white" />
+                      : <div className="w-2.5 h-2.5 rounded-full bg-primary" />
+                  )}
+                </div>
+                <span className={cn('text-sm font-medium', active ? 'text-primary' : 'text-foreground')}>
+                  {opt.name}
+                </span>
+              </div>
+              {adjNum !== 0 && (
+                <span className={cn(
+                  'text-xs font-semibold shrink-0',
+                  adjNum > 0 ? 'text-emerald-600' : 'text-orange-600',
+                )}>
+                  {adjNum > 0 ? '+' : ''}PKR {adjNum}
+                </span>
+              )}
+            </motion.button>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
@@ -155,10 +231,13 @@ export default function ShopItemDetailPage({
 
   const [quantityByItem, setQuantityByItem] = useState<Record<string, number>>({});
   const [selectedVariantByItem, setSelectedVariantByItem] = useState<Record<string, string>>({});
+  // selectedModifiers: groupId → Set of selected optionIds
+  const [selectedModifiers, setSelectedModifiers] = useState<Record<string, Set<string>>>({});
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isAddingThisItem, setIsAddingThisItem] = useState(false);
   const [showBenefits, setShowBenefits] = useState(true);
+  const [modifierError, setModifierError] = useState('');
 
   const shopQuery = useQuery({
     queryKey: ['customer-shop-detail', slug],
@@ -201,8 +280,19 @@ export default function ShopItemDetailPage({
     selectedVariantByItem[itemId] ?? baseVariant?.id ?? null;
   const chosenVariant = item?.variants.find((v) => v.id === selectedVariantId) ?? baseVariant ?? null;
 
+  // Modifier price adjustment: sum selected option priceAdjustments for live preview.
+  const modifierAdjustment = item
+    ? (item.modifierGroups ?? []).reduce((groupSum, group) => {
+        const groupSel = selectedModifiers[group.id];
+        if (!groupSel) return groupSum;
+        return groupSum + group.options
+          .filter((o) => groupSel.has(o.id))
+          .reduce((s, o) => s + Number(o.priceAdjustment), 0);
+      }, 0)
+    : 0;
+
   // Display-only price preview (the server is authoritative on the cart).
-  const unitPrice = Number(chosenVariant?.sellingPrice ?? item?.sellingPrice ?? 0);
+  const unitPrice  = Number(chosenVariant?.sellingPrice ?? item?.sellingPrice ?? 0) + modifierAdjustment;
   const totalPrice = unitPrice * quantity;
 
   // Compare-at / original price is REAL menu data (variant or item level).
@@ -264,6 +354,23 @@ export default function ShopItemDetailPage({
     [itemId],
   );
 
+  const handleModifierToggle = useCallback(
+    (groupId: string, optionId: string, isMulti: boolean) => {
+      setModifierError('');
+      setSelectedModifiers((prev) => {
+        const current = new Set(prev[groupId] ?? []);
+        if (current.has(optionId)) {
+          current.delete(optionId);
+        } else {
+          if (!isMulti) current.clear();
+          current.add(optionId);
+        }
+        return { ...prev, [groupId]: current };
+      });
+    },
+    [],
+  );
+
   const handleSetQuantity = useCallback(
     (value: number) => {
       setQuantityByItem((prev) => ({
@@ -282,9 +389,30 @@ export default function ShopItemDetailPage({
   const handleAddToCart = async () => {
     if (!item || !shopId || isAddingThisItem) return;
 
-    // Only free-text special instructions go into `notes`. We do NOT encode any
-    // priced modifiers/options here — the server prices everything and there are
-    // no real customer-facing modifier groups yet.
+    // Validate required modifier groups
+    const activeGroups = (item.modifierGroups ?? []);
+    for (const group of activeGroups) {
+      if (group.isRequired) {
+        const sel = selectedModifiers[group.id];
+        if (!sel || sel.size < group.minSelect) {
+          setModifierError(`Please select an option for "${group.name}"`);
+          return;
+        }
+      }
+    }
+    setModifierError('');
+
+    // Build modifier selections payload: [{ groupId, optionId }]
+    const modifierSelections: Array<{ groupId: string; optionId: string }> = [];
+    for (const group of activeGroups) {
+      const sel = selectedModifiers[group.id];
+      if (sel) {
+        for (const optionId of sel) {
+          modifierSelections.push({ groupId: group.id, optionId });
+        }
+      }
+    }
+
     const notes = specialInstructions.trim() || undefined;
 
     setIsAddingThisItem(true);
@@ -292,11 +420,10 @@ export default function ShopItemDetailPage({
       await addItem({
         shopId,
         menuItemId: item.id,
-        variantId: chosenVariant?.id,
+        variantId:  chosenVariant?.id,
         quantity,
         notes,
-        // selectedModifiers intentionally omitted — real customer modifiers
-        // require the menu to expose modifier groups (out of scope for now).
+        selectedModifiers: modifierSelections.length > 0 ? modifierSelections : undefined,
       });
       showToast(`${item.name} added to cart`, 'success');
       setTimeout(() => router.push(`/shop/${slug}`), 600);
@@ -544,7 +671,7 @@ export default function ShopItemDetailPage({
                 )}
               </div>
 
-              {/* Options — real menu variants/sizes only */}
+              {/* Options — variants + customer modifier groups */}
               <form className="flex flex-col gap-5">
                 {hasMultipleVariants && item && (
                   <fieldset className="pb-4 border-b border-border/20 last:border-0 last:pb-0 space-y-3">
@@ -561,6 +688,23 @@ export default function ShopItemDetailPage({
                       ))}
                     </div>
                   </fieldset>
+                )}
+
+                {/* Modifier groups (toppings, crust, sauce, etc.) */}
+                {(item?.modifierGroups ?? []).map((group) => (
+                  <ModifierGroupSection
+                    key={group.id}
+                    group={group}
+                    selectedOptionIds={selectedModifiers[group.id] ?? new Set()}
+                    onToggle={handleModifierToggle}
+                  />
+                ))}
+
+                {modifierError && (
+                  <p className="text-xs text-destructive flex items-center gap-1.5">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    {modifierError}
+                  </p>
                 )}
 
                 {/* Special Instructions */}

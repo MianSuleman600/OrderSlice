@@ -87,43 +87,53 @@ export class GatewayAdapterRegistry {
 }
 
 export async function resolveCredentials(shopId: string, provider: PaymentGatewayProvider): Promise<DecryptedCredentials> {
-  const config = await PaymentRepository.getGatewayConfig(shopId, provider);
-  if (!config) {
-    throw new AppError(
-      `Payment gateway "${provider}" is not configured for this shop. Please configure it in Payment Settings.`,
-      400,
-      "GATEWAY_NOT_CONFIGURED",
-    );
-  }
-  if (!config.isActive) {
-    throw new AppError(
-      `Payment gateway "${provider}" is deactivated for this shop. Please activate it in Payment Settings.`,
-      400,
-      "GATEWAY_INACTIVE",
-    );
-  }
+  // 1. Shop-level override (premium shops can bring their own gateway account)
+  const shopConfig = await PaymentRepository.getGatewayConfig(shopId, provider);
+  if (shopConfig?.isActive) {
+    const merchantId = shopConfig.encryptedMerchantId ? decrypt(shopConfig.encryptedMerchantId) : null;
+    const secretKey  = shopConfig.encryptedSecretKey  ? decrypt(shopConfig.encryptedSecretKey)  : null;
+    const apiKey     = shopConfig.encryptedApiKey      ? decrypt(shopConfig.encryptedApiKey)      : null;
+    const webhookSecret = shopConfig.encryptedWebhookSecret ? decrypt(shopConfig.encryptedWebhookSecret) : null;
 
-  const merchantId = config.encryptedMerchantId ? decrypt(config.encryptedMerchantId) : null;
-  const secretKey = config.encryptedSecretKey ? decrypt(config.encryptedSecretKey) : null;
-  const apiKey = config.encryptedApiKey ? decrypt(config.encryptedApiKey) : null;
-  const webhookSecret = config.encryptedWebhookSecret ? decrypt(config.encryptedWebhookSecret) : null;
-
-  if (!merchantId || !secretKey) {
-    throw new AppError(
-      `Incomplete credentials for "${provider}". Please update your gateway configuration.`,
-      400,
-      "INCOMPLETE_CREDENTIALS",
-    );
+    if (merchantId && secretKey) {
+      return {
+        merchantId,
+        secretKey,
+        apiKey: apiKey ?? undefined,
+        webhookSecret: webhookSecret ?? undefined,
+        apiUrl: getDefaultApiUrl(provider, shopConfig.isTestMode),
+        isTestMode: shopConfig.isTestMode,
+      };
+    }
   }
 
-  return {
-    merchantId: merchantId!,
-    secretKey: secretKey!,
-    apiKey: apiKey ?? undefined,
-    webhookSecret: webhookSecret ?? undefined,
-    apiUrl: getDefaultApiUrl(provider, config.isTestMode),
-    isTestMode: config.isTestMode,
-  };
+  // 2. Platform-level fallback — all shops share the platform's merchant account.
+  //    This is the FoodPanda model: one master account, platform settles weekly.
+  const platform = await PaymentRepository.getPlatformSettings();
+
+  if (provider === "jazzcash" && platform?.jazzcashMerchantId && platform?.jazzcashSecretKey) {
+    return {
+      merchantId:  decrypt(platform.jazzcashMerchantId),
+      secretKey:   decrypt(platform.jazzcashSecretKey),
+      apiUrl:      platform.jazzcashApiUrl ?? getDefaultApiUrl("jazzcash", !platform.isLive),
+      isTestMode:  !platform.isLive,
+    };
+  }
+
+  if (provider === "easypaisa" && platform?.easypaisaMerchantId && platform?.easypaisaSecretKey) {
+    return {
+      merchantId:  decrypt(platform.easypaisaMerchantId),
+      secretKey:   decrypt(platform.easypaisaSecretKey),
+      apiUrl:      platform.easypaisaApiUrl ?? getDefaultApiUrl("easypaisa", !platform.isLive),
+      isTestMode:  !platform.isLive,
+    };
+  }
+
+  throw new AppError(
+    `Payment gateway "${provider}" is not configured. Please ask the platform admin to set up payment credentials.`,
+    400,
+    "GATEWAY_NOT_CONFIGURED",
+  );
 }
 
 function getDefaultApiUrl(provider: PaymentGatewayProvider, isTestMode: boolean): string {

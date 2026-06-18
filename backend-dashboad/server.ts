@@ -1,6 +1,4 @@
-// server.ts
-//
-// Server entry point with graceful shutdown.
+// server.ts — entry point (tsx watch will reload all modules when this file changes)
 //
 // Handles SIGINT (Ctrl+C) and SIGTERM (Docker/k8s stop) to:
 //   1. Stop accepting new connections
@@ -30,11 +28,25 @@ process.on("unhandledRejection", (reason) => {
 });
 
 import "dotenv/config";
+import * as Sentry from "@sentry/node";
 import app from "./app.js";
 import { setupSync, initAsync } from "./src/loaders/index.js";
 import { env } from "./src/config/env.js";
 import { prisma } from "./src/config/prisma.js";
 import { initSocketServer } from "./src/core/realtime/socketServer.js";
+import { initRedis, closeRedis } from "./src/config/redis.js";
+import { configureRateLimiterRedis } from "./src/middleware/rateLimiter.js";
+
+// Initialize Sentry before anything else so it can instrument all subsequent imports
+if (env.monitoring.sentryDsn) {
+  Sentry.init({
+    dsn:              env.monitoring.sentryDsn,
+    environment:      env.nodeEnv,
+    tracesSampleRate: env.isProd ? 0.05 : 1.0,
+    integrations:     [Sentry.httpIntegration(), Sentry.expressIntegration()],
+  });
+  console.info("[Sentry] ✓ Error tracking initialized");
+}
 
 const SHUTDOWN_TIMEOUT_MS = 30_000;
 
@@ -54,9 +66,15 @@ async function start(): Promise<void> {
     console.info(`[Server]   API Docs:    http://${host}:${port}/api-docs`);
   });
 
+  // Initialize Redis before Socket.io so the adapter is ready when clients connect
+  const redisClient = await initRedis();
+  if (redisClient) {
+    configureRateLimiterRedis(redisClient);
+  }
+
   initSocketServer(server);
 
-  // 3. Async init in background — DB, Redis, Cron (doesn't block requests)
+  // 3. Async init in background — DB, Cron, Queues (doesn't block requests)
   initAsync().catch((err) => {
     console.error("[Server] ⚠ Background initialization error:", err);
   });
@@ -84,9 +102,10 @@ async function start(): Promise<void> {
     forceTimer.unref();
 
     try {
-      // 3. Close database connection pool
+      // 3. Close database and Redis connections
       await prisma.$disconnect();
       console.info("[Server] ✓ Database disconnected");
+      await closeRedis();
     } catch (err) {
       console.error("[Server] ✗ Error during shutdown:", err);
     }

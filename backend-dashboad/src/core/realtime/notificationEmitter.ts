@@ -22,6 +22,8 @@ export function emitNewNotification(shopId: string | null, customerId: string | 
 
   if (shopId) {
     io.to(`shop:${shopId}`).emit('notification:new', payload);
+    // Admin sees all shop events in real-time
+    io.to('admin').emit('notification:new', payload);
   }
 
   if (customerId) {

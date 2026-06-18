@@ -8,6 +8,7 @@ import {
   NotificationType,
   ALLOWED_TRANSITIONS,
   STATUS_NOTIFICATION_TYPE,
+  PRE_CONSUMPTION_STATUSES,
 } from "./orders.enums.js";
 import type {
   CreateOrderDTO,
@@ -24,6 +25,7 @@ import {
 } from "../inventory/inventory.service.js";
 import { toNumber } from "../../admin/shared/admin.utils.js";
 import { emitOrderStatus, emitNewOrder } from "../../core/realtime/orderEmitter.js";
+import { emitNewNotification } from "../../core/realtime/notificationEmitter.js";
 import { orderQueue } from "../../queues/queues.js";
 import { isShopOpenNow } from "../../utils/time.utils.js";
 import { isWithinServiceRadius } from "../../utils/geo.utils.js";
@@ -308,9 +310,10 @@ class OrdersService {
         .toNumber();
 
       // ── Enforce: Minimum Order Amount ──────────────────────────────────────
-      if (settings && settings.minOrderAmount > 0 && subtotal < settings.minOrderAmount) {
+      const minOrder = Number(settings?.minOrderAmount ?? 0);
+      if (settings && minOrder > 0 && subtotal < minOrder) {
         throw new AppError(
-          `Minimum order amount is Rs. ${settings.minOrderAmount}. Your total is Rs. ${subtotal}.`,
+          `Minimum order amount is Rs. ${minOrder}. Your total is Rs. ${subtotal}.`,
           400,
           "MIN_ORDER_AMOUNT",
         );
@@ -319,8 +322,8 @@ class OrdersService {
       // ── Calculate Delivery Fee ───────────────────────────────────────────
       let deliveryFee = 0;
       if (settings && (data.orderType === "delivery" || data.orderType === "online")) {
-        const fee = settings.deliveryFee ?? 50;
-        const freeMin = settings.freeDeliveryMin ?? 0;
+        const fee = Number(settings.deliveryFee ?? 50);
+        const freeMin = Number(settings.freeDeliveryMin ?? 0);
         if (freeMin > 0 && subtotal >= freeMin) {
           deliveryFee = 0;
         } else {
@@ -457,6 +460,7 @@ class OrdersService {
           type:          NotificationType.info,
           referenceId:   created.id,
           referenceType: "order",
+          deepLink:      `/dashboard/orders/${created.id}`,
         },
       });
 
@@ -466,6 +470,17 @@ class OrdersService {
     // Socket.io realtime push
     try {
       emitNewOrder(data.shopId, order);
+      emitNewNotification(data.shopId, null, {
+        id: order.id,
+        title: order.status === "accepted" ? "Auto-Accepted" : "New Order Received",
+        message: `Order #${order.id.slice(-6).toUpperCase()} · ${data.orderType} · PKR ${order.totalAmount}`,
+        type: "info",
+        referenceId: order.id,
+        referenceType: "order",
+        deepLink: `/dashboard/orders/${order.id}`,
+        readAt: null,
+        createdAt: new Date().toISOString(),
+      });
     } catch { /* non-fatal */ }
 
     // Enqueue delayed auto-cancel job (non-blocking)
@@ -634,22 +649,17 @@ class OrdersService {
           }
         }
 
-        if (nextStatus === OrderStatus.cancelled) {
-          const cancellableStatuses: OrderStatus[] = [
-            OrderStatus.new,
-            OrderStatus.accepted,
-          ];
+        // ── rejected: release reservation (order never entered kitchen) ────────
+        if (nextStatus === OrderStatus.rejected) {
+          await releaseReservedInventoryInTx(tx, { shopId, orderId, actorUserId });
+        }
 
-          if (cancellableStatuses.includes(currentStatus)) {
+        if (nextStatus === OrderStatus.cancelled) {
+          if (PRE_CONSUMPTION_STATUSES.has(currentStatus)) {
             // Reservation not yet consumed — safe to release
-            await releaseReservedInventoryInTx(tx, {
-              shopId,
-              orderId,
-              actorUserId,
-            });
+            await releaseReservedInventoryInTx(tx, { shopId, orderId, actorUserId });
           } else {
-            // Stock was already consumed at "preparing" — automatically credit
-            // the consumed quantities back so inventory never silently drifts.
+            // Stock was already consumed at "preparing" — credit it back.
             const restock = await restockConsumedInventoryInTx(tx, {
               shopId,
               orderId,
@@ -667,49 +677,88 @@ class OrdersService {
 
         const result = await tx.order.update({
           where:   { id: orderId },
-          data:    { status: nextStatus },
+          data:    {
+            status: nextStatus,
+            ...(nextStatus === OrderStatus.rejected && data.rejectionReason
+              ? { rejectionReason: data.rejectionReason }
+              : {}),
+          },
           include: orderInclude,
         });
 
         // ── Release table on terminal statuses ──────────────────────────────
         if (
           order.tableId &&
-          (nextStatus === OrderStatus.delivered || nextStatus === OrderStatus.cancelled)
+          (nextStatus === OrderStatus.delivered ||
+           nextStatus === OrderStatus.cancelled ||
+           nextStatus === OrderStatus.rejected)
         ) {
           await tablesService.releaseTableInTx(tx, order.tableId);
         }
 
         // ── Notification with status-appropriate type ────────────────────────
-        // cancelled → warning | delivered/ready → success | everything else → info
         const notifType = STATUS_NOTIFICATION_TYPE[nextStatus] ?? NotificationType.info;
 
-        // Extra context when an order is cancelled after stock was already consumed
         const cancelledLateNote =
           nextStatus === OrderStatus.cancelled &&
-          ![OrderStatus.new, OrderStatus.accepted].includes(currentStatus)
+          !PRE_CONSUMPTION_STATUSES.has(currentStatus)
             ? " Consumed stock was automatically restocked."
+            : "";
+
+        const rejectionNote =
+          nextStatus === OrderStatus.rejected && data.rejectionReason
+            ? ` Reason: ${data.rejectionReason}`
             : "";
 
         await tx.notification.create({
           data: {
             shopId,
             title:         `Order #${orderId.slice(-6).toUpperCase()} — ${nextStatus}`,
-            message:       `Status changed from ${currentStatus} to ${nextStatus} by ${performedBy}.${cancelledLateNote}`,
+            message:       `Status changed from ${currentStatus} to ${nextStatus} by ${performedBy}.${cancelledLateNote}${rejectionNote}`,
             type:          notifType,
             referenceId:   orderId,
             referenceType: "order",
+            deepLink:      `/dashboard/orders/${orderId}`,
           },
         });
 
         // ── Loyalty Points: award on delivery ────────────────────────────────
         if (nextStatus === OrderStatus.delivered && result.customerId) {
           try {
-            await LoyaltyService.awardPointsForOrder(tx, {
+            const pointsResult = await LoyaltyService.awardPointsForOrder(tx, {
               shopId,
               customerId: result.customerId,
               orderId,
               orderTotal: Number(result.totalAmount),
             });
+            if (pointsResult?.awarded && pointsResult.points > 0) {
+              const loyaltyNotif = await tx.notification.create({
+                data: {
+                  shopId,
+                  customerId: result.customerId,
+                  title: `🎁 You earned ${pointsResult.points} points!`,
+                  message: `Loyalty points added for order #${orderId.slice(-6).toUpperCase()}.`,
+                  type: NotificationType.success,
+                  referenceId: orderId,
+                  referenceType: "loyalty",
+                  deepLink: `/orders/${orderId}`,
+                },
+              });
+              // Emit to customer socket room so it appears instantly in the bell
+              try {
+                emitNewNotification(null, result.customerId, {
+                  id: loyaltyNotif.id,
+                  title: loyaltyNotif.title,
+                  message: loyaltyNotif.message,
+                  type: "success",
+                  referenceId: orderId,
+                  referenceType: "loyalty",
+                  deepLink: `/orders/${orderId}`,
+                  readAt: null,
+                  createdAt: loyaltyNotif.createdAt.toISOString(),
+                });
+              } catch { /* non-fatal */ }
+            }
           } catch (err) {
             console.warn(`[Orders] Loyalty points award failed for order ${orderId}:`, err);
           }
@@ -742,14 +791,31 @@ class OrdersService {
 
     try {
       emitOrderStatus(shopId, updated.customerId, updated);
+      emitNewNotification(shopId, null, {
+        id: updated.id,
+        title: `Order #${orderId.slice(-6).toUpperCase()} — ${nextStatus}`,
+        message: `Status changed from ${previousStatus} to ${nextStatus}.`,
+        type: STATUS_NOTIFICATION_TYPE[nextStatus] ?? "info",
+        referenceId: orderId,
+        referenceType: "order",
+        deepLink: `/dashboard/orders/${orderId}`,
+        readAt: null,
+        createdAt: new Date().toISOString(),
+      });
     } catch { /* non-fatal */ }
 
     if (updated.customerId) {
+      const customerMessage =
+        nextStatus === OrderStatus.rejected && data.rejectionReason
+          ? `Your order #${orderId.slice(-6).toUpperCase()} was rejected. Reason: ${data.rejectionReason}`
+          : undefined;
+
       customerNotificationsService.sendOrderStatusToCustomer(
         shopId,
         updated.customerId,
         orderId,
         nextStatus,
+        customerMessage,
       );
     }
 

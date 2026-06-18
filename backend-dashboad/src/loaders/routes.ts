@@ -6,6 +6,7 @@
 import type { Express } from "express";
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "../config/swagger.js";
+import { env } from "../config/env.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 import { createAuthRouter }                               from "../core/auth/auth.route.js";
@@ -101,7 +102,9 @@ export function setupRoutes(app: Express): void {
   app.use("/api/v1",             ...ownerAuth, supportRouter);
   app.use("/api/v1",             ...ownerAuth, tablesRouter);
 
-  // ── API Docs ───────────────────────────────────────────────────────────────
-  app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-  app.get("/api-docs.json", (_req, res) => res.json(swaggerSpec));
+  // ── API Docs — dev/test only, never exposed in production ─────────────────
+  if (!env.isProd) {
+    app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+    app.get("/api-docs.json", (_req, res) => res.json(swaggerSpec));
+  }
 }

@@ -86,7 +86,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => {
-              if (payload.deepLink) router.push(payload.deepLink);
+              if (payload.deepLink) {
+                const path = payload.deepLink.startsWith('/') ? payload.deepLink : `/${payload.deepLink}`;
+                router.push(path);
+              }
               toast.dismiss(t.id);
             }}
             className="flex items-start gap-3 rounded-xl border bg-card p-4 shadow-lg backdrop-blur-xl transition-all hover:bg-accent"

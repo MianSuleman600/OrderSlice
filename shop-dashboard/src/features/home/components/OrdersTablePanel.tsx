@@ -15,6 +15,15 @@ import { Order, OrderStatus } from "@/src/features/orders/schemas/orderSchemas";
 import { ShoppingBag, ListOrdered, SearchX, Inbox } from "lucide-react";
 import { cn } from '@/lib/utils';
 
+// Fixed skeleton widths — avoids SSR/client hydration mismatch caused by Math.random()
+const SKELETON_WIDTHS = [
+  ['52px','64px','44px','56px','72px','48px','60px','68px','50px'],
+  ['48px','58px','52px','44px','64px','72px','56px','48px','60px'],
+  ['60px','48px','68px','52px','44px','56px','72px','64px','48px'],
+  ['44px','72px','56px','68px','60px','48px','52px','44px','64px'],
+  ['68px','52px','48px','60px','56px','64px','44px','72px','56px'],
+];
+
 interface OrdersTablePanelProps {
   orders: Order[];
   title?: string;
@@ -106,7 +115,7 @@ export default function OrdersTablePanel({
                 <TableRow key={i} className="hover:bg-transparent">
                   {Array.from({ length: variant === 'full' ? 9 : 8 }).map((_, j) => (
                     <TableCell key={j} className={cn(j === 0 && 'px-6', j === 2 && 'hidden sm:table-cell', j === 5 && 'hidden md:table-cell', j === 8 && 'hidden sm:table-cell')}>
-                      <div className="h-5 bg-muted rounded animate-pulse" style={{ width: `${40 + Math.random() * 40}px` }} />
+                      <div className="h-5 bg-muted rounded animate-pulse" style={{ width: SKELETON_WIDTHS[i % SKELETON_WIDTHS.length][j % SKELETON_WIDTHS[0].length] }} />
                     </TableCell>
                   ))}
                 </TableRow>

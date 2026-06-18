@@ -33,6 +33,9 @@
 
 import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../utils/AppError.js";
+import { logger } from "../lib/logger.js";
+
+const log = logger.child({ module: "rate-limiter" });
 
 // ─── Redis (optional peer dependency) ────────────────────────────────────────
 
@@ -48,7 +51,7 @@ let redis: import("ioredis").Redis | null = null;
  */
 export function configureRateLimiterRedis(client: import("ioredis").Redis): void {
   redis = client;
-  console.info("[RateLimiter] Redis store configured");
+  log.info("Redis store configured");
 }
 
 // ─── In-memory fallback store ─────────────────────────────────────────────────
@@ -238,17 +241,17 @@ export function rateLimiter(options: RateLimiterOptions) {
       if (!identifier) {
         // Missing context is a configuration error, not a rate-limit event.
         // Let the request through and log a warning so it's visible in ops.
-        console.warn(
-          `[RateLimiter] Could not resolve identifier for keyBy="${keyBy}" — skipping limit. ` +
-          `Ensure the correct middleware (authenticate / requireShop) runs first.`,
-        );
+        log.warn({ keyBy, path: req.path }, "Could not resolve rate-limit identifier — skipping. Ensure authenticate/requireShop runs first.");
         return next();
       }
 
       // ── Build the bucket key ─────────────────────────────────────────────
-      // Include the HTTP method and route base so that:
-      //   POST /orders  and  PATCH /orders/:id  have independent counters.
-      const routeFingerprint = `${req.method}:${req.baseUrl}`;
+      // req.baseUrl is the mount prefix (/api/v1) — the same for every owner
+      // route, which caused all owner endpoints to share one counter.
+      // req.route.path adds the specific route pattern (e.g. "/:id/status"),
+      // giving each endpoint its own independent bucket.
+      const routePath        = (req.route?.path as string | undefined) ?? req.path;
+      const routeFingerprint = `${req.method}:${req.baseUrl}${routePath}`;
       const bucketKey        = `rl:${keyBy}:${identifier}:${routeFingerprint}`;
 
       // ── Hit the store ─────────────────────────────────────────────────────
@@ -267,6 +270,11 @@ export function rateLimiter(options: RateLimiterOptions) {
         const retryAfterSeconds = Math.ceil((result.resetAt - Date.now()) / 1_000);
         res.setHeader("Retry-After", retryAfterSeconds);
 
+        log.warn(
+          { keyBy, identifier, route: routeFingerprint, ip: req.ip, event: "rate_limit_hit" },
+          "Rate limit exceeded",
+        );
+
         return next(
           new AppError(
             `${message}. Retry after ${retryAfterSeconds}s.`,
@@ -278,7 +286,7 @@ export function rateLimiter(options: RateLimiterOptions) {
       next();
     } catch (err) {
       // Never let rate-limiter internals take down the request.
-      console.error("[RateLimiter] Unexpected error:", err);
+      log.error({ err }, "Rate limiter threw — failing open");
       next(); // fail-open: let the request through
     }
   };

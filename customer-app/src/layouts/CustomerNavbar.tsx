@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowLeft, Bell, ChevronDown, ClipboardList, Heart, Home,
-  LogIn, LogOut, Menu, Minus, Plus, Search, Share, ShoppingBag,
-  ShoppingCart, Trash2, User, UtensilsCrossed, X,
+  LogIn, LogOut, Menu, Minus, Moon, Plus, Search, Share, ShoppingBag,
+  ShoppingCart, Sun, Trash2, User, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
+import { useTheme } from 'next-themes';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { useCart } from '@/src/providers/CartContext';
@@ -19,6 +20,12 @@ import { shopApi } from '@/features/shops/api/shopApi';
 import { cn } from '@/lib/utils';
 import { getNavLinks } from '@/src/config/navigation';
 import toast from 'react-hot-toast';
+import dynamic from 'next/dynamic';
+
+const Logo = dynamic(() => import('@/src/components/Logo'), {
+  ssr: false,
+  loading: () => <span style={{ width: 120, height: 36, display: 'inline-block' }} />,
+});
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -26,51 +33,90 @@ const DESKTOP_NAV = getNavLinks(['discover', 'orders', 'saved']);
 
 const HIDDEN_PATHS = ['/login', '/register', '/verify', '/splash'];
 
-// ─── Logo ─────────────────────────────────────────────────────────────────────
-
-function Logo() {
-  return (
-    <Link href="/" className="flex select-none items-center gap-1.5">
-      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary">
-        <UtensilsCrossed className="h-3.5 w-3.5 text-white" strokeWidth={2.5} />
-      </div>
-      <span className="text-[16px] font-black tracking-tight text-foreground">
-        Order<span className="text-primary">Slice</span>
-      </span>
-    </Link>
-  );
-}
-
 // ─── Search Bar ───────────────────────────────────────────────────────────────
 
-function SearchBar({ mobile = false }: { mobile?: boolean }) {
+function SearchBar({ mobile = false, onClose }: { mobile?: boolean; onClose?: () => void }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [q, setQ] = useState('');
+  const initialized = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!initialized.current) {
+      initialized.current = true;
+      const params = new URLSearchParams(window.location.search);
+      const urlQ = params.get('q') ?? '';
+      if (urlQ) setQ(urlQ);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mobile) inputRef.current?.focus();
+  }, [mobile]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (q.trim()) router.push(`/?q=${encodeURIComponent(q.trim())}`);
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    router.push(`/?q=${encodeURIComponent(trimmed)}`);
+    onClose?.();
+  }
+
+  function handleChange(value: string) {
+    setQ(value);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      if (pathname === '/') {
+        const params = new URLSearchParams(window.location.search);
+        if (value.trim()) {
+          params.set('q', value.trim());
+        } else {
+          params.delete('q');
+        }
+        const qs = params.toString();
+        const url = qs ? `/?${qs}` : '/';
+        window.history.replaceState(null, '', url);
+      }
+    }, 400);
   }
 
   if (mobile) {
     return (
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 rounded-xl border border-border/60 bg-muted/50 px-3 py-2">
-        <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <input
-          ref={inputRef}
-          type="text"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search restaurants or dishes…"
-          className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
-        />
-        {q && (
-          <button type="button" onClick={() => setQ('')} aria-label="Clear search">
-            <X className="h-3.5 w-3.5 text-muted-foreground" />
+      <div className="fixed inset-0 z-[60] flex flex-col bg-background lg:hidden">
+        <div className="flex h-14 items-center gap-2 border-b border-border/40 bg-background/95 backdrop-blur-lg px-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Close search"
+          >
+            <ArrowLeft className="h-5 w-5" />
           </button>
-        )}
-      </form>
+          <form onSubmit={handleSubmit} className="flex flex-1 items-center gap-2">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={q}
+              onChange={(e) => handleChange(e.target.value)}
+              placeholder="Search restaurants or dishes..."
+              className="flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground/60"
+            />
+            {q && (
+              <button type="button" onClick={() => { setQ(''); inputRef.current?.focus(); }} aria-label="Clear search">
+                <X className="h-4 w-4 text-muted-foreground" />
+              </button>
+            )}
+          </form>
+        </div>
+        <div className="flex-1 overflow-y-auto px-4 py-6">
+          <p className="text-[13px] font-medium text-muted-foreground">
+            {q.trim() ? `Searching for "${q}"...` : 'Type to search restaurants and dishes'}
+          </p>
+        </div>
+      </div>
     );
   }
 
@@ -83,8 +129,8 @@ function SearchBar({ mobile = false }: { mobile?: boolean }) {
       <input
         type="text"
         value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search shops or dishes…"
+        onChange={(e) => handleChange(e.target.value)}
+        placeholder="Search shops or dishes..."
         className="flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60"
       />
       {q && (
@@ -297,9 +343,15 @@ export default function CustomerNavbar() {
   const { showAuthModal } = useAuthModal();
   const { logout, isLoggingOut } = useAuth();
   const { cartCount } = useCart();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
 
   const [cartOpen, setCartOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [shopSearchQuery, setShopSearchQuery] = useState('');
+  const shopSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleBack = () => {
     const parts = pathname.split('/');
@@ -314,6 +366,7 @@ export default function CustomerNavbar() {
   useEffect(() => {
     setCartOpen(false);
     setUserOpen(false);
+    setMobileSearchOpen(false);
   }, [pathname]);
 
   const isShopRoute = pathname.startsWith('/shop/');
@@ -435,7 +488,7 @@ export default function CustomerNavbar() {
               </button>
             )}
             {!isShopRoute ? (
-              <Logo />
+              <Logo href="/" width={120} />
             ) : (
               shopName && (
                 <span className="text-[17px] font-black tracking-tight text-foreground truncate max-w-[140px] md:max-w-xs">
@@ -475,18 +528,41 @@ export default function CustomerNavbar() {
             </>
           ) : (
             <>
-              {/* Desktop search (menu scope placeholder) */}
+              {/* Desktop search (shop menu scope) */}
               <div className="ml-auto hidden flex-1 items-center justify-center lg:flex">
                 <form
-                  onSubmit={(e) => e.preventDefault()}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    window.dispatchEvent(new CustomEvent('shop-menu-search', { detail: shopSearchQuery }));
+                  }}
                   className="group flex w-full max-w-[380px] items-center gap-2 rounded-full border border-border/50 bg-muted/30 px-3.5 py-2 transition hover:border-primary/30 hover:bg-muted focus-within:border-primary/40 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/10 shadow-sm"
                 >
                   <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <input
                     type="text"
+                    value={shopSearchQuery}
+                    onChange={(e) => {
+                      setShopSearchQuery(e.target.value);
+                      if (shopSearchDebounceRef.current) clearTimeout(shopSearchDebounceRef.current);
+                      shopSearchDebounceRef.current = setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('shop-menu-search', { detail: e.target.value }));
+                      }, 300);
+                    }}
                     placeholder={`Search in ${shopName || 'menu'}...`}
                     className="flex-1 bg-transparent text-[13px] font-medium text-foreground outline-none placeholder:text-muted-foreground/60"
                   />
+                  {shopSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShopSearchQuery('');
+                        window.dispatchEvent(new CustomEvent('shop-menu-search', { detail: '' }));
+                      }}
+                      aria-label="Clear search"
+                    >
+                      <X className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
+                    </button>
+                  )}
                 </form>
               </div>
             </>
@@ -530,16 +606,20 @@ export default function CustomerNavbar() {
 
             {/* Mobile search — icon only */}
             {!isDecisionMode ? (
-              <Link
-                href="/?focus=search"
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground lg:hidden"
                 aria-label="Search"
               >
                 <Search className="h-4 w-4" />
-              </Link>
+              </button>
             ) : (
               <button
                 type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('shop-menu-search', { detail: shopSearchQuery }));
+                }}
                 className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground lg:hidden"
                 aria-label="Search Menu"
               >
@@ -550,6 +630,18 @@ export default function CustomerNavbar() {
             {/* Bell — authenticated only */}
             {isAuthenticated && (
               <NotificationBadge />
+            )}
+
+            {/* Dark/Light mode toggle */}
+            {mounted && (
+              <button
+                type="button"
+                onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground lg:h-8 lg:w-8"
+                aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
             )}
 
             {/* Cart button + dropdown */}
@@ -642,6 +734,21 @@ export default function CustomerNavbar() {
           </div>
         </div>
       </header>
+
+      {/* Mobile search overlay */}
+      <AnimatePresence>
+        {mobileSearchOpen && (
+          <motion.div
+            key="mobile-search"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+          >
+            <SearchBar mobile onClose={() => setMobileSearchOpen(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

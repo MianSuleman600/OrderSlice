@@ -4,8 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ShoppingBag } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { useCart } from '@/src/providers/CartContext';
+import { useCustomer } from '@/features/auth/hooks/useCustomer';
+import { shopApi } from '@/features/shops/api/shopApi';
 import { getNavLinks } from '@/src/config/navigation';
 
 // Core customer flow tabs — the 4 slots around the floating Cart button.
@@ -22,11 +25,13 @@ function NavTab({
   icon: Icon,
   label,
   isActive,
+  badge,
 }: {
   href: string;
   icon: React.ElementType;
   label: string;
   isActive: boolean;
+  badge?: number;
 }) {
   return (
     <Link href={href} className="group relative flex flex-col items-center gap-1 px-1" aria-label={label}>
@@ -47,6 +52,26 @@ function NavTab({
           aria-hidden
         />
 
+        {/* Badge */}
+        <AnimatePresence>
+          {badge != null && badge > 0 && (
+            <motion.span
+              key="badge"
+              initial={{ scale: 0 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0 }}
+              transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+              className="absolute -right-1.5 -top-1 flex min-h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-black ring-1.5 ring-card"
+              style={{
+                background: 'var(--color-primary)',
+                color: 'var(--color-primary-foreground)',
+              }}
+            >
+              {badge > 99 ? '99+' : badge}
+            </motion.span>
+          )}
+        </AnimatePresence>
+
         {/* Active dot */}
         <AnimatePresence>
           {isActive && (
@@ -65,8 +90,8 @@ function NavTab({
       {/* Label */}
       <span
         className={cn(
-          'text-[9px] font-bold uppercase tracking-wider transition-colors duration-200',
-          isActive ? 'text-primary' : 'text-muted-foreground/60',
+          'text-[11px] font-bold uppercase tracking-wide transition-colors duration-200',
+          isActive ? 'text-primary' : 'text-muted-foreground',
         )}
       >
         {label}
@@ -80,6 +105,16 @@ function NavTab({
 export default function MobileBottomNav() {
   const pathname = usePathname();
   const { cartCount } = useCart();
+  const { isAuthenticated } = useCustomer();
+
+  const { data: savedShops } = useQuery({
+    queryKey: ['saved-shops'],
+    queryFn: () => shopApi.getSavedShops(),
+    enabled: isAuthenticated,
+    staleTime: 60 * 1000,
+  });
+
+  const savedCount = Array.isArray(savedShops) ? savedShops.length : 0;
 
   if (HIDDEN_PATHS.some((p) => pathname.startsWith(p))) return null;
 
@@ -160,7 +195,7 @@ export default function MobileBottomNav() {
             </motion.div>
 
             {/* Cart label sits below the floating button */}
-            <p className="mt-1.5 text-center text-[9px] font-bold uppercase tracking-wider text-muted-foreground/60">
+            <p className="mt-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
               Cart
             </p>
           </Link>
@@ -174,6 +209,7 @@ export default function MobileBottomNav() {
                 icon={tab.icon}
                 label={tab.shortLabel}
                 isActive={isActive(tab.href)}
+                badge={tab.href === '/stash' ? savedCount : undefined}
               />
             ))}
           </div>

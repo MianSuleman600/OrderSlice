@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { notificationApi } from '../api/notificationApi';
+import { notificationApi, type NotificationItem, type NotificationListResult } from '../api/notificationApi';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { connectSocket } from '@/lib/socketClient';
 
@@ -14,24 +14,43 @@ export function useNotifications(limit = 30) {
     queryKey: ['customer-notifications', limit],
     queryFn: () => notificationApi.getNotifications(limit),
     enabled: isAuthenticated,
+    staleTime: 30_000,
   });
 
-  // Real-time: listen for new notifications via socket
+  // Real-time: insert new notification directly into cache — no HTTP round-trip
   useEffect(() => {
     if (!isAuthenticated) return;
 
     const socket = connectSocket();
 
-    const handler = (data: { notification: import('../api/notificationApi').NotificationItem }) => {
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications'] });
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications-unread'] });
+    const handler = (data: { notification: NotificationItem }) => {
+      const incoming = data.notification;
+
+      // Prepend into notification list cache
+      queryClient.setQueryData<NotificationListResult>(
+        ['customer-notifications', limit],
+        (old) => {
+          if (!old) return old;
+          const alreadyExists = old.notifications.some((n) => n.id === incoming.id);
+          if (alreadyExists) return old;
+          return {
+            ...old,
+            notifications: [incoming, ...old.notifications].slice(0, limit),
+            total: old.total + 1,
+            unreadCount: old.unreadCount + 1,
+          };
+        },
+      );
+
+      // Keep unread-count query in sync
+      queryClient.setQueryData<number>(['customer-notifications-unread'], (old = 0) => old + 1);
     };
 
     socket.on('notification:new', handler);
     return () => {
       socket.off('notification:new', handler);
     };
-  }, [isAuthenticated, queryClient]);
+  }, [isAuthenticated, queryClient, limit]);
 
   return query;
 }
@@ -44,17 +63,21 @@ export function useUnreadCount() {
     queryKey: ['customer-notifications-unread'],
     queryFn: () => notificationApi.getUnreadCount(),
     enabled: isAuthenticated,
-    refetchInterval: 30000,
+    staleTime: 30_000,
+    // No refetchInterval — socket keeps count current; fallback handled by staleTime on focus
   });
 
-  // Real-time: refetch instantly when socket notification arrives
+  // Real-time: increment counter directly on socket event
   useEffect(() => {
     if (!isAuthenticated) return;
 
     const socket = connectSocket();
 
     const handler = () => {
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications-unread'] });
+      queryClient.setQueryData<number>(
+        ['customer-notifications-unread'],
+        (old = 0) => old + 1,
+      );
     };
 
     socket.on('notification:new', handler);
@@ -71,7 +94,28 @@ export function useMarkAsRead() {
 
   return useMutation({
     mutationFn: (id: string) => notificationApi.markAsRead(id),
-    onSuccess: () => {
+    onMutate: async (id) => {
+      // Optimistic update
+      queryClient.setQueryData<NotificationListResult>(
+        ['customer-notifications', 30],
+        (old) => {
+          if (!old) return old;
+          const notifications = old.notifications.map((n) =>
+            n.id === id ? { ...n, readAt: new Date().toISOString() } : n
+          );
+          return {
+            ...old,
+            notifications,
+            unreadCount: Math.max(0, old.unreadCount - 1),
+          };
+        },
+      );
+      queryClient.setQueryData<number>(
+        ['customer-notifications-unread'],
+        (old = 0) => Math.max(0, old - 1),
+      );
+    },
+    onError: () => {
       queryClient.invalidateQueries({ queryKey: ['customer-notifications'] });
       queryClient.invalidateQueries({ queryKey: ['customer-notifications-unread'] });
     },
@@ -83,7 +127,22 @@ export function useMarkAllAsRead() {
 
   return useMutation({
     mutationFn: () => notificationApi.markAllAsRead(),
-    onSuccess: () => {
+    onMutate: async () => {
+      const now = new Date().toISOString();
+      queryClient.setQueryData<NotificationListResult>(
+        ['customer-notifications', 30],
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            notifications: old.notifications.map((n) => ({ ...n, readAt: n.readAt ?? now })),
+            unreadCount: 0,
+          };
+        },
+      );
+      queryClient.setQueryData<number>(['customer-notifications-unread'], 0);
+    },
+    onError: () => {
       queryClient.invalidateQueries({ queryKey: ['customer-notifications'] });
       queryClient.invalidateQueries({ queryKey: ['customer-notifications-unread'] });
     },

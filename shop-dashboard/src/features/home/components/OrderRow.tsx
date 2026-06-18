@@ -42,6 +42,7 @@ import { useShop } from '@/src/features/auth/hooks/useShop';
 import { cn } from '@/lib/utils';
 import { useIsMounted } from '@/src/hooks/useIsMounted';
 import { useRouter } from 'next/navigation';
+import { OrderSlaTimer } from '@/src/features/orders/components/OrderSlaTimer';
 
 interface OrderRowProps {
   order: Order;
@@ -119,9 +120,10 @@ export function OrderRow({ order, onStatusChange, onViewDetails, isUpdating = fa
       </TableCell>
 
       <TableCell className="whitespace-nowrap text-left">
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-1">
           <span className="text-xs font-black text-foreground">{order.time}</span>
           <span className="text-[10px] font-medium text-muted-foreground">{order.date}</span>
+          <OrderSlaTimer createdAt={order.createdAt} date={order.date} time={order.time} status={order.status} />
         </div>
       </TableCell>
 

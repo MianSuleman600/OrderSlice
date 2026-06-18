@@ -1,4 +1,4 @@
-const CACHE_NAME = 'orderslice-v1';
+const CACHE_NAME = 'orderslice-v2';
 const STATIC_ASSETS = [
   '/',
   '/cart',
@@ -71,6 +71,10 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
+  // Only intercept same-origin requests — let cross-origin API calls (direct
+  // backend URL in dev) pass through without SW involvement.
+  if (url.origin !== self.location.origin) return;
+
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(networkFirstWithQueue(request));
   } else if (request.mode === 'navigate') {
@@ -82,12 +86,14 @@ self.addEventListener('fetch', (event) => {
 
 async function networkFirstWithQueue(request) {
   try {
-    const response = await fetch(request);
-    const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
+    const response = await fetch(request.clone());
+    if (request.method === 'GET') {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, response.clone());
+    }
     return response;
   } catch {
-    const cached = await caches.match(request);
+    const cached = request.method === 'GET' ? await caches.match(request) : null;
     if (cached) return cached;
     // Only queue order placement; other offline POSTs are handled by the app's
     // own optimistic queue (lib/offlineSync.ts).

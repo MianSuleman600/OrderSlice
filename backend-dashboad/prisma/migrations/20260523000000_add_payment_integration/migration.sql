@@ -3,6 +3,12 @@ ALTER TYPE "PaymentType" ADD VALUE IF NOT EXISTS 'stripe';
 ALTER TYPE "PaymentType" ADD VALUE IF NOT EXISTS 'jazzcash';
 ALTER TYPE "PaymentType" ADD VALUE IF NOT EXISTS 'easypaisa';
 
+-- CreateEnum (guard: will be re-created idempotently by 20260530 migration)
+DO $$ BEGIN
+  CREATE TYPE "PlanTier" AS ENUM ('basic', 'pro', 'premium', 'custom');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 -- CreateEnum
 CREATE TYPE "PaymentGatewayProvider" AS ENUM ('stripe', 'jazzcash', 'easypaisa');
 

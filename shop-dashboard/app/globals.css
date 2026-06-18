@@ -29,6 +29,7 @@
 .dark {
   --color-background: hsl(24 9% 6%);
   --color-foreground: hsl(0 0% 98%);
+  --color-primary: hsl(15 95% 62%);
   --color-primary-foreground: hsl(24 9% 6%);
   --color-secondary: hsl(45 20% 20%);
   --color-secondary-foreground: hsl(0 0% 98%);
@@ -38,10 +39,10 @@
   --color-card-foreground: hsl(0 0% 98%);
   --color-border: hsl(15 20% 20%);
   --color-muted: hsl(24 6% 15%);
-  --color-muted-foreground: hsl(0 0% 70%);
+  --color-muted-foreground: hsl(0 0% 60%);
   --color-popover: hsl(24 9% 12%);
   --color-popover-foreground: hsl(0 0% 98%);
-  --color-accent: hsl(120 60% 30%); /* dark green accent for dark mode */
+  --color-accent: hsl(120 60% 30%);
   --color-accent-foreground: hsl(0 0% 98%);
 }
 

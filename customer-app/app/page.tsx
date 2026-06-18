@@ -81,7 +81,7 @@ function HeroSection({ search, setSearch }: { search: string; setSearch: (v: str
   return (
     <section className="bg-background pt-12 pb-8 md:pt-20 md:pb-12 px-4 md:px-6">
       <div className="max-w-3xl mx-auto text-center">
-        <motion.h1 
+        <motion.h1
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
@@ -89,8 +89,8 @@ function HeroSection({ search, setSearch }: { search: string; setSearch: (v: str
         >
           Your favorite food, delivered.
         </motion.h1>
-        
-        <motion.p 
+
+        <motion.p
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, delay: 0.05 }}
@@ -99,30 +99,30 @@ function HeroSection({ search, setSearch }: { search: string; setSearch: (v: str
           Enter your location to find restaurants delivering near you.
         </motion.p>
 
-        {/* High-conversion, minimal Search Input Form */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, delay: 0.1 }}
           className="max-w-2xl mx-auto flex flex-col md:flex-row gap-2 bg-card p-1.5 rounded-[18px] border border-border/80 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-all"
         >
-          <div className="relative flex-grow flex items-center px-4 py-2 border-b md:border-b-0 md:border-r border-border/40">
-            <MapPin className="h-4 w-4 text-primary mr-3 shrink-0" />
-            <input 
-              className="w-full border-none bg-transparent text-[14px] md:text-[15px] font-medium focus:outline-none focus:ring-0 placeholder:text-muted-foreground/60 text-foreground cursor-pointer" 
-              placeholder="Enter delivery address" 
-              type="text" 
-              readOnly
-              value={location?.area || location?.city || "Lahore, PK"}
-              onClick={() => setShowPrompt(true)}
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowPrompt(true)}
+            aria-label="Change delivery location"
+            className="relative flex-grow flex items-center gap-3 px-4 py-2 border-b md:border-b-0 md:border-r border-border/40 text-left group min-w-0"
+          >
+            <MapPin className="h-4 w-4 text-primary shrink-0" />
+            <span className="truncate text-[14px] md:text-[15px] font-medium text-foreground group-hover:text-primary transition-colors">
+              {location?.area || location?.city || 'Lahore, PK'}
+            </span>
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0 ml-auto" />
+          </button>
           <div className="relative flex-grow flex items-center px-4 py-2">
             <Search className="h-4 w-4 text-muted-foreground mr-3 shrink-0" />
-            <input 
-              className="w-full border-none bg-transparent text-[14px] md:text-[15px] font-medium focus:outline-none focus:ring-0 placeholder:text-muted-foreground/60 text-foreground" 
-              placeholder="Search restaurants or cuisines..." 
-              type="text" 
+            <input
+              className="w-full border-none bg-transparent text-[14px] md:text-[15px] font-medium focus:outline-none focus:ring-0 placeholder:text-muted-foreground/60 text-foreground"
+              placeholder="Search restaurants or cuisines..."
+              type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -149,30 +149,35 @@ function CuisineChips({
 }) {
   return (
     <section className="pt-2 pb-8 px-4 md:px-6 max-w-5xl mx-auto border-b border-border/30">
-      <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x md:flex-wrap md:justify-center">
-        {filters.map((f) => {
-          const isActive = active === f.id;
-          const Icon = f.icon;
-          return (
-            <button
-              key={f.id}
-              onClick={() => onSelect(f.id)}
-              className={`group snap-start flex items-center gap-2 px-5 py-2.5 rounded-full whitespace-nowrap transition-all border outline-none ${
-                isActive
-                  ? 'bg-foreground border-foreground text-background shadow-md'
-                  : 'bg-card border-border/60 text-muted-foreground hover:border-border hover:bg-muted/80 hover:text-foreground'
-              }`}
-            >
-              <Icon 
-                className={`h-4 w-4 transition-colors ${isActive ? 'text-background' : 'text-muted-foreground group-hover:text-foreground'}`} 
-                strokeWidth={isActive ? 2.5 : 2} 
-              />
-              <span className="text-[13px] md:text-[14px] font-semibold tracking-tight">
-                {f.label}
-              </span>
-            </button>
-          );
-        })}
+      <div className="relative">
+        {/* Right-fade gradient — scroll affordance on mobile */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-background to-transparent z-10 md:hidden" />
+        <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x md:flex-wrap md:justify-center">
+          {filters.map((f) => {
+            const isActive = active === f.id;
+            const Icon = f.icon;
+            return (
+              <button
+                key={f.id}
+                onClick={() => onSelect(f.id)}
+                aria-pressed={isActive}
+                className={`group snap-start flex items-center gap-2 px-5 py-2.5 rounded-full whitespace-nowrap transition-all border outline-none ${
+                  isActive
+                    ? 'bg-foreground border-foreground text-background shadow-md'
+                    : 'bg-card border-border/60 text-muted-foreground hover:border-border hover:bg-muted/80 hover:text-foreground'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 transition-colors ${isActive ? 'text-background' : 'text-muted-foreground group-hover:text-foreground'}`}
+                  strokeWidth={isActive ? 2.5 : 2}
+                />
+                <span className="text-[13px] md:text-[14px] font-semibold tracking-tight">
+                  {f.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
@@ -243,9 +248,7 @@ function ShopsSection({
       {!isLoading && shops.length === 0 && (
         <div className="rounded-2xl bg-muted/30 p-10 text-center border border-border/40 mt-4">
           <p className="font-bold text-foreground text-[16px]">No shops found</p>
-          <p className="mt-2 text-[14px] text-muted-foreground">
-            Try a different category or search term.
-          </p>
+          <p className="mt-2 text-[14px] text-muted-foreground">Try a different category or search term.</p>
         </div>
       )}
     </section>
@@ -258,7 +261,6 @@ export default function HomePageClient() {
   const [search, setSearch] = useState('');
   const [activeCuisine, setActiveCuisine] = useState('all');
   const deferredSearch = useDeferredValue(search);
-
   const shopsRef = useRef<HTMLDivElement>(null);
 
   const shopQuery = useQuery({

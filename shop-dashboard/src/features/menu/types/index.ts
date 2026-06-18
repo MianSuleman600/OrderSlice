@@ -53,6 +53,28 @@ export interface ItemImage {
   displayOrder: number;
 }
 
+export interface ModifierOption {
+  id:              string;
+  name:            string;
+  priceAdjustment: number;
+  isDefault:       boolean;
+  isAvailable:     boolean;
+  sortOrder:       number;
+}
+
+export interface ModifierGroup {
+  id:          string;
+  menuItemId:  string;
+  name:        string;
+  description: string | null;
+  isRequired:  boolean;
+  minSelect:   number;
+  maxSelect:   number;
+  sortOrder:   number;
+  isActive:    boolean;
+  options:     ModifierOption[];
+}
+
 export interface MenuItem {
   id: string;
   shopId: string;
@@ -83,6 +105,7 @@ export interface MenuItem {
   availableDelivery?: boolean;
   rating?: number | null;
   orderCount?: number;
+  category?: { id: string; name: string } | null;
   variants?: ItemVariant[];
   images?: ItemImage[];
   recipe?: MenuRecipeDraft;

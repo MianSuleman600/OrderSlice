@@ -2,9 +2,10 @@
 
 import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
+import toast from 'react-hot-toast';
 import {
   AlertCircle, ArrowLeft, CheckCircle2, ChevronRight, Clock, CreditCard, FileText,
-  MapPin, Minus, Package, Plus, ShoppingBag, Smartphone, Store, Trash2, X, Wallet, Landmark,
+  MapPin, Minus, Package, Plus, ShoppingBag, Smartphone, Store, Trash2, X, Wallet, Landmark, Undo2,
 } from 'lucide-react';
 import { useCart } from '@/src/providers/CartContext';
 import { useAddresses } from '@/features/profile/hooks/useAddresses';
@@ -13,11 +14,13 @@ import { useLoyaltyBalance } from '@/features/loyalty/hooks/useLoyalty';
 import type { OrderType, PaymentType } from '@/features/orders/types';
 import TablePicker from '@/features/tables/components/TablePicker';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import EmptyState from '@/src/components/EmptyState';
 import { cn, formatCurrency } from '@/lib/utils';
 import apiClient from '@/lib/apiClient';
+import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
@@ -27,14 +30,19 @@ const ORDER_TYPES: { key: OrderType; label: string; caption: string; icon: typeo
   { key: 'dine_in', label: 'Dine In', caption: 'Eat at the restaurant', icon: Clock },
 ];
 
-const PAYMENT_BRAND: Record<string, { label: string; caption: string; icon: typeof CreditCard; activeBg: string; activeBorder: string; activeText: string; badgeBg: string; badgeText: string }> = {
+// Dark-mode-safe brand colours: use /10 alpha tints + explicit dark: variants
+const PAYMENT_BRAND: Record<string, {
+  label: string; caption: string; icon: typeof CreditCard;
+  activeBg: string; activeBorder: string; activeText: string;
+  badgeBg: string; badgeText: string;
+}> = {
   cash: {
     label: 'Cash on Delivery',
     caption: 'Pay when you receive',
     icon: Wallet,
-    activeBg: 'bg-amber-50',
+    activeBg: 'bg-amber-500/10 dark:bg-amber-400/10',
     activeBorder: 'border-amber-500',
-    activeText: 'text-amber-700',
+    activeText: 'text-amber-700 dark:text-amber-400',
     badgeBg: 'bg-amber-500',
     badgeText: 'text-white',
   },
@@ -42,9 +50,9 @@ const PAYMENT_BRAND: Record<string, { label: string; caption: string; icon: type
     label: 'JazzCash',
     caption: 'Pay with JazzCash wallet',
     icon: Landmark,
-    activeBg: 'bg-red-50',
+    activeBg: 'bg-red-500/10 dark:bg-red-400/10',
     activeBorder: 'border-red-500',
-    activeText: 'text-red-700',
+    activeText: 'text-red-700 dark:text-red-400',
     badgeBg: 'bg-red-500',
     badgeText: 'text-white',
   },
@@ -52,9 +60,9 @@ const PAYMENT_BRAND: Record<string, { label: string; caption: string; icon: type
     label: 'EasyPaisa',
     caption: 'Pay with EasyPaisa account',
     icon: Landmark,
-    activeBg: 'bg-green-50',
+    activeBg: 'bg-green-500/10 dark:bg-green-400/10',
     activeBorder: 'border-green-500',
-    activeText: 'text-green-700',
+    activeText: 'text-green-700 dark:text-green-400',
     badgeBg: 'bg-green-500',
     badgeText: 'text-white',
   },
@@ -100,51 +108,100 @@ type CartItemType = {
 };
 
 function CartItemRow({ item, onUpdateQty, onRemove, isUpdating }: {
-  item: CartItemType; onUpdateQty: (id: string, qty: number) => void; onRemove: (id: string) => void; isUpdating?: boolean;
+  item: CartItemType;
+  onUpdateQty: (id: string, qty: number) => void;
+  onRemove: (id: string) => void;
+  isUpdating?: boolean;
 }) {
-  // Optimistic items added while a server response is in flight have no
-  // authoritative price/name yet (server prices everything). Render a
-  // placeholder until the cart refetch fills in the real values.
   const isPending = item.unitPrice === '' || item.unitPrice == null;
   const lineTotal = Number(item.unitPrice) * item.quantity;
 
+  // Undo state — when qty reaches 1 and user taps "−", we delay deletion 3 s
+  const [pendingRemove, setPendingRemove] = useState(false);
+  const removeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearRemoveTimer = () => {
+    if (removeTimer.current) {
+      clearTimeout(removeTimer.current);
+      removeTimer.current = null;
+    }
+  };
+
+  // Clean up on unmount
+  useEffect(() => () => clearRemoveTimer(), []);
+
+  const handleDecrement = () => {
+    if (item.quantity > 1) {
+      onUpdateQty(item.id, item.quantity - 1);
+      return;
+    }
+    // qty === 1 → start pending-remove countdown
+    setPendingRemove(true);
+    removeTimer.current = setTimeout(() => {
+      onRemove(item.id);
+    }, 3000);
+  };
+
+  const handleUndo = () => {
+    clearRemoveTimer();
+    setPendingRemove(false);
+  };
+
+  if (pendingRemove) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3">
+        <p className="text-sm font-medium text-foreground">
+          <span className="font-semibold">{item.name}</span> removed
+        </p>
+        <button
+          type="button"
+          onClick={handleUndo}
+          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground transition hover:bg-muted"
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+          Undo
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className={cn('rounded-xl border border-neutral-100 bg-white p-4 transition-opacity', (isUpdating || isPending) && 'opacity-60')}>
+    <div className={cn('rounded-xl border border-border bg-card p-4 transition-opacity', (isUpdating || isPending) && 'opacity-60')}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-neutral-900">{item.name || 'Adding…'}</p>
+          <p className="text-sm font-semibold text-foreground">{item.name || 'Adding…'}</p>
           {item.sizeName && (
-            <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-neutral-400">{item.sizeName}</p>
+            <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.sizeName}</p>
           )}
           {item.notes && (
-            <p className="mt-1 text-xs text-neutral-400 line-clamp-2">{item.notes}</p>
+            <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{item.notes}</p>
           )}
-          <p className="mt-1 text-xs text-neutral-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             {isPending ? '—' : `Rs. ${Number(item.unitPrice).toLocaleString()} each`}
           </p>
         </div>
-        <p className="shrink-0 text-sm font-bold text-neutral-900">
+        <p className="shrink-0 text-sm font-bold text-foreground">
           {isPending ? '—' : `Rs. ${lineTotal.toLocaleString()}`}
         </p>
       </div>
 
       <div className="mt-3 flex items-center justify-between">
-        <div className="flex items-center gap-1 rounded-lg border border-neutral-100 bg-neutral-50 p-0.5">
+        <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
           <button
             type="button"
-            onClick={() => onRemove(item.id)}
+            onClick={handleDecrement}
             aria-label={item.quantity === 1 ? `Remove ${item.name}` : `Decrease quantity`}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white hover:text-red-500"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition hover:bg-card hover:text-destructive"
           >
             {item.quantity === 1 ? <Trash2 className="h-3.5 w-3.5" /> : <Minus className="h-3.5 w-3.5" />}
           </button>
-          <span className="flex h-11 w-11 items-center justify-center text-sm font-bold text-neutral-800">{item.quantity}</span>
+          <span className="flex h-11 w-11 items-center justify-center text-sm font-bold text-foreground">{item.quantity}</span>
           <button
             type="button"
             onClick={() => onUpdateQty(item.id, item.quantity + 1)}
             disabled={item.quantity >= 20}
             aria-label={`Increase quantity of ${item.name}`}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white hover:text-neutral-700 disabled:opacity-30"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition hover:bg-card hover:text-foreground disabled:opacity-30"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -154,17 +211,19 @@ function CartItemRow({ item, onUpdateQty, onRemove, isUpdating }: {
   );
 }
 
-// ─── Main Page ─────────────────────────────────────────────────────────────────
+// ─── Skeleton ──────────────────────────────────────────────────────────────────
 
 function CartSkeleton() {
   return (
     <div className="space-y-3">
       {[1, 2, 3].map((i) => (
-        <div key={i} className="h-24 animate-pulse rounded-xl bg-neutral-100" />
+        <div key={i} className="h-24 animate-pulse rounded-xl bg-muted" />
       ))}
     </div>
   );
 }
+
+// ─── Main CartContent ──────────────────────────────────────────────────────────
 
 function CartContent() {
   const {
@@ -173,7 +232,9 @@ function CartContent() {
   const { data: addresses } = useAddresses();
   const placeOrder = usePlaceOrder();
 
+  const isOnline = useOnlineStatus();
   const [showCheckout, setShowCheckout] = useState(false);
+  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>('delivery');
   const [paymentType, setPaymentType] = useState<PaymentType>('cash');
   const [selectedAddress, setSelectedAddress] = useState('');
@@ -200,12 +261,9 @@ function CartContent() {
   const computedPlatformFee = 0;
   const computedTotal = cartTotal + computedDeliveryFee + computedTax + computedPlatformFee;
 
-  // ── Loyalty redemption ──────────────────────────────────────────────────────
   const { data: loyalty } = useLoyaltyBalance(cart?.shop?.id);
   const [usePoints, setUsePoints] = useState(false);
 
-  // Mirror the backend cap: never redeem below the threshold, nor more than the
-  // order can absorb. The server is authoritative and re-applies this on place.
   const loyaltyRedeem = useMemo(() => {
     const cfg = loyalty?.config;
     if (!loyalty || !cfg?.enabled || cfg.pointValue <= 0) return null;
@@ -225,7 +283,6 @@ function CartContent() {
     [cart?.shop?.settings?.enabledPaymentMethods, gatewayAvailability],
   );
 
-  // Fetch gateway availability for the shop
   useEffect(() => {
     if (!cart?.shop?.id) return;
     let cancelled = false;
@@ -260,9 +317,14 @@ function CartContent() {
   }, [orderType]);
 
   const needsMobile = paymentType === 'jazzcash' || paymentType === 'easypaisa';
-  const checkoutDisabled = belowMin || !cart?.shop?.isAcceptingOrders || placeOrder.isPending || (orderType === 'delivery' && !resolvedAddressId) || (orderType === 'dine_in' && !selectedTable) || (needsMobile && !customerMobile.trim());
-
-  // ── Handlers ────────────────────────────────────────────────────────────────
+  const checkoutDisabled =
+    belowMin ||
+    !cart?.shop?.isAcceptingOrders ||
+    placeOrder.isPending ||
+    !isOnline ||
+    (orderType === 'delivery' && !resolvedAddressId) ||
+    (orderType === 'dine_in' && !selectedTable) ||
+    (needsMobile && !customerMobile.trim());
 
   const handleShowCheckout = useCallback(() => {
     setShowCheckout(true);
@@ -275,30 +337,51 @@ function CartContent() {
 
   const handlePlaceOrder = useCallback(() => {
     if (!cart || checkoutDisabled) return;
+    setShowConfirmDialog(true);
+  }, [cart, checkoutDisabled]);
+
+  const handleConfirmOrder = useCallback(() => {
+    if (!cart || checkoutDisabled) return;
+    setShowConfirmDialog(false);
     placeOrder.mutate({
       orderType, paymentType,
       addressId: orderType === 'delivery' ? resolvedAddressId || undefined : undefined,
       tableNumber: orderType === 'dine_in' && selectedTable ? selectedTable : undefined,
       notes: orderNotes.trim() || undefined,
       customerMobile: customerMobile.trim() || undefined,
-      redeemPoints: usePoints && loyaltyRedeem ? loyaltyRedeem.balance : undefined,
+      redeemPoints: usePoints && loyaltyRedeem ? loyaltyRedeem.effectivePoints : undefined,
     });
-  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, customerMobile, placeOrder, usePoints, loyaltyRedeem]);
+  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, customerMobile, placeOrder, usePoints, loyaltyRedeem, selectedTable]);
 
   return (
-    <div className="min-h-screen bg-neutral-50">
+    <div className="min-h-screen bg-background">
       <CustomerNavbar />
 
       <main className="mx-auto w-full max-w-3xl px-4 pb-36 pt-4 sm:px-6">
+
+        {/* Offline banner */}
+        {!isOnline && (
+          <div role="alert" className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            You&apos;re offline — order cannot be placed until your connection is restored.
+          </div>
+        )}
+
         {/* Header */}
         <div className="mb-5 flex items-center gap-3">
-          <Link href="/" className="flex h-11 w-11 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-500 shadow-sm transition hover:text-neutral-800" aria-label="Back to shops">
+          <Link
+            href="/"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition hover:text-foreground"
+            aria-label="Back to shops"
+          >
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-neutral-900">Your Cart</h1>
+            <h1 className="text-xl font-bold text-foreground">Your Cart</h1>
             {cartCount > 0 && (
-              <p className="text-sm text-neutral-500">{cartCount} item{cartCount !== 1 ? 's' : ''} · Rs. {cartTotal.toLocaleString()}</p>
+              <p className="text-sm text-muted-foreground">
+                {cartCount} item{cartCount !== 1 ? 's' : ''} · Rs. {cartTotal.toLocaleString()}
+              </p>
             )}
           </div>
         </div>
@@ -311,7 +394,7 @@ function CartContent() {
             title="Your cart is empty"
             description="Browse shops and add something delicious before checkout."
             action={
-              <Link href="/" className="inline-flex items-center gap-2 rounded-full bg-orange-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600">
+              <Link href="/" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90">
                 Browse shops
               </Link>
             }
@@ -319,24 +402,24 @@ function CartContent() {
         ) : (
           <>
             {/* Shop info */}
-            <div className="mb-4 flex items-center justify-between rounded-xl border border-neutral-100 bg-white px-4 py-3 shadow-sm">
+            <div className="mb-4 flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50">
-                  <Store className="h-5 w-5 text-orange-500" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+                  <Store className="h-5 w-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-neutral-900">{cart.shop?.profile?.shopName}</p>
-                  <p className={cn('text-xs font-medium', cart.shop?.isAcceptingOrders ? 'text-green-600' : 'text-red-500')}>
+                  <p className="text-sm font-bold text-foreground">{cart.shop?.profile?.shopName}</p>
+                  <p className={cn('text-xs font-medium', cart.shop?.isAcceptingOrders ? 'text-green-600 dark:text-green-400' : 'text-destructive')}>
                     {cart.shop?.isAcceptingOrders ? 'Accepting orders' : 'Not accepting orders'}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button onClick={handleClearCart}
-                  className="flex items-center gap-1 rounded-lg border border-red-100 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-500 transition hover:bg-red-100">
-                  <Trash2 className="h-3.5 w-3.5" />Clear
-                </button>
-              </div>
+              <button
+                onClick={handleClearCart}
+                className="flex items-center gap-1 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive transition hover:bg-destructive/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Clear
+              </button>
             </div>
 
             {/* Cart items */}
@@ -346,107 +429,146 @@ function CartContent() {
               ))}
             </div>
 
-            {/* Prep time */}
+            {/* Estimated time */}
             {cart.shop?.settings?.avgPrepTimeMins && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-neutral-100 bg-white px-4 py-3 shadow-sm">
-                <Clock className="h-4 w-4 text-orange-400" />
-                <span className="text-sm font-medium text-neutral-600">
-                  Est. {cart.shop.settings.avgPrepTimeMins} min prep time
+              <div className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
+                <Clock className="h-4 w-4 text-primary/70" />
+                <span className="text-sm font-medium text-muted-foreground">
+                  {orderType === 'delivery' ? (
+                    <>
+                      Est. delivery in{' '}
+                      <span className="font-semibold text-foreground">
+                        {cart.shop.settings.avgPrepTimeMins + 20}–{cart.shop.settings.avgPrepTimeMins + 35} min
+                      </span>
+                      <span className="ml-1 text-xs text-muted-foreground/70">
+                        ({cart.shop.settings.avgPrepTimeMins} min prep + ~20–35 min delivery)
+                      </span>
+                    </>
+                  ) : orderType === 'takeaway' ? (
+                    <>
+                      Ready for pickup in{' '}
+                      <span className="font-semibold text-foreground">
+                        {cart.shop.settings.avgPrepTimeMins}–{cart.shop.settings.avgPrepTimeMins + 10} min
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Est. <span className="font-semibold text-foreground">{cart.shop.settings.avgPrepTimeMins} min</span> prep time
+                    </>
+                  )}
                 </span>
               </div>
             )}
 
             {/* Order Summary */}
-            <div className="mb-4 space-y-2 rounded-xl border border-neutral-100 bg-white px-4 py-3 shadow-sm">
+            <div className="mb-4 space-y-2 rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-sm text-neutral-500">Subtotal ({cartCount} item{cartCount !== 1 ? 's' : ''})</span>
-                <span className="text-sm font-semibold text-neutral-900">Rs. {cartTotal.toLocaleString()}</span>
+                <span className="text-sm text-muted-foreground">Subtotal ({cartCount} item{cartCount !== 1 ? 's' : ''})</span>
+                <span className="text-sm font-semibold text-foreground">Rs. {cartTotal.toLocaleString()}</span>
               </div>
               {deliveryFeeSetting > 0 && (orderType === 'delivery' || orderType === 'online') && (
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-neutral-500">
+                  <span className="text-sm text-muted-foreground">
                     Delivery Fee
                     {freeDeliveryMin > 0 && cartTotal >= freeDeliveryMin ? (
-                      <span className="ml-1.5 rounded bg-green-50 px-1.5 py-0.5 text-[10px] font-medium text-green-600">FREE</span>
+                      <span className="ml-1.5 rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400">FREE</span>
                     ) : freeDeliveryMin > 0 ? (
-                      <span className="ml-1.5 text-[10px] text-neutral-400">Free above Rs. {freeDeliveryMin.toLocaleString()}</span>
+                      <span className="ml-1.5 text-[10px] text-muted-foreground/70">Free above Rs. {freeDeliveryMin.toLocaleString()}</span>
                     ) : null}
                   </span>
-                  <span className="text-sm font-semibold text-neutral-900">
-                    {computedDeliveryFee === 0 ? <span className="text-green-600">Free</span> : `Rs. ${computedDeliveryFee.toLocaleString()}`}
+                  <span className="text-sm font-semibold text-foreground">
+                    {computedDeliveryFee === 0
+                      ? <span className="text-green-600 dark:text-green-400">Free</span>
+                      : `Rs. ${computedDeliveryFee.toLocaleString()}`}
                   </span>
                 </div>
               )}
               {taxRate > 0 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-neutral-500">Tax ({(taxRate * 100).toFixed(0)}%)</span>
-                  <span className="text-sm font-semibold text-neutral-900">Rs. {computedTax.toLocaleString()}</span>
+                  <span className="text-sm text-muted-foreground">Tax ({(taxRate * 100).toFixed(0)}%)</span>
+                  <span className="text-sm font-semibold text-foreground">Rs. {computedTax.toLocaleString()}</span>
                 </div>
               )}
               <div className="flex items-center justify-between">
-                <span className="text-sm text-neutral-500">Platform Fee</span>
-                <span className="text-sm font-semibold text-neutral-900">Rs. {computedPlatformFee.toLocaleString()}</span>
+                <span className="text-sm text-muted-foreground">Platform Fee</span>
+                <span className="text-sm font-semibold text-foreground">Rs. {computedPlatformFee.toLocaleString()}</span>
               </div>
 
-              {/* Loyalty points redemption */}
+              {/* Loyalty points */}
               {loyaltyRedeem && (
                 <>
-                  <hr className="border-neutral-100" />
+                  <hr className="border-border" />
                   <button
                     type="button"
                     onClick={() => setUsePoints((v) => !v)}
                     className={cn(
                       'flex w-full items-center justify-between rounded-xl border px-3 py-2.5 transition',
-                      usePoints ? 'border-emerald-300 bg-emerald-50' : 'border-neutral-200 bg-neutral-50 hover:bg-neutral-100',
+                      usePoints
+                        ? 'border-emerald-500 bg-emerald-500/10'
+                        : 'border-border bg-muted/30 hover:bg-muted/50',
                     )}
                   >
                     <span className="flex items-center gap-2 text-left">
-                      <span className={cn('flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold', usePoints ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-neutral-300 text-transparent')}>✓</span>
+                      <span className={cn(
+                        'flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold',
+                        usePoints ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-border text-transparent',
+                      )}>✓</span>
                       <span>
-                        <span className="block text-sm font-semibold text-neutral-900">Use {loyaltyRedeem.effectivePoints.toLocaleString()} points</span>
-                        <span className="block text-[11px] text-neutral-500">You have {loyaltyRedeem.balance.toLocaleString()} points</span>
+                        <span className="block text-sm font-semibold text-foreground">Use {loyaltyRedeem.effectivePoints.toLocaleString()} points</span>
+                        <span className="block text-[11px] text-muted-foreground">You have {loyaltyRedeem.balance.toLocaleString()} points</span>
                       </span>
                     </span>
-                    <span className="text-sm font-bold text-emerald-600">− Rs. {loyaltyRedeem.discount.toLocaleString()}</span>
+                    <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">− Rs. {loyaltyRedeem.discount.toLocaleString()}</span>
                   </button>
                 </>
               )}
               {appliedLoyaltyDiscount > 0 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-emerald-600">Loyalty discount</span>
-                  <span className="text-sm font-semibold text-emerald-600">− Rs. {appliedLoyaltyDiscount.toLocaleString()}</span>
+                  <span className="text-sm text-emerald-600 dark:text-emerald-400">Loyalty discount</span>
+                  <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">− Rs. {appliedLoyaltyDiscount.toLocaleString()}</span>
                 </div>
               )}
 
-              <hr className="border-neutral-100" />
+              <hr className="border-border" />
               <div className="flex items-center justify-between">
-                <span className="text-base font-bold text-neutral-900">Total</span>
-                <span className="text-lg font-bold text-orange-500">Rs. {finalTotal.toLocaleString()}</span>
+                <span className="text-base font-bold text-foreground">Total</span>
+                <span className="text-lg font-bold text-primary">Rs. {finalTotal.toLocaleString()}</span>
               </div>
             </div>
 
             {/* Below-minimum warning */}
             {shortfall > 0 && (
-              <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3">
+              <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                <p className="text-sm font-medium text-amber-700">Add Rs. {shortfall.toLocaleString()} more to reach the minimum order.</p>
+                <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
+                  Add Rs. {shortfall.toLocaleString()} more to reach the minimum order.
+                </p>
               </div>
             )}
 
             {/* Checkout trigger */}
             {!showCheckout ? (
-              <button onClick={handleShowCheckout} disabled={belowMin || !cart.shop?.isAcceptingOrders}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600 disabled:opacity-50">
+              <button
+                onClick={handleShowCheckout}
+                disabled={belowMin || !cart.shop?.isAcceptingOrders}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 disabled:opacity-50"
+              >
                 Proceed to Checkout <ChevronRight className="h-4 w-4" />
               </button>
             ) : (
-              <div ref={checkoutSectionRef} className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
+              <div ref={checkoutSectionRef} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+
+                {/* Checkout header */}
                 <div className="mb-5 flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-semibold text-neutral-400 uppercase tracking-wide">Complete Order</p>
-                    <h2 className="text-base font-bold text-neutral-900">Confirm details</h2>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Complete Order</p>
+                    <h2 className="text-base font-bold text-foreground">Confirm details</h2>
                   </div>
-                  <button onClick={() => setShowCheckout(false)} className="flex h-11 w-11 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100" aria-label="Close checkout">
+                  <button
+                    onClick={() => setShowCheckout(false)}
+                    className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted"
+                    aria-label="Close checkout"
+                  >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -454,49 +576,52 @@ function CartContent() {
                 {/* Step indicator */}
                 <div className="mb-5 flex items-center gap-2" role="progressbar" aria-label="Checkout progress" aria-valuenow={3} aria-valuemin={1} aria-valuemax={4}>
                   {['Cart', 'Details', 'Payment', 'Confirm'].map((step, idx) => (
-                    <div key={step} className="flex items-center gap-2 flex-1">
-                      <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-                        idx < 3 ? 'bg-orange-500 text-white' : 'bg-neutral-100 text-neutral-400'
-                      }`}>
+                    <div key={step} className="flex flex-1 items-center gap-2">
+                      <div className={cn(
+                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                        idx < 3 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                      )}>
                         {idx < 3 ? '✓' : idx + 1}
                       </div>
-                      <span className={`text-[10px] font-semibold uppercase tracking-wide ${
-                        idx < 3 ? 'text-orange-600' : 'text-neutral-400'
-                      }`}>
+                      <span className={cn('text-[10px] font-semibold uppercase tracking-wide', idx < 3 ? 'text-primary' : 'text-muted-foreground')}>
                         {step}
                       </span>
-                      {idx < 3 && <div className="flex-1 h-px bg-orange-200" />}
+                      {idx < 3 && <div className="h-px flex-1 bg-primary/30" />}
                     </div>
                   ))}
                 </div>
 
                 {/* Order Type */}
                 <div className="mb-5">
-                  <label className="mb-2 block text-xs font-semibold text-neutral-500 uppercase tracking-wide">Order Type</label>
+                  <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Order Type</label>
                   <div className="grid grid-cols-3 gap-2">
                     {ORDER_TYPES.map((type) => {
                       const Icon = type.icon;
                       const active = orderType === type.key;
                       return (
-                        <button key={type.key} onClick={() => setOrderType(type.key)} aria-pressed={active}
+                        <button
+                          key={type.key}
+                          onClick={() => setOrderType(type.key)}
+                          aria-pressed={active}
                           className={cn(
                             'flex flex-col items-center gap-1.5 rounded-xl border-2 p-3 text-center transition-all',
-                            active ? 'border-orange-500 bg-orange-50' : 'border-neutral-100 bg-white hover:border-orange-200',
-                          )}>
-                          <Icon className={cn('h-5 w-5', active ? 'text-orange-500' : 'text-neutral-400')} />
-                          <span className={cn('text-xs font-bold', active ? 'text-orange-700' : 'text-neutral-700')}>{type.label}</span>
-                          <span className="text-[10px] leading-tight text-neutral-400">{type.caption}</span>
+                            active ? 'border-primary bg-primary/10' : 'border-border bg-background hover:border-primary/40',
+                          )}
+                        >
+                          <Icon className={cn('h-5 w-5', active ? 'text-primary' : 'text-muted-foreground')} />
+                          <span className={cn('text-xs font-bold', active ? 'text-primary' : 'text-foreground')}>{type.label}</span>
+                          <span className="text-[10px] leading-tight text-muted-foreground">{type.caption}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Dine-in Table Selection */}
+                {/* Dine-in Table */}
                 {orderType === 'dine_in' && (
                   <div className="mb-5">
-                    <label className="mb-2 block text-xs font-semibold text-neutral-500 uppercase tracking-wide">
-                      🍽️ Select a Table
+                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Select a Table
                     </label>
                     <TablePicker
                       shopId={cart.shop?.id ?? ''}
@@ -510,80 +635,91 @@ function CartContent() {
                 {/* Delivery Address */}
                 {orderType === 'delivery' && (
                   <div className="mb-5">
-                    <label className="mb-2 block text-xs font-semibold text-neutral-500 uppercase tracking-wide">Delivery Address</label>
+                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Delivery Address</label>
                     {addresses && addresses.length > 0 ? (
                       <div className="space-y-2">
                         {addresses.map((address) => {
                           const active = resolvedAddressId === address.id;
                           return (
-                            <button key={address.id} onClick={() => setSelectedAddress(address.id)} aria-pressed={active}
+                            <button
+                              key={address.id}
+                              onClick={() => setSelectedAddress(address.id)}
+                              aria-pressed={active}
                               className={cn(
                                 'w-full rounded-xl border-2 p-3.5 text-left transition-all',
-                                active ? 'border-orange-500 bg-orange-50' : 'border-neutral-100 bg-white hover:border-orange-200',
-                              )}>
+                                active ? 'border-primary bg-primary/10' : 'border-border bg-background hover:border-primary/40',
+                              )}
+                            >
                               <div className="flex items-start justify-between gap-3">
                                 <div>
-                                  <p className={cn('text-sm font-bold', active ? 'text-orange-700' : 'text-neutral-800')}>
-                                    {address.label} {address.isDefault && <span className="ml-1 text-xs font-normal text-neutral-400">Default</span>}
+                                  <p className={cn('text-sm font-bold', active ? 'text-primary' : 'text-foreground')}>
+                                    {address.label}{' '}
+                                    {address.isDefault && (
+                                      <span className="ml-1 text-xs font-normal text-muted-foreground">Default</span>
+                                    )}
                                   </p>
-                                  <p className="mt-0.5 text-xs text-neutral-500">{address.addressLine1}, {address.city}</p>
+                                  <p className="mt-0.5 text-xs text-muted-foreground">{address.addressLine1}, {address.city}</p>
                                 </div>
-                                {active && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />}
+                                {active && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
                               </div>
                             </button>
                           );
                         })}
                       </div>
                     ) : (
-                      <Link href="/profile"
-                        className="flex items-center justify-between rounded-xl border border-dashed border-orange-200 bg-orange-50 p-4 transition hover:bg-orange-100">
+                      <Link
+                        href="/profile"
+                        className="flex items-center justify-between rounded-xl border border-dashed border-primary/30 bg-primary/5 p-4 transition hover:bg-primary/10"
+                      >
                         <div>
-                          <p className="text-sm font-semibold text-orange-700">No saved addresses</p>
-                          <p className="mt-0.5 text-xs text-orange-500">Add a delivery address to continue</p>
+                          <p className="text-sm font-semibold text-primary">No saved addresses</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">Add a delivery address to continue</p>
                         </div>
-                        <ChevronRight className="h-4 w-4 text-orange-400" />
+                        <ChevronRight className="h-4 w-4 text-primary/60" />
                       </Link>
                     )}
                   </div>
                 )}
 
-                {/* Payment */}
+                {/* Payment Method */}
                 <div className="mb-5">
-                  <label className="mb-2 block text-xs font-semibold text-neutral-500 uppercase tracking-wide">Payment Method</label>
+                  <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payment Method</label>
                   <div className="space-y-2">
                     {availablePaymentTypes.map((pt) => {
                       const active = paymentType === pt.key;
                       const brand = PAYMENT_BRAND[pt.key];
                       const Icon = brand?.icon ?? CreditCard;
                       return (
-                        <button key={pt.key} onClick={() => setPaymentType(pt.key)} aria-pressed={active}
+                        <button
+                          key={pt.key}
+                          onClick={() => setPaymentType(pt.key)}
+                          aria-pressed={active}
                           className={cn(
                             'flex w-full items-center gap-3 rounded-xl border-2 p-3.5 text-left transition-all',
-                            active ? `${brand?.activeBorder} ${brand?.activeBg}` : 'border-neutral-100 bg-white hover:border-neutral-300',
-                          )}>
+                            active ? `${brand?.activeBorder} ${brand?.activeBg}` : 'border-border bg-background hover:border-border/80',
+                          )}
+                        >
                           <div className={cn(
                             'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                            active ? `${brand?.badgeBg} ${brand?.badgeText}` : 'bg-neutral-100 text-neutral-400',
+                            active ? `${brand?.badgeBg} ${brand?.badgeText}` : 'bg-muted text-muted-foreground',
                           )}>
                             <Icon className="h-4 w-4" />
                           </div>
                           <div className="flex-1">
-                            <p className={cn('text-sm font-bold', active ? brand?.activeText : 'text-neutral-800')}>{pt.label}</p>
-                            <p className="text-xs text-neutral-400">{pt.caption}</p>
+                            <p className={cn('text-sm font-bold', active ? brand?.activeText : 'text-foreground')}>{pt.label}</p>
+                            <p className="text-xs text-muted-foreground">{pt.caption}</p>
                           </div>
-                          {active && (
-                            <CheckCircle2 className={cn('h-4 w-4 shrink-0', brand?.activeText)} />
-                          )}
+                          {active && <CheckCircle2 className={cn('h-4 w-4 shrink-0', brand?.activeText)} />}
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* Mobile number input for digital payments */}
+                  {/* Mobile number for digital payments */}
                   {(paymentType === 'jazzcash' || paymentType === 'easypaisa') && (
                     <div className="mt-3">
-                      <label htmlFor="customer-mobile" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-neutral-500 uppercase tracking-wide">
-                        <Smartphone className="h-3.5 w-3.5" /> Mobile Number <span className="text-red-400">*</span>
+                      <label htmlFor="customer-mobile" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <Smartphone className="h-3.5 w-3.5" /> Mobile Number <span className="text-destructive">*</span>
                       </label>
                       <input
                         id="customer-mobile"
@@ -592,28 +728,41 @@ function CartContent() {
                         value={customerMobile}
                         onChange={(e) => setCustomerMobile(e.target.value.replace(/\D/g, '').slice(0, 12))}
                         placeholder="03XX-XXXXXXX"
-                        className="w-full rounded-xl border border-neutral-100 bg-neutral-50 px-4 py-3 text-sm text-neutral-800 outline-none transition placeholder:text-neutral-300 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10"
+                        className="w-full rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground/50 focus:border-primary focus:bg-card focus:ring-4 focus:ring-primary/10"
                       />
-                      <p className="mt-1 text-[11px] text-neutral-400">Your JazzCash/EasyPaisa registered mobile number</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">Your JazzCash/EasyPaisa registered mobile number</p>
                     </div>
                   )}
                 </div>
 
-                {/* Notes */}
+                {/* Special Instructions */}
                 <div className="mb-5">
-                  <label htmlFor="order-notes" className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-neutral-500 uppercase tracking-wide">
-                    <FileText className="h-3.5 w-3.5" /> Special Instructions <span className="font-normal normal-case text-neutral-300">(optional)</span>
+                  <label htmlFor="order-notes" className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <FileText className="h-3.5 w-3.5" /> Special Instructions{' '}
+                    <span className="font-normal normal-case text-muted-foreground/60">(optional)</span>
                   </label>
-                  <textarea id="order-notes" value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)}
-                    placeholder="Allergy info, gate code, delivery notes…" rows={3} maxLength={400}
-                    className="w-full resize-none rounded-xl border border-neutral-100 bg-neutral-50 px-4 py-3 text-sm text-neutral-800 outline-none transition placeholder:text-neutral-300 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
+                  <textarea
+                    id="order-notes"
+                    value={orderNotes}
+                    onChange={(e) => setOrderNotes(e.target.value)}
+                    placeholder="Allergy info, gate code, delivery notes…"
+                    rows={3}
+                    maxLength={400}
+                    className="w-full resize-none rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground/50 focus:border-primary focus:bg-card focus:ring-4 focus:ring-primary/10"
+                  />
                 </div>
 
-                {/* Place order button */}
-                <button onClick={handlePlaceOrder} disabled={checkoutDisabled}
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600 disabled:opacity-50">
+                {/* Place Order */}
+                <button
+                  onClick={handlePlaceOrder}
+                  disabled={checkoutDisabled}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 disabled:opacity-50"
+                >
                   {placeOrder.isPending ? (
-                    <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> Placing order…</>
+                    <>
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground/40 border-t-primary-foreground" />
+                      Placing order…
+                    </>
                   ) : (
                     <>Place Order · Rs. {finalTotal.toLocaleString()} <ChevronRight className="h-4 w-4" /></>
                   )}
@@ -624,7 +773,65 @@ function CartContent() {
         )}
       </main>
 
+      <CustomerFooter />
       <MobileBottomNav />
+
+      {/* ── Checkout Confirmation Dialog ──────────────────────────────────── */}
+      {showConfirmDialog && (
+        <>
+          <div
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
+            onClick={() => setShowConfirmDialog(false)}
+          />
+          <div className="fixed inset-x-4 top-1/2 z-50 mx-auto max-w-sm -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-2xl">
+            <h3 className="text-base font-bold text-foreground">Confirm Your Order</h3>
+            <div className="mt-3 space-y-2 rounded-xl bg-muted/50 p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{cartCount} item{cartCount !== 1 ? 's' : ''}</span>
+                <span className="font-semibold text-foreground">Rs. {cartTotal.toLocaleString()}</span>
+              </div>
+              {computedDeliveryFee > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Delivery</span>
+                  <span className="font-semibold text-foreground">Rs. {computedDeliveryFee.toLocaleString()}</span>
+                </div>
+              )}
+              {appliedLoyaltyDiscount > 0 && (
+                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                  <span>Loyalty discount</span>
+                  <span className="font-semibold">− Rs. {appliedLoyaltyDiscount.toLocaleString()}</span>
+                </div>
+              )}
+              <div className="border-t border-border pt-2 flex justify-between">
+                <span className="font-bold text-foreground">Total</span>
+                <span className="text-lg font-black text-foreground">Rs. {finalTotal.toLocaleString()}</span>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <Package className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {orderType === 'delivery' ? 'Delivery' : orderType === 'takeaway' ? 'Takeaway' : 'Dine In'}
+                {' · '}
+                {PAYMENT_BRAND[paymentType]?.label ?? paymentType}
+              </span>
+            </div>
+            <div className="mt-4 flex gap-3">
+              <button
+                onClick={() => setShowConfirmDialog(false)}
+                className="flex-1 rounded-xl border border-border bg-muted/40 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmOrder}
+                className="flex-1 rounded-xl bg-primary py-2.5 text-sm font-bold text-white transition hover:bg-primary/90"
+              >
+                Place Order
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -48,7 +48,7 @@ class CustomerShopService {
   async getShopBySlug(slug: string) {
     const profile = await CustomerShopsRepository.findShopBySlug(slug);
 
-    if (!profile || profile.shop.status !== "active") {
+    if (!profile || !profile.shop || profile.shop.deletedAt !== null || profile.shop.status !== "active") {
       throw new AppError("Shop not found", 404);
     }
 

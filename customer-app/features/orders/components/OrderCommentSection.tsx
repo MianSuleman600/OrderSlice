@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { commentApi, type OrderComment } from '../api/commentApi';
@@ -14,16 +14,24 @@ interface OrderCommentSectionProps {
 let tempIdCounter = 0;
 
 export default function OrderCommentSection({ orderId, shopName }: OrderCommentSectionProps) {
-  const [comments, setComments] = useState<OrderComment[]>([]);
+  const [commentMap, setCommentMap] = useState<Map<string, OrderComment>>(new Map());
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const comments = useMemo(
+    () =>
+      Array.from(commentMap.values()).sort(
+        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      ),
+    [commentMap]
+  );
+
   const fetchComments = useCallback(async () => {
     try {
       const data = await commentApi.getComments(orderId);
-      setComments(data);
+      setCommentMap(new Map(data.map((c) => [c.id, c])));
     } catch {
     } finally {
       setLoading(false);
@@ -38,9 +46,11 @@ export default function OrderCommentSection({ orderId, shopName }: OrderCommentS
     const socket = connectSocket();
     const handler = (data: { comment: OrderComment }) => {
       if (data.comment.orderId === orderId) {
-        setComments((prev) => {
-          if (prev.some((c) => c.id === data.comment.id)) return prev;
-          return [...prev, data.comment];
+        setCommentMap((prev) => {
+          if (prev.has(data.comment.id)) return prev;
+          const next = new Map(prev);
+          next.set(data.comment.id, data.comment);
+          return next;
         });
       }
     };
@@ -54,7 +64,7 @@ export default function OrderCommentSection({ orderId, shopName }: OrderCommentS
     if (containerRef.current) {
       containerRef.current.scrollTop = containerRef.current.scrollHeight;
     }
-  }, [comments]);
+  }, [commentMap]);
 
   const handleSend = async () => {
     if (!message.trim() || sending) return;
@@ -70,12 +80,25 @@ export default function OrderCommentSection({ orderId, shopName }: OrderCommentS
     };
     setSending(true);
     setMessage('');
-    setComments((prev) => [...prev, optimisticComment]);
+    setCommentMap((prev) => {
+      const next = new Map(prev);
+      next.set(tempId, optimisticComment);
+      return next;
+    });
     try {
       const realComment = await commentApi.addComment(orderId, message.trim());
-      setComments((prev) => prev.map((c) => (c.id === tempId ? realComment : c)));
+      setCommentMap((prev) => {
+        const next = new Map(prev);
+        next.delete(tempId);
+        next.set(realComment.id, realComment);
+        return next;
+      });
     } catch {
-      setComments((prev) => prev.filter((c) => c.id !== tempId));
+      setCommentMap((prev) => {
+        const next = new Map(prev);
+        next.delete(tempId);
+        return next;
+      });
     } finally {
       setSending(false);
     }

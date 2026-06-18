@@ -12,6 +12,7 @@ export const CustomerShopsRepository = {
   ) {
     const where = {
       status: "active",
+      deletedAt: null,
       profile: profileFilter,
     } as Prisma.ShopWhereInput;
 
@@ -63,6 +64,7 @@ export const CustomerShopsRepository = {
           select: {
             id: true,
             status: true,
+            deletedAt: true,
             isAcceptingOrders: true,
             settings: {
               select: {
@@ -84,7 +86,7 @@ export const CustomerShopsRepository = {
 
   async findShopStatus(shopId: string) {
     return prisma.shop.findUnique({
-      where:  { id: shopId },
+      where:  { id: shopId, deletedAt: null },
       select: { status: true },
     });
   },
@@ -100,7 +102,7 @@ export const CustomerShopsRepository = {
         imageUrl: true,
         sortOrder: true,
         menuItems: {
-          where:   { isActive: true },
+          where:   { isActive: true, deletedAt: null },
           orderBy: [{ displayPriority: "desc" }, { createdAt: "desc" }],
           select: {
             id: true,
@@ -121,6 +123,30 @@ export const CustomerShopsRepository = {
                 sizeName: true,
                 sellingPrice: true,
                 originalPrice: true,
+              },
+            },
+            modifierGroups: {
+              where:   { isActive: true },
+              orderBy: { sortOrder: "asc" },
+              select: {
+                id:          true,
+                name:        true,
+                description: true,
+                isRequired:  true,
+                minSelect:   true,
+                maxSelect:   true,
+                sortOrder:   true,
+                options: {
+                  where:   { isAvailable: true },
+                  orderBy: { sortOrder: "asc" },
+                  select: {
+                    id:              true,
+                    name:            true,
+                    priceAdjustment: true,
+                    isDefault:       true,
+                    sortOrder:       true,
+                  },
+                },
               },
             },
           },

@@ -29,7 +29,7 @@ const envSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1, "SUPABASE_SERVICE_ROLE_KEY is required"),
 
   // ── Auth ──────────────────────────────────────────────────────────────────
-  JWT_SECRET: z.string().default("dev-secret-change-me"),
+  JWT_SECRET: z.string().min(1).default("dev-secret-change-me"),
 
   // ── CORS ──────────────────────────────────────────────────────────────────
   CORS_ORIGIN: z.string().default(""),
@@ -76,7 +76,7 @@ const envSchema = z.object({
   // For sandbox testing behind localhost, expose it via a tunnel (ngrok, etc.).
   PUBLIC_API_URL: z.string().optional(),
 
-  PAYMENT_ENCRYPTION_KEY: z.string().optional(),
+  PAYMENT_ENCRYPTION_KEY: z.string().min(32, "PAYMENT_ENCRYPTION_KEY is required and must be ≥32 characters. Generate one with: openssl rand -base64 32"),
 
   // ── Payouts ─────────────────────────────────────────────────────────────
   PAYOUT_MIN_THRESHOLD:    z.coerce.number().default(1000),
@@ -87,6 +87,9 @@ const envSchema = z.object({
   FIREBASE_CLIENT_EMAIL:      z.string().optional(),
   FIREBASE_PRIVATE_KEY:       z.string().optional(),
   FIREBASE_VAPID_KEY:         z.string().optional(),
+
+  // ── Monitoring ────────────────────────────────────────────────────────────────
+  SENTRY_DSN: z.string().url().optional(),
 });
 
 // ── Validate ───────────────────────────────────────────────────────────────────
@@ -107,6 +110,12 @@ if (!parsed.success) {
 }
 
 const v = parsed.data;
+
+// Production-only hard requirements that can't be encoded in Zod defaults alone.
+if (v.NODE_ENV === "production" && v.JWT_SECRET === "dev-secret-change-me") {
+  console.error("❌ JWT_SECRET must be set to a strong secret in production.");
+  process.exit(1);
+}
 
 // ── Typed config object ────────────────────────────────────────────────────────
 
@@ -175,7 +184,7 @@ export const env = {
   publicApiUrl: v.PUBLIC_API_URL || `http://localhost:${v.PORT}`,
 
   payment: {
-    encryptionKey: v.PAYMENT_ENCRYPTION_KEY || "dev-encryption-key-change-in-prod-32bytes!",
+    encryptionKey: v.PAYMENT_ENCRYPTION_KEY,
     jazzcash: {
       merchantId:     v.JAZZCASH_MERCHANT_ID,
       secretKey:      v.JAZZCASH_SECRET_KEY,
@@ -206,5 +215,10 @@ export const env = {
     privateKey:  v.FIREBASE_PRIVATE_KEY,
     vapidKey:    v.FIREBASE_VAPID_KEY,
     isConfigured: !!(v.FIREBASE_PROJECT_ID && v.FIREBASE_CLIENT_EMAIL && v.FIREBASE_PRIVATE_KEY),
+  },
+
+  monitoring: {
+    sentryDsn:     v.SENTRY_DSN,
+    isConfigured:  !!v.SENTRY_DSN,
   },
 } as const;

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '../../config/supabaseClient.js';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../lib/logger.js';
+import { getRedisClient } from '../../config/redis.js';
 
 const log = logger.child({ module: 'socket.io' });
 
@@ -19,6 +20,23 @@ export function initSocketServer(httpServer: HTTPServer) {
     },
     transports: ['websocket', 'polling'],
   });
+
+  // Redis pub/sub adapter — required for multi-instance deployments.
+  // Without this, events emitted on instance A are invisible to clients on instance B.
+  const redisClient = getRedisClient();
+  if (redisClient) {
+    import('@socket.io/redis-adapter')
+      .then(({ createAdapter }) => {
+        const subClient = redisClient.duplicate();
+        io!.adapter(createAdapter(redisClient, subClient));
+        log.info('Socket.io Redis adapter enabled (multi-instance ready)');
+      })
+      .catch(() => {
+        log.warn('Socket.io Redis adapter package not installed — run: npm i @socket.io/redis-adapter');
+      });
+  } else {
+    log.warn('Socket.io using in-memory adapter — configure Redis for multi-instance support');
+  }
 
   io.use(async (socket, next) => {
     try {
@@ -74,6 +92,10 @@ export function initSocketServer(httpServer: HTTPServer) {
 
   io.on('connection', (socket) => {
     const user = (socket as any).user;
+
+    if (user.role === 'admin') {
+      socket.join('admin');
+    }
 
     if (user.shopId) {
       socket.join(`shop:${user.shopId}`);

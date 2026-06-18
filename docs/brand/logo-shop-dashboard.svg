@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 64" fill="none">
+  <title>OrderSlice — Shop Dashboard</title>
+
+  <!--
+    Merchant / shop-owner dashboard logo.
+    Same slash icon, same wordmark — differentiated by amber "SHOPS" badge.
+    Amber #F59E0B = warmth, merchant energy, commerce.
+  -->
+
+  <!-- Slash icon block -->
+  <g transform="translate(0, 6)">
+    <rect width="52" height="52" rx="10" fill="#0D1B2A"/>
+    <!-- Main slash -->
+    <line x1="34" y1="9" x2="17" y2="43"
+      stroke="#00D4AA" stroke-width="6" stroke-linecap="round"/>
+    <!-- Shop roof accent — tiny gable above slash to hint at a storefront -->
+    <polyline points="22,13 28,8 34,13"
+      stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+      fill="none" opacity="0.85"/>
+    <!-- Accent dot -->
+    <circle cx="35" cy="10" r="2.5" fill="#00D4AA" opacity="0.35"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="66" y="38"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="26"
+    font-weight="600"
+    letter-spacing="-0.5"
+    fill="#0D1B2A">order<tspan
+      fill="#00D4AA"
+      font-weight="800">slice</tspan></text>
+
+  <!-- SHOPS badge pill -->
+  <g transform="translate(66, 44)">
+    <rect width="52" height="14" rx="7" fill="#F59E0B" opacity="0.15"/>
+    <rect width="52" height="14" rx="7" fill="none" stroke="#F59E0B" stroke-width="1" opacity="0.6"/>
+    <text x="26" y="10.5"
+      font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+      font-size="7.5"
+      font-weight="700"
+      letter-spacing="2"
+      fill="#B45309"
+      text-anchor="middle">MERCHANT</text>
+  </g>
+</svg>

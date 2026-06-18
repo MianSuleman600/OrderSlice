@@ -83,9 +83,20 @@ export const createOrderSchema = z
     }
   });
 
-export const updateOrderStatusSchema = z.object({
-  status: z.nativeEnum(OrderStatus),
-});
+export const updateOrderStatusSchema = z
+  .object({
+    status:          z.nativeEnum(OrderStatus),
+    rejectionReason: z.string().trim().max(500).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status === OrderStatus.rejected && !data.rejectionReason) {
+      ctx.addIssue({
+        code:    z.ZodIssueCode.custom,
+        path:    ["rejectionReason"],
+        message: "rejectionReason is required when rejecting an order",
+      });
+    }
+  });
 
 export const getOrdersQuerySchema = z
   .object({

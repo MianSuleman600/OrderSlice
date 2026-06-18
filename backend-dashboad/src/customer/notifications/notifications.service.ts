@@ -4,6 +4,8 @@ import { CustomerNotificationsRepository } from "./notifications.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { sendPushNotification } from "../../services/firebase-admin.js";
 import { prisma } from "../../config/prisma.js";
+import { emitNewNotification } from "../../core/realtime/notificationEmitter.js";
+import { ShopDeviceTokensRepository } from "../../features/notifications/shop-device-tokens.repository.js";
 import type { ListNotificationsQueryDTO } from "./notifications.schema.js";
 
 class CustomerNotificationsService {
@@ -88,13 +90,14 @@ class CustomerNotificationsService {
     message?: string,
   ) {
     const statusLabels: Record<string, { title: string; type: string; emoji: string }> = {
-      new:        { title: "Order Placed 📝",     type: "info", emoji: "📝" },
-      accepted:   { title: "Order Accepted 🎉",   type: "success", emoji: "🎉" },
-      preparing:  { title: "Preparing Your Order 👨‍🍳", type: "info", emoji: "👨‍🍳" },
-      ready:      { title: "Order Ready! 🛵",      type: "success", emoji: "🛵" },
-      dispatched: { title: "Order Dispatched 🚀",  type: "info", emoji: "🚀" },
-      delivered:  { title: "Order Delivered ✅",   type: "success", emoji: "✅" },
-      cancelled:  { title: "Order Cancelled ❌",   type: "error", emoji: "❌" },
+      new:        { title: "Order Placed 📝",        type: "info",    emoji: "📝" },
+      accepted:   { title: "Order Accepted 🎉",      type: "success", emoji: "🎉" },
+      rejected:   { title: "Order Rejected ⛔",      type: "error",   emoji: "⛔" },
+      preparing:  { title: "Preparing Your Order 👨‍🍳", type: "info",  emoji: "👨‍🍳" },
+      ready:      { title: "Order Ready! 🛵",         type: "success", emoji: "🛵" },
+      dispatched: { title: "Order Dispatched 🚀",    type: "info",    emoji: "🚀" },
+      delivered:  { title: "Order Delivered ✅",     type: "success", emoji: "✅" },
+      cancelled:  { title: "Order Cancelled ❌",     type: "error",   emoji: "❌" },
     };
 
     const label = statusLabels[status] ?? { title: `Order ${status}`, type: "info", emoji: "" };
@@ -103,7 +106,7 @@ class CustomerNotificationsService {
     const notificationMessage = message ?? `Your order ${orderRef} has been ${status}.`;
 
     try {
-      await prisma.notification.create({
+      const created = await prisma.notification.create({
         data: {
           shopId,
           customerId,
@@ -112,8 +115,20 @@ class CustomerNotificationsService {
           type: label.type as any,
           referenceId: orderId,
           referenceType: "order",
-          deepLink: `orders/${orderId}`,
+          deepLink: `/orders/${orderId}`,
         },
+      });
+
+      emitNewNotification(null, customerId, {
+        id: created.id,
+        title: notificationTitle,
+        message: notificationMessage,
+        type: label.type,
+        referenceId: orderId,
+        referenceType: "order",
+        deepLink: `/orders/${orderId}`,
+        readAt: null,
+        createdAt: (created.createdAt ?? new Date()).toISOString(),
       });
 
       // The in-app notification is always recorded; the DEVICE push respects
@@ -128,7 +143,7 @@ class CustomerNotificationsService {
           {
             title: notificationTitle,
             body: notificationMessage,
-            data: { type: "order_status", orderId, status, deepLink: `orders/${orderId}` },
+            data: { type: "order_status", orderId, status, deepLink: `/orders/${orderId}` },
           },
         );
 
@@ -174,6 +189,22 @@ class CustomerNotificationsService {
 
     await prisma.notification.createMany({ data: notificationData });
 
+    // Emit socket event to each customer who is currently online
+    const socketPayload = {
+      id: `promo-${shopId}-${Date.now()}`,
+      title,
+      message,
+      type: "info" as const,
+      referenceId: shopId,
+      referenceType: "promotional",
+      deepLink: deepLink ?? null,
+      readAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    for (const customerId of customerIds) {
+      emitNewNotification(null, customerId, socketPayload);
+    }
+
     // Send push notifications to all device tokens
     const tokens = await CustomerNotificationsRepository.findTokensByCustomerIds(customerIds);
     const result = await sendPushNotification(
@@ -181,7 +212,6 @@ class CustomerNotificationsService {
       { title, body: message, imageUrl, data: { type: "promotional", deepLink: deepLink ?? "" } },
     );
 
-    // Clean up invalid tokens
     if (result.invalidTokens.length > 0) {
       await CustomerNotificationsRepository.deleteInvalidTokens(result.invalidTokens);
     }
@@ -206,12 +236,25 @@ class CustomerNotificationsService {
     const customerIds = customers.map((c) => c.id);
     if (customerIds.length === 0) return { sent: 0, totalCustomers: 0 };
 
-    // Create notification for each customer
+    // Create notification + emit socket in batches
     const batchSize = 1000;
+    const broadcastCreatedAt = new Date().toISOString();
+    const socketPayload = {
+      id: `broadcast-${Date.now()}`,
+      title,
+      message,
+      type: "info" as const,
+      referenceId: null,
+      referenceType: "broadcast",
+      deepLink: deepLink ?? null,
+      readAt: null,
+      createdAt: broadcastCreatedAt,
+    };
+
     for (let i = 0; i < customerIds.length; i += batchSize) {
       const batch = customerIds.slice(i, i + batchSize);
       const notificationData = batch.map((customerId) => ({
-        shopId: null,  // system-wide notification, no shop context
+        shopId: null,
         customerId,
         title,
         message,
@@ -220,6 +263,11 @@ class CustomerNotificationsService {
         deepLink: deepLink ?? null,
       }));
       await prisma.notification.createMany({ data: notificationData });
+
+      // Emit to each online customer in this batch
+      for (const customerId of batch) {
+        emitNewNotification(null, customerId, socketPayload);
+      }
     }
 
     // Send push to all device tokens
@@ -244,23 +292,23 @@ class CustomerNotificationsService {
     imageUrl?: string,
     deepLink?: string,
   ) {
-    // Get all shop owner profiles and their device tokens
     const owners = await prisma.profile.findMany({
       where: { user: { role: "owner" } },
-      select: {
-        id: true,
-        shops: { select: { id: true } },
-      },
+      select: { id: true, shops: { select: { id: true } } },
     });
 
     if (owners.length === 0) return { sent: 0, totalOwners: 0 };
 
-    // Create a notification per shop (owner-side notifications use shopId)
+    const shopIds: string[] = [];
+
     for (const owner of owners) {
       if (!owner.shops) continue;
-      await prisma.notification.create({
+      const shopId = owner.shops.id;
+      shopIds.push(shopId);
+
+      const created = await prisma.notification.create({
         data: {
-          shopId: owner.shops.id,
+          shopId,
           title,
           message,
           type: "info",
@@ -268,11 +316,39 @@ class CustomerNotificationsService {
           deepLink: deepLink ?? null,
         },
       });
+
+      emitNewNotification(shopId, null, {
+        id: created.id,
+        title,
+        message,
+        type: "info",
+        referenceId: null,
+        referenceType: "broadcast",
+        deepLink: deepLink ?? null,
+        readAt: null,
+        createdAt: (created.createdAt ?? new Date()).toISOString(),
+      });
     }
 
-    // For owners, we'd need a separate device_tokens table for owners
-    // For now, this is an in-app notification only
-    return { sent: 0, totalOwners: owners.length, note: "In-app notification created. Push for owners requires owner device token registration." };
+    // Send FCM push to all registered owner device tokens
+    let pushSent = 0;
+    let pushFailed = 0;
+    if (shopIds.length > 0) {
+      const tokenRows = await ShopDeviceTokensRepository.findByShopIds(shopIds);
+      if (tokenRows.length > 0) {
+        const result = await sendPushNotification(
+          tokenRows.map((t) => t.token),
+          { title, body: message, imageUrl, data: { type: "owner_broadcast", deepLink: deepLink ?? "" } },
+        );
+        pushSent = result.success;
+        pushFailed = result.failure;
+        if (result.invalidTokens.length > 0) {
+          await ShopDeviceTokensRepository.deleteInvalid(result.invalidTokens);
+        }
+      }
+    }
+
+    return { sent: pushSent, totalOwners: owners.length, failed: pushFailed };
   }
 }
 

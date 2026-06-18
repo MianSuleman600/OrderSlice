@@ -146,6 +146,7 @@ export const useMenuItems = (categoryId?: string) => {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: itemsKey });
       queryClient.invalidateQueries({ queryKey: categoriesKey });
+      queryClient.invalidateQueries({ queryKey: ['menu-items-deleted', shop?.id] });
     },
   });
 

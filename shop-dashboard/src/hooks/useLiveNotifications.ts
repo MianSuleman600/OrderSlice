@@ -1,12 +1,12 @@
 import { useEffect, useRef, useCallback, useState, useReducer } from 'react';
-import { connectSocket } from '@/src/lib/socketClient';
+import { connectSocket, getSocket } from '@/src/lib/socketClient';
 
 export interface Notification {
   id: string;
   shopId: string;
   title: string;
   message: string;
-  type: 'info' | 'warning' | 'error';
+  type: 'info' | 'success' | 'warning' | 'error';
   referenceId: string | null;
   referenceType: string | null;
   deepLink: string | null;
@@ -15,6 +15,8 @@ export interface Notification {
 }
 
 type ConnectionStatus = 'connecting' | 'live' | 'fallback' | 'offline';
+
+const FALLBACK_POLL_MS = 60_000; // only fires when socket is offline
 
 interface UseLiveNotificationsReturn {
   notifications: Notification[];
@@ -37,7 +39,6 @@ interface NotifState {
   isLoading: boolean;
 }
 
-const POLL_MS = 15_000;
 
 function sortNotifications(rows: Notification[]) {
   return [...rows].sort(
@@ -110,6 +111,7 @@ export function useLiveNotifications(
     isLoading: true,
   });
   const [connStatus, setConnStatus] = useState<ConnectionStatus>('connecting');
+  const socketLive = useRef(false);
 
   const fetchNotifications = useCallback(async () => {
     if (!shopId) return;
@@ -132,29 +134,49 @@ export function useLiveNotifications(
     fetchNotifications();
   }, [shopId, fetchNotifications]);
 
-  // Socket: real-time notifications
+  // Socket: real-time + connection tracking
   useEffect(() => {
     if (!shopId) return;
 
     const socket = connectSocket();
 
+    const onConnect = () => {
+      socketLive.current = true;
+      setConnStatus('live');
+    };
+    const onDisconnect = () => {
+      socketLive.current = false;
+      setConnStatus('fallback');
+    };
     const notifHandler = (data: { notification: Notification }) => {
       dispatch({ type: 'NEW', payload: data.notification });
     };
 
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
     socket.on('notification:new', notifHandler);
+
+    if (socket.connected) {
+      socketLive.current = true;
+      setConnStatus('live');
+    }
+
     return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
       socket.off('notification:new', notifHandler);
     };
   }, [shopId]);
 
-  // Polling fallback
+  // Fallback poll — only ticks when socket is offline
   useEffect(() => {
     if (!shopId) return;
 
     const timer = setInterval(() => {
-      fetchNotifications();
-    }, POLL_MS);
+      if (!socketLive.current) {
+        fetchNotifications();
+      }
+    }, FALLBACK_POLL_MS);
 
     return () => clearInterval(timer);
   }, [shopId, fetchNotifications]);

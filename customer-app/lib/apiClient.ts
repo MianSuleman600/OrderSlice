@@ -2,9 +2,29 @@ import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import { triggerAuthModal } from "./authModalService";
 
 const apiClient: AxiosInstance = axios.create({
-  baseURL: "/api/v1/customer",
+  baseURL: process.env.NEXT_PUBLIC_API_URL
+    ? `${process.env.NEXT_PUBLIC_API_URL}/api/v1/customer`
+    : "/api/v1/customer",
   withCredentials: true,
   headers: { "Content-Type": "application/json" },
+});
+
+// ─── CSRF protection ────────────────────────────────────────────────────────
+// Reads the csrf_token cookie set by the backend and forwards it as a header
+// on every state-changing request. Required by the double-submit cookie check.
+function getCsrfToken(): string {
+  if (typeof document === "undefined") return "";
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+const SAFE_METHODS = new Set(["get", "head", "options"]);
+
+apiClient.interceptors.request.use((config) => {
+  if (!SAFE_METHODS.has((config.method ?? "get").toLowerCase())) {
+    config.headers["x-csrf-token"] = getCsrfToken();
+  }
+  return config;
 });
 
 // ─── Token Refresh Interceptor ──────────────────────────────────────────────

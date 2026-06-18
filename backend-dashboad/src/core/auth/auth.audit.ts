@@ -39,7 +39,12 @@ export type AuditAction =
 
   // ── Admin money / plan actions (compliance-sensitive) ──────────────────────
   | "admin.payout.processed"
+  | "admin.payout.approved"
+  | "admin.payout.rejected"
+  | "admin.payout.batch_approved"
+  | "admin.platform_settings.updated"
   | "admin.shop.status_changed"
+  | "admin.shop.loyalty_config.updated"
   | "admin.plan.assigned"
   | "admin.plan.limits_updated"
   | "admin.plan.grace_granted"

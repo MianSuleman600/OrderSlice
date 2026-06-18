@@ -22,6 +22,7 @@ import { InventoryMovementType as PrismaInventoryMovementTypeEnum } from "../../
 import type { InventoryMovementType as PrismaInventoryMovementType } from "../../../generated/prisma/enums.js";
 import { prisma }   from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
+import { emitNewNotification } from "../../core/realtime/notificationEmitter.js";
 import {
   evaluateRecipeAvailability,
   resolveRecipeDemand,
@@ -75,8 +76,13 @@ const SUBTRACTIVE_TYPES = new Set([
   InventoryMovementType.transfer_out,
 ]);
 
-const RESERVATION_MOVEMENT: PrismaInventoryMovementType = PrismaInventoryMovementTypeEnum.reservation;
-const RESERVATION_RELEASE_MOVEMENT: PrismaInventoryMovementType = PrismaInventoryMovementTypeEnum.reservation_release;
+// Prisma v7's new 'prisma-client' generator does not yet reflect ADD VALUE
+// enum migrations in the generated TypeScript types, so the generated
+// PrismaInventoryMovementTypeEnum lacks 'reservation' and 'reservation_release'.
+// Migration 20260612000002 has been applied — the DB accepts these values at runtime.
+// The cast is a pure TS workaround; remove it once Prisma v7 fixes enum regeneration.
+const RESERVATION_MOVEMENT         = InventoryMovementType.reservation         as unknown as PrismaInventoryMovementType;
+const RESERVATION_RELEASE_MOVEMENT = InventoryMovementType.reservation_release as unknown as PrismaInventoryMovementType;
 
 const INVENTORY_NOTIFICATION_REFERENCE_TYPE = "inventory";
 
@@ -187,7 +193,7 @@ export async function syncInventoryAlertNotifications(
       continue;
     }
 
-    await prisma.notification.create({
+    const created = await prisma.notification.create({
       data: {
         shopId,
         title,
@@ -195,8 +201,23 @@ export async function syncInventoryAlertNotifications(
         type,
         referenceId: item.id,
         referenceType: INVENTORY_NOTIFICATION_REFERENCE_TYPE,
+        deepLink: "/dashboard/inventory",
       },
     });
+
+    try {
+      emitNewNotification(shopId, null, {
+        id: created.id,
+        title,
+        message,
+        type,
+        referenceId: item.id,
+        referenceType: INVENTORY_NOTIFICATION_REFERENCE_TYPE,
+        deepLink: "/dashboard/inventory",
+        readAt: null,
+        createdAt: created.createdAt.toISOString(),
+      });
+    } catch { /* non-fatal */ }
   }
 
   if (normalizedItemIds && normalizedItemIds.length > 0) {

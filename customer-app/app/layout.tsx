@@ -30,16 +30,29 @@ export const metadata = {
   },
   description: 'Browse menus, place orders, and track delivery from your favorite local pizza shops in Pakistan.',
   icons: {
-    icon: '/icon.svg',
-    apple: '/icon.svg',
+    icon: [
+      { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: 'any' },
+      { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: '192x192' },
+    ],
+    apple: [{ url: '/icons/icon-512.svg', sizes: '512x512', type: 'image/svg+xml' }],
   },
+  appleWebApp: {
+    capable: true,
+    title: 'OrderSlice',
+    statusBarStyle: 'black-translucent',
+  },
+  applicationName: 'OrderSlice',
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)',  color: '#1a0a05' },
+    { media: '(prefers-color-scheme: light)', color: '#F45925' },
+  ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <meta name="theme-color" content="#FF4F18" />
+        <meta name="theme-color" content="#F45925" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <script

@@ -1,18 +1,22 @@
 // src/features/inventory/components/recipes/RecipeSidebar.tsx
 
-import { CheckCircle2, Circle, LayoutDashboard, Lightbulb } from 'lucide-react';
+import { LayoutDashboard, Lightbulb, Save } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ButtonLoadingContent } from '@/components/ui/loading';
 import { MenuItem } from '@/src/features/menu/types';
 
 interface RecipeSidebarProps {
   selectedMenuItem?: MenuItem;
   selectedVariantId: string | null;
-  /** Human-readable name of the selected variant (e.g. "Large") or null for default */
   selectedVariantSizeName: string | null;
   selectedMenuItemId: string;
   ingredientsFilledCount: number;
   ingredientsCount: number;
   selectedRecipeExists: boolean;
+  canSave: boolean;
+  isSavingRecipe: boolean;
+  onSave: () => void;
 }
 
 export function RecipeSidebar({
@@ -23,6 +27,9 @@ export function RecipeSidebar({
   ingredientsFilledCount,
   ingredientsCount,
   selectedRecipeExists,
+  canSave,
+  isSavingRecipe,
+  onSave,
 }: RecipeSidebarProps) {
   return (
     <>
@@ -38,7 +45,6 @@ export function RecipeSidebar({
         </div>
 
         <div className="space-y-1 p-4">
-          {/* Item */}
           <SummaryRow
             label="Item"
             value={
@@ -48,7 +54,6 @@ export function RecipeSidebar({
             }
           />
 
-          {/* Variant — only shown for items with variants */}
           {selectedMenuItem?.hasVariants && (
             <SummaryRow
               label="Size"
@@ -60,7 +65,6 @@ export function RecipeSidebar({
             />
           )}
 
-          {/* Ingredients */}
           <SummaryRow
             label="Ingredients"
             value={
@@ -71,7 +75,6 @@ export function RecipeSidebar({
             }
           />
 
-          {/* Status */}
           <div className="flex items-center justify-between rounded-lg bg-muted/30 px-3 py-2.5">
             <span className="text-xs text-muted-foreground">Status</span>
             {selectedMenuItemId ? (
@@ -88,7 +91,6 @@ export function RecipeSidebar({
             )}
           </div>
 
-          {/* Ingredient fill progress bar */}
           {ingredientsCount > 0 && (
             <div className="pt-1">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -107,6 +109,34 @@ export function RecipeSidebar({
                   ? 'All filled'
                   : `${ingredientsCount - ingredientsFilledCount} remaining`}
               </p>
+            </div>
+          )}
+
+          {/* Save CTA — always visible when an item is selected */}
+          {selectedMenuItemId && (
+            <div className="pt-3">
+              <Button
+                onClick={onSave}
+                disabled={!canSave || isSavingRecipe}
+                size="sm"
+                className="w-full gap-2"
+              >
+                {isSavingRecipe ? (
+                  <ButtonLoadingContent label="Saving..." />
+                ) : (
+                  <>
+                    <Save className="h-3.5 w-3.5" />
+                    {selectedRecipeExists ? 'Update Recipe' : 'Save Recipe'}
+                  </>
+                )}
+              </Button>
+              {!canSave && (
+                <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
+                  {ingredientsCount === 0
+                    ? 'Add at least one ingredient'
+                    : 'Fill all ingredients first'}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -135,8 +165,6 @@ export function RecipeSidebar({
     </>
   );
 }
-
-// ─── SummaryRow helper ────────────────────────────────────────────────────────
 
 function SummaryRow({
   label,

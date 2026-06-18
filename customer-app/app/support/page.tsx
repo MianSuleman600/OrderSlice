@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { LifeBuoy, Mail, MessageCircle, Clock } from 'lucide-react';
+import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import CustomerFooter from '@/src/layouts/CustomerFooter';
+import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 
 export const metadata: Metadata = {
   title: 'Help & Support | OrderSlice',
@@ -31,7 +34,10 @@ const faqs = [
 
 export default function SupportPage() {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="min-h-screen bg-background flex flex-col">
+      <CustomerNavbar />
+      <main className="flex-1 pb-24 md:pb-0">
+      <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mb-8 flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
           <LifeBuoy className="h-5 w-5 text-orange-500" />
@@ -86,6 +92,10 @@ export default function SupportPage() {
           </details>
         ))}
       </div>
+      </div>
+      </main>
+      <CustomerFooter />
+      <MobileBottomNav />
     </div>
   );
 }

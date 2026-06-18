@@ -95,6 +95,21 @@ export const deleteMenuItem = async (
   return res.status(204).send();
 };
 
+export const getDeletedMenuItems = async (req: Request, res: Response) => {
+  if (!req.shopId) throw new AppError("Missing shop context", 400);
+  const result = await MenuItemService.getDeletedMenuItems(req.shopId);
+  return res.status(200).json({ success: true, data: result });
+};
+
+export const restoreMenuItem = async (
+  req: Request<{ menuItemId: string }>,
+  res: Response,
+) => {
+  if (!req.shopId) throw new AppError("Missing shop context", 400);
+  const result = await MenuItemService.restoreMenuItem(req.shopId, req.params.menuItemId);
+  return res.status(200).json({ success: true, message: "Menu item restored", data: result });
+};
+
 export const addVariant = async (
   req: Request<{ menuItemId: string }>,
   res: Response

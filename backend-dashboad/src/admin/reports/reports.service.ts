@@ -1,5 +1,6 @@
 import { AdminReportsRepository } from "./reports.repository.js";
 import { toNumber } from "../shared/admin.utils.js";
+import { prisma } from "../../config/prisma.js";
 
 // Quote for CSV AND neutralise spreadsheet formula injection (leading =,+,-,@).
 const csvValue = (value: string): string => {
@@ -26,6 +27,46 @@ class AdminReportsService {
       { id: "finance-settlement", title: "Finance Settlement", scope: "Platform", type: "CSV", generatedAt, rows: deliveredOrdersCount, status: "ready" },
       { id: "subscriptions-registry", title: "Subscriptions Registry", scope: "Platform", type: "CSV", generatedAt, rows: activeSubsCount, status: "ready" },
     ];
+  }
+
+  async getReconciliation(shopId?: string) {
+    const orderWhere: Record<string, unknown> = { status: "delivered" };
+    if (shopId) orderWhere.shopId = shopId;
+
+    const [deliveredAgg, completedPayouts, pendingPayouts] = await Promise.all([
+      prisma.order.aggregate({
+        where: orderWhere as any,
+        _sum:   { totalAmount: true, platformFee: true },
+        _count: { id: true },
+      }),
+      prisma.payoutRequest.aggregate({
+        where: { status: "completed", ...(shopId ? { shopId } : {}) } as any,
+        _sum:   { amount: true },
+        _count: { id: true },
+      }),
+      prisma.payoutRequest.aggregate({
+        where: { status: "pending", ...(shopId ? { shopId } : {}) } as any,
+        _sum:   { amount: true },
+        _count: { id: true },
+      }),
+    ]);
+
+    const gmv             = toNumber(deliveredAgg._sum.totalAmount    ?? 0);
+    const platformRevenue = toNumber(deliveredAgg._sum.platformFee    ?? 0);
+    const netShopRevenue  = gmv - platformRevenue;
+    const paidOut         = toNumber(completedPayouts._sum.amount     ?? 0);
+    const pendingAmount   = toNumber(pendingPayouts._sum.amount       ?? 0);
+
+    return {
+      deliveredOrderCount: deliveredAgg._count.id,
+      gmv:                 parseFloat(gmv.toFixed(2)),
+      platformRevenue:     parseFloat(platformRevenue.toFixed(2)),
+      netShopRevenue:      parseFloat(netShopRevenue.toFixed(2)),
+      paidOut:             parseFloat(paidOut.toFixed(2)),
+      pendingAmount:       parseFloat(pendingAmount.toFixed(2)),
+      pendingCount:        pendingPayouts._count.id,
+      generatedAt:         new Date().toISOString(),
+    };
   }
 
   async buildCsv(reportType: "shops" | "leads" | "orders" | "finance" | "subscriptions", shopId?: string) {

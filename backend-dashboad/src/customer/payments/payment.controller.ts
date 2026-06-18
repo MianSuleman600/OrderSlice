@@ -68,6 +68,45 @@ export async function initiateOrderPayment(req: Request, res: Response) {
   res.status(201).json({ success: true, data: result });
 }
 
+/**
+ * Lightweight poll endpoint for EasyPaisa (and JazzCash) hosted-checkout.
+ * Called every 3 seconds by the frontend result page until status != "pending".
+ * Returns only the minimum fields to keep response small.
+ */
+export async function pollPaymentStatus(req: Request, res: Response) {
+  const transactionId = req.params.transactionId as string;
+  const customerId = getCustomerId(req);
+
+  const transaction = await prisma.paymentTransaction.findUnique({
+    where: { id: transactionId },
+    select: { id: true, status: true, orderId: true, customerId: true },
+  });
+
+  if (!transaction) throw new AppError("Transaction not found", 404);
+  if (transaction.customerId && transaction.customerId !== customerId) {
+    throw new AppError("Unauthorized", 403);
+  }
+
+  // Also fetch order paymentStatus for the frontend to sync UI immediately.
+  const order = transaction.orderId
+    ? await prisma.order.findUnique({
+        where: { id: transaction.orderId },
+        select: { paymentStatus: true },
+      })
+    : null;
+
+  res.status(200).json({
+    success: true,
+    data: {
+      transactionId: transaction.id,
+      status: transaction.status,           // pending | succeeded | failed
+      paymentStatus: order?.paymentStatus,  // unpaid | paid | failed
+      orderId: transaction.orderId,
+      settled: transaction.status === "succeeded",
+    },
+  });
+}
+
 export async function getOrderPaymentStatus(req: Request, res: Response) {
   const orderId = req.params.orderId as string;
   const customerId = getCustomerId(req);

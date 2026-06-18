@@ -1,11 +1,14 @@
 // src/features/inventory/components/InventoryRecipesPageContent.tsx
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { ArrowLeft, ArrowRight, Save } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ButtonLoadingContent } from '@/components/ui/loading';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import { useInventory } from '@/src/features/inventory/hooks/useInventory';
 import {
@@ -40,9 +43,6 @@ type RecipeFormOutput = z.output<typeof recipeSchema>;
 type ModifierFormInput = z.input<typeof inventoryModifierSchema>;
 type ModifierFormOutput = z.output<typeof inventoryModifierSchema>;
 
-// ─── Helper: load saved draft for a given (menuItemId, variantId) ─────────────
-// variantId = null  → base/default recipe (no variant)
-// variantId = UUID  → variant-specific recipe
 function getDraftForSelection(
   recipes: RecipeFormOutput[],
   menuItemId: string,
@@ -75,12 +75,18 @@ export default function InventoryRecipesPageContent() {
   } = useInventory();
   const isMenuItemsLoading = Boolean(isMenuItemsLoadingRaw);
 
+  // ── Wizard step state ──────────────────────────────────────────────────────
+  const [currentStep, setCurrentStep] = useState(1);
+
   // ── Selection state ───────────────────────────────────────────────────────
   const [selectedMenuItemId, setSelectedMenuItemId] = useState('');
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showModifiers, setShowModifiers] = useState(false);
+
+  // ── Ref for "All Recipes" scroll target ──────────────────────────────────
+  const recipesTableRef = useRef<HTMLDivElement>(null);
 
   // ── Forms ─────────────────────────────────────────────────────────────────
   const recipeForm = useForm<RecipeFormInput, unknown, RecipeFormOutput>({
@@ -109,7 +115,6 @@ export default function InventoryRecipesPageContent() {
     [menuItems, selectedMenuItemId]
   );
 
-  // VariantOption[] — each variant as { id (UUID), sizeName, hasRecipe }
   const variantOptions = useMemo<VariantOption[]>(() => {
     if (!selectedMenuItem?.hasVariants) return [];
     return (selectedMenuItem.variants ?? []).map((v) => ({
@@ -121,7 +126,6 @@ export default function InventoryRecipesPageContent() {
     }));
   }, [selectedMenuItem, recipes, selectedMenuItemId]);
 
-  // Whether a base (all-sizes, variantId = null) recipe exists for this item
   const hasDefaultRecipe = useMemo(
     () =>
       recipes.some(
@@ -130,17 +134,14 @@ export default function InventoryRecipesPageContent() {
     [recipes, selectedMenuItemId]
   );
 
-  // Human-readable size name for the currently selected variant (null → "All Sizes")
   const selectedVariantSizeName = useMemo<string | null>(() => {
     if (selectedVariantId === null) return null;
     return variantOptions.find((v) => v.id === selectedVariantId)?.sizeName ?? null;
   }, [selectedVariantId, variantOptions]);
 
-  // Recipes list with menu item names and variant size names for the table
   const recipesWithNames = useMemo(
     () =>
       buildRecipesWithNames(recipes, menuItems).map((r) => {
-        // Resolve the sizeName for each recipe's variantId
         const menuItem = menuItems.find((m) => m.id === r.menuItemId);
         const variantSizeName = r.variantId
           ? (menuItem?.variants ?? []).find((v) => v.id === r.variantId)?.sizeName ?? null
@@ -150,7 +151,6 @@ export default function InventoryRecipesPageContent() {
     [menuItems, recipes]
   );
 
-  // Recipe "exists" for the current selection
   const selectedRecipeExists = recipes.some(
     (r) =>
       r.menuItemId === selectedMenuItemId &&
@@ -167,11 +167,15 @@ export default function InventoryRecipesPageContent() {
       (i) => Boolean(i.inventoryItemId) && i.quantity > 0
     );
 
+  // ── Step gate conditions ──────────────────────────────────────────────────
+  const canProceedToStep2 = Boolean(selectedMenuItemId);
+  const canProceedToStep3 = canSave;
+
   // ── Handlers ──────────────────────────────────────────────────────────────
 
   const handleMenuItemChange = (menuItemId: string) => {
     setSelectedMenuItemId(menuItemId);
-    setSelectedVariantId(null);                                        // reset to "All Sizes"
+    setSelectedVariantId(null);
     recipeForm.reset(getDraftForSelection(recipes, menuItemId, null));
   };
 
@@ -233,8 +237,6 @@ export default function InventoryRecipesPageContent() {
         const payload: RecipeFormData = {
           ...values,
           menuItemId: selectedMenuItemId,
-          // null → store as undefined so DB column is NULL (base recipe)
-          // UUID → store the variant's UUID
           variantId: selectedVariantId ?? undefined,
         };
         upsertRecipe(payload);
@@ -265,14 +267,22 @@ export default function InventoryRecipesPageContent() {
     )();
   };
 
-  // Load recipe into the form when clicking Edit from the existing recipes table.
-  // variantId is a UUID (or undefined for the base/all-sizes recipe).
   const handleLoadRecipe = (menuItemId: string, variantId?: string) => {
     const nextVariantId = variantId ?? null;
     setSelectedMenuItemId(menuItemId);
     setSelectedVariantId(nextVariantId);
     recipeForm.reset(getDraftForSelection(recipes, menuItemId, nextVariantId));
+    // Go to ingredients step since item is already pre-selected
+    setCurrentStep(2);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleViewAllRecipes = () => {
+    recipesTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleStepClick = (step: number) => {
+    setCurrentStep(step);
   };
 
   // ── Guard ─────────────────────────────────────────────────────────────────
@@ -286,106 +296,175 @@ export default function InventoryRecipesPageContent() {
       <RecipePageHeader
         selectedRecipeExists={selectedRecipeExists}
         isPageBusy={isPageBusy}
+        currentStep={currentStep}
+        canProceedToStep2={canProceedToStep2}
+        canProceedToStep3={canProceedToStep3}
+        onStepClick={handleStepClick}
+        onViewAllRecipes={handleViewAllRecipes}
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* ── Main content (step-gated) ───────────────────────────── */}
         <div className="space-y-4 lg:col-span-8">
 
-          {/* Item + variant selector */}
-          <RecipeItemSelectorSection
-            menuItems={menuItems}
-            selectedMenuItemId={selectedMenuItemId}
-            selectedVariantId={selectedVariantId}
-            selectedMenuItem={selectedMenuItem}
-            variantOptions={variantOptions}
-            hasDefaultRecipe={hasDefaultRecipe}
-            isMenuItemsLoading={isMenuItemsLoading}
-            onMenuItemChange={handleMenuItemChange}
-            onVariantChange={handleVariantChange}
-          />
+          {/* STEP 1 — Select Item */}
+          {currentStep === 1 && (
+            <>
+              <RecipeItemSelectorSection
+                menuItems={menuItems}
+                selectedMenuItemId={selectedMenuItemId}
+                selectedVariantId={selectedVariantId}
+                selectedMenuItem={selectedMenuItem}
+                variantOptions={variantOptions}
+                hasDefaultRecipe={hasDefaultRecipe}
+                isMenuItemsLoading={isMenuItemsLoading}
+                onMenuItemChange={handleMenuItemChange}
+                onVariantChange={handleVariantChange}
+              />
 
-          {/* Ingredients */}
-          <RecipeIngredientsSection
-            ingredients={recipeDraft.ingredients}
-            inventoryItems={inventoryItems}
-            onAddIngredient={handleAddIngredient}
-            onRemoveIngredient={handleRemoveIngredient}
-            onIngredientItemChange={handleIngredientItemChange}
-            onIngredientQtyChange={handleIngredientQtyChange}
-          />
+              <div className="flex justify-end">
+                <Button
+                  onClick={() => setCurrentStep(2)}
+                  disabled={!canProceedToStep2}
+                  className="gap-2"
+                >
+                  Next: Add Ingredients
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
 
-          {/* Advanced (wastage, notes, yield, etc.) */}
-          <RecipeAdvancedSettingsPanel
-            showAdvanced={showAdvanced}
-            recipeDraft={recipeDraft}
-            inventoryItems={inventoryItems}
-            onToggle={() => setShowAdvanced((v) => !v)}
-            onPrepTimeChange={(v) =>
-              recipeForm.setValue('prepTimeMinutes', v, { shouldDirty: true, shouldValidate: true })
-            }
-            onYieldQuantityChange={(v) =>
-              recipeForm.setValue('yieldQuantity', v, { shouldDirty: true, shouldValidate: true })
-            }
-            onActiveChange={(checked) =>
-              recipeForm.setValue('isActive', checked, { shouldDirty: true, shouldValidate: true })
-            }
-            onIngredientWastageChange={handleIngredientWastageChange}
-            onIngredientUnitChange={handleIngredientUnitChange}
-            onInstructionsChange={(v) =>
-              recipeForm.setValue('instructions', v, { shouldDirty: true, shouldValidate: true })
-            }
-            onInternalNotesChange={(v) =>
-              recipeForm.setValue('internalNotes', v, { shouldDirty: true, shouldValidate: true })
-            }
-          />
+              {!canProceedToStep2 && (
+                <p className="text-center text-xs text-muted-foreground">
+                  Select a menu item above to continue
+                </p>
+              )}
+            </>
+          )}
 
-          {/* Modifiers */}
-          <RecipeModifiersPanel
-            showModifiers={showModifiers}
-            modifierDraft={modifierDraft}
-            inventoryItems={inventoryItems}
-            modifiersCount={modifiers.length}
-            isSavingModifier={isSavingModifier}
-            onToggle={() => setShowModifiers((v) => !v)}
-            onModifierTypeChange={handleModifierTypeChange}
-            onNameChange={(v) =>
-              modifierForm.setValue('name', v, { shouldDirty: true, shouldValidate: true })
-            }
-            onInventoryItemChange={(v) =>
-              modifierForm.setValue('inventoryItemId', v === 'none' ? '' : v, {
-                shouldDirty: true, shouldValidate: true,
-              })
-            }
-            onOldInventoryItemChange={(v) =>
-              modifierForm.setValue('oldInventoryItemId', v === 'none' ? '' : v, {
-                shouldDirty: true, shouldValidate: true,
-              })
-            }
-            onNewInventoryItemChange={(v) =>
-              modifierForm.setValue('newInventoryItemId', v === 'none' ? '' : v, {
-                shouldDirty: true, shouldValidate: true,
-              })
-            }
-            onQuantityDeltaChange={(v) =>
-              modifierForm.setValue('quantityDelta', v, { shouldDirty: true, shouldValidate: true })
-            }
-            onPriceAdjustmentChange={(v) =>
-              modifierForm.setValue('priceAdjustment', v, { shouldDirty: true, shouldValidate: true })
-            }
-            onSave={handleModifierSave}
-          />
+          {/* STEP 2 — Ingredients */}
+          {currentStep === 2 && (
+            <>
+              <RecipeIngredientsSection
+                ingredients={recipeDraft.ingredients}
+                inventoryItems={inventoryItems}
+                onAddIngredient={handleAddIngredient}
+                onRemoveIngredient={handleRemoveIngredient}
+                onIngredientItemChange={handleIngredientItemChange}
+                onIngredientQtyChange={handleIngredientQtyChange}
+              />
 
-          {/* Save */}
-          <RecipeSaveSection
-            selectedRecipeExists={selectedRecipeExists}
-            isSavingRecipe={isSavingRecipe}
-            canSave={canSave}
-            selectedMenuItemId={selectedMenuItemId}
-            onSave={handleRecipeSave}
-          />
+              <div className="flex items-center justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() => setCurrentStep(1)}
+                  className="gap-2"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back
+                </Button>
+                <Button
+                  onClick={() => setCurrentStep(3)}
+                  disabled={!canProceedToStep3}
+                  className="gap-2"
+                >
+                  Review &amp; Save
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+
+              {!canProceedToStep3 && recipeDraft.ingredients.length > 0 && (
+                <p className="text-center text-xs text-amber-600 dark:text-amber-400">
+                  Each ingredient needs an item selected and a quantity greater than 0
+                </p>
+              )}
+            </>
+          )}
+
+          {/* STEP 3 — Review & Save */}
+          {currentStep === 3 && (
+            <>
+              <RecipeAdvancedSettingsPanel
+                showAdvanced={showAdvanced}
+                recipeDraft={recipeDraft}
+                inventoryItems={inventoryItems}
+                onToggle={() => setShowAdvanced((v) => !v)}
+                onPrepTimeChange={(v) =>
+                  recipeForm.setValue('prepTimeMinutes', v, { shouldDirty: true, shouldValidate: true })
+                }
+                onYieldQuantityChange={(v) =>
+                  recipeForm.setValue('yieldQuantity', v, { shouldDirty: true, shouldValidate: true })
+                }
+                onActiveChange={(checked) =>
+                  recipeForm.setValue('isActive', checked, { shouldDirty: true, shouldValidate: true })
+                }
+                onIngredientWastageChange={handleIngredientWastageChange}
+                onIngredientUnitChange={handleIngredientUnitChange}
+                onInstructionsChange={(v) =>
+                  recipeForm.setValue('instructions', v, { shouldDirty: true, shouldValidate: true })
+                }
+                onInternalNotesChange={(v) =>
+                  recipeForm.setValue('internalNotes', v, { shouldDirty: true, shouldValidate: true })
+                }
+              />
+
+              <RecipeModifiersPanel
+                showModifiers={showModifiers}
+                modifierDraft={modifierDraft}
+                inventoryItems={inventoryItems}
+                modifiersCount={modifiers.length}
+                isSavingModifier={isSavingModifier}
+                onToggle={() => setShowModifiers((v) => !v)}
+                onModifierTypeChange={handleModifierTypeChange}
+                onNameChange={(v) =>
+                  modifierForm.setValue('name', v, { shouldDirty: true, shouldValidate: true })
+                }
+                onInventoryItemChange={(v) =>
+                  modifierForm.setValue('inventoryItemId', v === 'none' ? '' : v, {
+                    shouldDirty: true, shouldValidate: true,
+                  })
+                }
+                onOldInventoryItemChange={(v) =>
+                  modifierForm.setValue('oldInventoryItemId', v === 'none' ? '' : v, {
+                    shouldDirty: true, shouldValidate: true,
+                  })
+                }
+                onNewInventoryItemChange={(v) =>
+                  modifierForm.setValue('newInventoryItemId', v === 'none' ? '' : v, {
+                    shouldDirty: true, shouldValidate: true,
+                  })
+                }
+                onQuantityDeltaChange={(v) =>
+                  modifierForm.setValue('quantityDelta', v, { shouldDirty: true, shouldValidate: true })
+                }
+                onPriceAdjustmentChange={(v) =>
+                  modifierForm.setValue('priceAdjustment', v, { shouldDirty: true, shouldValidate: true })
+                }
+                onSave={handleModifierSave}
+              />
+
+              <RecipeSaveSection
+                selectedRecipeExists={selectedRecipeExists}
+                isSavingRecipe={isSavingRecipe}
+                canSave={canSave}
+                selectedMenuItemId={selectedMenuItemId}
+                onSave={handleRecipeSave}
+              />
+
+              <div className="flex justify-start">
+                <Button
+                  variant="outline"
+                  onClick={() => setCurrentStep(2)}
+                  className="gap-2"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Edit Ingredients
+                </Button>
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Sidebar */}
+        {/* ── Sidebar (always visible) ─────────────────────────────── */}
         <aside className="space-y-4 lg:col-span-4">
           <div className="space-y-4 lg:sticky lg:top-24">
             <RecipeSidebar
@@ -398,16 +477,42 @@ export default function InventoryRecipesPageContent() {
               }
               ingredientsCount={recipeDraft.ingredients.length}
               selectedRecipeExists={selectedRecipeExists}
+              canSave={canSave}
+              isSavingRecipe={isSavingRecipe}
+              onSave={handleRecipeSave}
             />
           </div>
         </aside>
       </div>
 
+      {/* Mobile fixed Save bar — visible on small screens when canSave */}
+      {canSave && (
+        <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-card/95 px-4 py-3 backdrop-blur-sm lg:hidden">
+          <Button
+            onClick={handleRecipeSave}
+            disabled={isSavingRecipe}
+            size="lg"
+            className="w-full gap-2"
+          >
+            {isSavingRecipe ? (
+              <ButtonLoadingContent label="Saving..." />
+            ) : (
+              <>
+                <Save className="h-4 w-4" />
+                {selectedRecipeExists ? 'Update Recipe' : 'Save Recipe'}
+              </>
+            )}
+          </Button>
+        </div>
+      )}
+
       {/* Existing Recipes Table */}
-      <ExistingRecipesSection
-        recipes={recipesWithNames}
-        onLoadRecipe={handleLoadRecipe}
-      />
+      <div ref={recipesTableRef}>
+        <ExistingRecipesSection
+          recipes={recipesWithNames}
+          onLoadRecipe={handleLoadRecipe}
+        />
+      </div>
     </div>
   );
 }

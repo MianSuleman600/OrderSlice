@@ -4,6 +4,7 @@ import paymentService from "./payment.service.js";
 import { PaymentRepository } from "./payment.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
+import { encrypt, safeDecrypt } from "./encryption.service.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 const VALID_PROVIDERS: PaymentGatewayProvider[] = ["jazzcash", "easypaisa"];
@@ -61,13 +62,62 @@ export async function confirmPayment(req: Request, res: Response) {
 
 export async function refundPayment(req: Request, res: Response) {
   const transactionId = req.params.transactionId as string;
-  const { amount } = req.body;
+  const { amount, reason } = req.body;
   const shopId = req.shopId;
   if (!shopId) throw new AppError("Missing shop context", 400);
   if (!transactionId) throw new AppError("Transaction ID required", 400);
 
-  const result = await paymentService.refundPayment(transactionId, amount, shopId);
+  const result = await paymentService.refundPayment(transactionId, amount, shopId, reason);
   res.status(200).json({ success: true, data: result });
+}
+
+/** Admin: update refund status after manual processing via gateway portal. */
+export async function updateRefundStatus(req: Request, res: Response) {
+  const refundId = req.params.refundId as string;
+  const { status, gatewayRefId, notes } = req.body as {
+    status: "processing" | "succeeded" | "failed";
+    gatewayRefId?: string;
+    notes?: string;
+  };
+
+  const VALID_STATUSES = ["processing", "succeeded", "failed"];
+  if (!VALID_STATUSES.includes(status)) {
+    throw new AppError(`status must be one of: ${VALID_STATUSES.join(", ")}`, 400, "INVALID_STATUS");
+  }
+
+  const refund = await prisma.refund.findUnique({ where: { id: refundId } });
+  if (!refund) throw new AppError("Refund not found", 404);
+
+  const updated = await prisma.refund.update({
+    where: { id: refundId },
+    data: {
+      status,
+      gatewayRefId: gatewayRefId ?? refund.gatewayRefId ?? undefined,
+      notes:        notes ?? refund.notes ?? undefined,
+      processedAt:  status === "succeeded" || status === "failed" ? new Date() : refund.processedAt,
+    },
+  });
+
+  res.status(200).json({ success: true, data: updated });
+}
+
+/** Admin: list all refunds (optionally filtered by shop or status). */
+export async function listRefunds(req: Request, res: Response) {
+  const { shopId, status, limit = "50", offset = "0" } = req.query as Record<string, string>;
+  const take = Math.min(Number(limit) || 50, 100);
+  const skip = Number(offset) || 0;
+
+  const refunds = await prisma.refund.findMany({
+    where: {
+      ...(shopId ? { shopId } : {}),
+      ...(status  ? { status: status as any } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take,
+    skip,
+  });
+
+  res.status(200).json({ success: true, data: refunds });
 }
 
 export async function getTransaction(req: Request, res: Response) {
@@ -84,15 +134,14 @@ export async function getTransaction(req: Request, res: Response) {
 
 export async function listTransactions(req: Request, res: Response) {
   const shopId = req.shopId;
-  const status = req.query.status as string | undefined;
-  const limit = req.query.limit as string | undefined;
   if (!shopId) throw new AppError("Missing shop context", 400);
+  const status   = req.query.status   as string | undefined;
+  const provider = req.query.provider as string | undefined;
+  const limit    = Math.min(Math.max(parseInt(req.query.limit  as string) || 20, 1), 100);
+  const offset   = Math.max(parseInt(req.query.offset as string) || 0, 0);
 
-  const transactions = await paymentService.getTransactionHistory(shopId, {
-    status,
-    limit: limit ? parseInt(limit) : undefined,
-  });
-  res.status(200).json({ success: true, data: transactions });
+  const { items, total } = await paymentService.getTransactionHistory(shopId, { status, provider, limit, offset });
+  res.status(200).json({ success: true, data: items, meta: { total, limit, offset } });
 }
 
 export async function saveGatewayConfig(req: Request, res: Response) {
@@ -180,16 +229,25 @@ export async function requestPayout(req: Request, res: Response) {
 
 export async function listPayouts(req: Request, res: Response) {
   const shopId = req.shopId;
-  const payouts = await paymentService.getPayoutHistory(shopId);
-  res.status(200).json({ success: true, data: payouts });
+  const limit  = Math.min(Math.max(parseInt(req.query.limit  as string) || 20, 1), 100);
+  const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
+  const result = await paymentService.getPayoutHistory(shopId, { limit, offset });
+  res.status(200).json({ success: true, data: result.items, meta: { total: result.total, limit, offset } });
 }
 
 export async function getPaymentSummary(req: Request, res: Response) {
   const shopId = req.shopId;
   if (!shopId) throw new AppError("Missing shop context", 400);
 
-  const transactions = await PaymentRepository.listTransactions(shopId);
-  const payouts = await PaymentRepository.listPayouts(shopId);
+  const [transactions, payouts, paidOrders] = await Promise.all([
+    PaymentRepository.listTransactions(shopId).then((r) => r.items),
+    PaymentRepository.listPayouts(shopId).then((r) => r.items),
+    // Only online paid orders — COD commission is not collected
+    prisma.order.findMany({
+      where: { shopId, paymentStatus: "paid" },
+      select: { platformFee: true },
+    }),
+  ]);
 
   const totalRevenue = transactions
     .filter((t) => t.status === "succeeded")
@@ -197,6 +255,7 @@ export async function getPaymentSummary(req: Request, res: Response) {
   const totalRefunded = transactions
     .filter((t) => t.status === "refunded" || t.status === "partially_refunded")
     .reduce((sum, t) => sum + Number(t.refundedAmount ?? 0), 0);
+  const totalPlatformCommission = paidOrders.reduce((sum, o) => sum + Number(o.platformFee), 0);
   const totalPayouts = payouts
     .filter((p) => p.status === "completed")
     .reduce((sum, p) => sum + Number(p.amount), 0);
@@ -204,39 +263,38 @@ export async function getPaymentSummary(req: Request, res: Response) {
     .filter((p) => p.status === "pending" || p.status === "processing")
     .reduce((sum, p) => sum + Number(p.amount), 0);
 
+  const netRevenue = totalRevenue - totalRefunded - totalPlatformCommission;
+
   res.status(200).json({
     success: true,
     data: {
-      totalRevenue: Number(totalRevenue.toFixed(2)),
-      totalRefunded: Number(totalRefunded.toFixed(2)),
-      netRevenue: Number((totalRevenue - totalRefunded).toFixed(2)),
-      totalPayouts: Number(totalPayouts.toFixed(2)),
-      pendingPayouts: Number(pendingPayouts.toFixed(2)),
-      availableBalance: Number((totalRevenue - totalRefunded - totalPayouts).toFixed(2)),
-      transactionCount: transactions.length,
-      payoutCount: payouts.length,
+      totalRevenue:          Number(totalRevenue.toFixed(2)),
+      totalRefunded:         Number(totalRefunded.toFixed(2)),
+      platformCommission:    Number(totalPlatformCommission.toFixed(2)),
+      netRevenue:            Number(netRevenue.toFixed(2)),
+      totalPayouts:          Number(totalPayouts.toFixed(2)),
+      pendingPayouts:        Number(pendingPayouts.toFixed(2)),
+      availableBalance:      Number((netRevenue - totalPayouts - pendingPayouts).toFixed(2)),
+      transactionCount:      transactions.length,
+      payoutCount:           payouts.length,
     },
   });
 }
 
 export async function getAllTransactionsAdmin(req: Request, res: Response) {
   const status = req.query.status as string | undefined;
-  const limit = req.query.limit as string | undefined;
-  const transactions = await paymentService.getAllTransactions({
-    status: status as string,
-    limit: limit ? parseInt(limit as string) : undefined,
-  });
-  res.status(200).json({ success: true, data: transactions });
+  const limit  = Math.min(Math.max(parseInt(req.query.limit  as string) || 20, 1), 200);
+  const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
+  const { items, total } = await paymentService.getAllTransactions({ status: status as string, limit, offset });
+  res.status(200).json({ success: true, data: items, meta: { total, limit, offset } });
 }
 
 export async function getAllPayoutsAdmin(req: Request, res: Response) {
   const status = req.query.status as string | undefined;
-  const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
-  const payouts = await PaymentRepository.listPayouts(undefined, {
-    status: status as string,
-    limit,
-  });
-  res.status(200).json({ success: true, data: payouts });
+  const limit  = Math.min(Math.max(parseInt(req.query.limit  as string) || 50, 1), 200);
+  const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
+  const result = await PaymentRepository.listPayouts(undefined, { status: status as string, limit, offset });
+  res.status(200).json({ success: true, data: result.items, meta: { total: result.total, limit, offset } });
 }
 
 export async function processPayoutAdmin(req: Request, res: Response) {
@@ -245,18 +303,235 @@ export async function processPayoutAdmin(req: Request, res: Response) {
 
   const result = await paymentService.processPayout(payoutId);
 
-  // Audit: marking money as paid is the most sensitive admin action.
   auditLog("admin.payout.processed", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: { payoutId, shopId: result?.shopId, amount: result?.amount != null ? Number(result.amount) : undefined },
+  });
+
+  res.status(200).json({ success: true, data: result });
+}
+
+/**
+ * Approve a payout with optional amount override.
+ * Body: { processorRef: string, approvedAmount?: number, notes?: string }
+ *
+ * processorRef = bank transfer TXN ID the admin did manually.
+ * approvedAmount = if admin wants to pay less than requested (e.g. deduction).
+ */
+export async function approvePayoutAdmin(req: Request, res: Response) {
+  const payoutId = req.params.payoutId as string;
+  if (!payoutId) throw new AppError("Payout ID required", 400);
+
+  const { processorRef, approvedAmount, notes } = req.body;
+  if (!processorRef || typeof processorRef !== "string" || processorRef.trim() === "") {
+    throw new AppError("processorRef (bank transfer reference) is required", 400);
+  }
+  if (approvedAmount !== undefined && (typeof approvedAmount !== "number" || approvedAmount <= 0)) {
+    throw new AppError("approvedAmount must be a positive number", 400);
+  }
+
+  const result = await paymentService.approvePayout(payoutId, {
+    processorRef: processorRef.trim(),
+    approvedAmount,
+    notes,
+  });
+
+  auditLog("admin.payout.approved", {
     userId: req.user?.id,
     ...requestContext(req),
     metadata: {
       payoutId,
       shopId: result?.shopId,
-      amount: result?.amount != null ? Number(result.amount) : undefined,
+      approvedAmount: approvedAmount ?? Number(result?.amount),
+      processorRef,
+      amountOverridden: approvedAmount !== undefined,
     },
   });
 
   res.status(200).json({ success: true, data: result });
+}
+
+/** Reject a payout — shop can re-request after fixing the issue. */
+export async function rejectPayoutAdmin(req: Request, res: Response) {
+  const payoutId = req.params.payoutId as string;
+  if (!payoutId) throw new AppError("Payout ID required", 400);
+
+  const { reason } = req.body;
+  if (!reason || typeof reason !== "string" || reason.trim() === "") {
+    throw new AppError("Rejection reason is required", 400);
+  }
+
+  const result = await paymentService.rejectPayout(payoutId, reason.trim());
+
+  auditLog("admin.payout.rejected", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: { payoutId, shopId: result?.shopId, reason },
+  });
+
+  res.status(200).json({ success: true, data: result });
+}
+
+/**
+ * Batch approve multiple pending payouts.
+ * Body: { payoutIds: string[], processorRefPrefix: string }
+ *
+ * Useful when 50+ shops all request on the same day — admin does one bulk
+ * bank run and approves all at once. Each gets its own processorRef suffix.
+ */
+export async function batchApprovePayoutsAdmin(req: Request, res: Response) {
+  const { payoutIds, processorRefPrefix } = req.body;
+
+  if (!Array.isArray(payoutIds) || payoutIds.length === 0) {
+    throw new AppError("payoutIds must be a non-empty array", 400);
+  }
+  if (payoutIds.length > 100) {
+    throw new AppError("Cannot batch-approve more than 100 payouts at once", 400);
+  }
+  if (!processorRefPrefix || typeof processorRefPrefix !== "string") {
+    throw new AppError("processorRefPrefix is required (e.g. BATCH-20260613)", 400);
+  }
+
+  const result = await paymentService.batchApprovePayout(payoutIds, processorRefPrefix.trim());
+
+  auditLog("admin.payout.batch_approved", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: {
+      requested: payoutIds.length,
+      succeeded: result.succeeded.length,
+      failed: result.failed.length,
+      processorRefPrefix,
+    },
+  });
+
+  res.status(200).json({ success: true, data: result });
+}
+
+/**
+ * Admin payout dashboard — all payout requests with shop context.
+ * Query params: status (pending|processing|completed|failed|cancelled), limit, offset
+ */
+export async function getPayoutDashboardAdmin(req: Request, res: Response) {
+  const status = req.query.status as string | undefined;
+  const limit  = Math.min(Math.max(parseInt(req.query.limit  as string) || 50, 1), 200);
+  const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
+
+  const data = await paymentService.getAdminPayoutDashboard({ status, limit, offset });
+  res.status(200).json({ success: true, data });
+}
+
+/**
+ * GET /admin/payments/platform-settings
+ * Returns platform-level gateway settings for the admin UI.
+ * Secret keys are never returned in plaintext — only boolean "configured" flags.
+ * Merchant IDs are safe to surface (they appear in cleartext API requests anyway).
+ */
+export async function getPlatformSettingsAdmin(req: Request, res: Response) {
+  const settings = await PaymentRepository.getPlatformSettings();
+  res.status(200).json({
+    success: true,
+    data: settings ? {
+      id: settings.id,
+      jazzcashMerchantId: safeDecrypt(settings.jazzcashMerchantId),
+      hasJazzcashSecretKey: Boolean(settings.jazzcashSecretKey),
+      jazzcashApiUrl: settings.jazzcashApiUrl,
+      easypaisaMerchantId: safeDecrypt(settings.easypaisaMerchantId),
+      hasEasypaisaSecretKey: Boolean(settings.easypaisaSecretKey),
+      easypaisaApiUrl: settings.easypaisaApiUrl,
+      globalCommissionPct: (settings as any).globalCommissionPct ?? 2.2,
+      payoutThreshold: Number(settings.payoutThreshold),
+      payoutSchedule: settings.payoutSchedule,
+      isLive: settings.isLive,
+    } : null,
+  });
+}
+
+/**
+ * PUT /admin/payments/platform-settings
+ * Saves platform-level gateway credentials. Credentials are encrypted before storage.
+ * Omitting a secret field leaves the existing encrypted value untouched.
+ */
+export async function savePlatformSettingsAdmin(req: Request, res: Response) {
+  const {
+    jazzcashMerchantId, jazzcashSecretKey, jazzcashApiUrl,
+    easypaisaMerchantId, easypaisaSecretKey, easypaisaApiUrl,
+    globalCommissionPct, payoutThreshold, payoutSchedule, isLive,
+  } = req.body;
+
+  if (globalCommissionPct !== undefined) {
+    const pct = Number(globalCommissionPct);
+    if (Number.isNaN(pct) || pct < 0 || pct > 50) {
+      throw new AppError("globalCommissionPct must be between 0 and 50", 400);
+    }
+  }
+  if (payoutThreshold !== undefined && Number(payoutThreshold) < 0) {
+    throw new AppError("payoutThreshold must be non-negative", 400);
+  }
+
+  const update: Record<string, unknown> = { updatedBy: req.user?.id };
+  if (jazzcashMerchantId !== undefined) update.jazzcashMerchantId = jazzcashMerchantId ? encrypt(jazzcashMerchantId) : null;
+  if (jazzcashSecretKey  !== undefined) update.jazzcashSecretKey  = jazzcashSecretKey  ? encrypt(jazzcashSecretKey)  : null;
+  if (jazzcashApiUrl     !== undefined) update.jazzcashApiUrl     = jazzcashApiUrl || null;
+  if (easypaisaMerchantId !== undefined) update.easypaisaMerchantId = easypaisaMerchantId ? encrypt(easypaisaMerchantId) : null;
+  if (easypaisaSecretKey  !== undefined) update.easypaisaSecretKey  = easypaisaSecretKey  ? encrypt(easypaisaSecretKey)  : null;
+  if (easypaisaApiUrl     !== undefined) update.easypaisaApiUrl     = easypaisaApiUrl || null;
+  if (globalCommissionPct !== undefined) update.globalCommissionPct = Number(globalCommissionPct);
+  if (payoutThreshold     !== undefined) update.payoutThreshold     = Number(payoutThreshold);
+  if (payoutSchedule      !== undefined) update.payoutSchedule      = payoutSchedule;
+  if (isLive              !== undefined) update.isLive              = Boolean(isLive);
+
+  const result = await PaymentRepository.upsertPlatformSettings(update);
+
+  auditLog("admin.platform_settings.updated", {
+    userId: req.user?.id,
+    ...requestContext(req),
+    metadata: { fields: Object.keys(update).filter((k) => k !== "updatedBy") },
+  });
+
+  res.status(200).json({ success: true, data: { id: result.id, isLive: result.isLive } });
+}
+
+/**
+ * Revenue breakdown by payment type for the shop owner.
+ * Returns per-type totals so the owner can see COD vs JazzCash vs EasyPaisa revenue.
+ * COD revenue comes from Order table (paymentType=cash, delivered).
+ * Online revenue comes from PaymentTransaction table (provider=jazzcash|easypaisa, succeeded).
+ */
+export async function getRevenueBreakdown(req: Request, res: Response) {
+  const shopId = req.shopId;
+  if (!shopId) throw new AppError("Missing shop context", 400);
+
+  const [codOrders, jcTransactions, epTransactions] = await Promise.all([
+    // COD: delivered cash orders
+    prisma.order.aggregate({
+      where: { shopId, paymentType: "cash", status: "delivered" },
+      _sum: { totalAmount: true },
+      _count: { id: true },
+    }),
+    // JazzCash: succeeded transactions
+    prisma.paymentTransaction.aggregate({
+      where: { shopId, provider: "jazzcash", status: "succeeded" },
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+    // EasyPaisa: succeeded transactions
+    prisma.paymentTransaction.aggregate({
+      where: { shopId, provider: "easypaisa", status: "succeeded" },
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+  ]);
+
+  res.status(200).json({
+    success: true,
+    data: {
+      cod:       { revenue: Number(codOrders._sum.totalAmount ?? 0),    count: codOrders._count.id },
+      jazzcash:  { revenue: Number(jcTransactions._sum.amount  ?? 0),   count: jcTransactions._count.id },
+      easypaisa: { revenue: Number(epTransactions._sum.amount  ?? 0),   count: epTransactions._count.id },
+    },
+  });
 }
 
 // ── Dashboard Analytics ──────────────────────────────────────────────────

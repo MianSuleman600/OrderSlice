@@ -59,7 +59,10 @@ export async function initQueues(): Promise<void> {
       lazyConnect:          true,
       connectTimeout:       3_000,
       maxRetriesPerRequest: 1,
-    }) as { connect: () => Promise<void>; ping: () => Promise<string>; quit: () => Promise<void> };
+    }) as { connect: () => Promise<void>; ping: () => Promise<string>; quit: () => Promise<void>; on: (e: string, h: (...a: any[]) => void) => void };
+
+    // Silence unhandled error events on the probe client — failure is expected when Redis is absent
+    (testClient as any).on("error", () => {});
 
     try {
       await testClient.connect();

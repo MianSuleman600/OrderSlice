@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+export const registerShopTokenSchema = z.object({
+  token:    z.string().min(10),
+  platform: z.enum(["web", "android", "ios"]).default("web"),
+});
+
+export const unregisterShopTokenSchema = z.object({
+  token: z.string().min(10),
+});
+
+export type RegisterShopTokenDTO    = z.infer<typeof registerShopTokenSchema>;
+export type UnregisterShopTokenDTO  = z.infer<typeof unregisterShopTokenSchema>;
+
 export const getNotificationsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
   unreadOnly: z.preprocess(

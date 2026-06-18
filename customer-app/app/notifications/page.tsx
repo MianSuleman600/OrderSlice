@@ -1,7 +1,7 @@
-// app/notifications/page.tsx
-// Notification center page
-
 import { NotificationsPageContent } from '@/features/notifications/components/NotificationsPageContent';
+import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import CustomerFooter from '@/src/layouts/CustomerFooter';
+import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 
 export const metadata = {
   title: 'Notifications - OrderSlice',
@@ -9,5 +9,14 @@ export const metadata = {
 };
 
 export default function NotificationsPage() {
-  return <NotificationsPageContent />;
+  return (
+    <div className="min-h-screen bg-background flex flex-col">
+      <CustomerNavbar />
+      <main className="flex-1 pb-24 md:pb-0">
+        <NotificationsPageContent />
+      </main>
+      <CustomerFooter />
+      <MobileBottomNav />
+    </div>
+  );
 }

@@ -17,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Logo from '@/components/Logo';
 import { useAdminNotifications } from '@/hooks/useAdminNotifications';
 
 interface NavItem {
@@ -49,13 +50,7 @@ export default function AdminSidebar() {
     <div className="flex flex-col h-full bg-card border-r border-border/50 select-none">
       {/* Branded Logo Section */}
       <div className="pt-8 pb-6 px-4 flex flex-col items-center border-b border-border/20">
-        <Link href="/" className="group flex flex-col items-center transition-transform active:scale-95">
-          <h2 className="text-xl font-black tracking-tighter text-foreground leading-none flex items-baseline gap-0.5">
-            ORDER
-            <span className="text-primary italic font-black">SLICE</span>
-          </h2>
-          <p className="text-xs text-muted-foreground font-medium">Admin</p>
-        </Link>
+        <Logo href="/" width={148} />
       </div>
 
       {/* Navigation */}

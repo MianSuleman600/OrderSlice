@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams, usePathname, useRouter } from 'next/navigation';
-import { Search, X } from 'lucide-react';
+import { Menu, Search, X } from 'lucide-react';
 import { useDebouncedCallback } from 'use-debounce';
 import SearchBar from '@/src/features/home/components/ui/SearchBar';
 import { FilterPanel, type OrderFilters } from '@/src/features/home/components/ui/FilterPanel';
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SuspenseFallback } from '@/components/ui/loading';
 
-function HeaderContent() {
+function HeaderContent({ onMenuOpen }: { onMenuOpen?: () => void }) {
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const { replace } = useRouter();
@@ -91,19 +91,32 @@ function HeaderContent() {
           )}
         </AnimatePresence>
 
-        {/* LEFT: Search & Filter */}
+        {/* LEFT: Hamburger (mobile) + Search & Filter */}
         <div className="flex flex-1 items-center gap-2 sm:gap-3 lg:gap-4">
+          {/* Hamburger — mobile only */}
+          {onMenuOpen && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Open menu"
+              className="lg:hidden h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-lg sm:rounded-xl hover:bg-muted"
+              onClick={onMenuOpen}
+            >
+              <Menu className="h-5 w-5 text-foreground" />
+            </Button>
+          )}
+
           <div className="hidden lg:block w-full max-w-md transition-all duration-300 focus-within:max-w-lg">
-            <SearchBar 
+            <SearchBar
               value={localSearch}
               onChange={handleSearchChange}
               placeholder="Search orders..."
             />
           </div>
 
-          <Button 
-            variant="outline" 
-            size="icon" 
+          <Button
+            variant="outline"
+            size="icon"
             aria-label="Open search"
             className="lg:hidden h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-lg sm:rounded-xl border-border/50 bg-card/50 hover:bg-accent"
             onClick={() => setIsMobileSearchOpen(true)}
@@ -136,7 +149,7 @@ function HeaderContent() {
   );
 }
 
-export default function DashboardHeader() {
+export default function DashboardHeader({ onMenuOpen }: { onMenuOpen?: () => void }) {
   return (
     <Suspense
       fallback={
@@ -146,7 +159,7 @@ export default function DashboardHeader() {
         />
       }
     >
-      <HeaderContent />
+      <HeaderContent onMenuOpen={onMenuOpen} />
     </Suspense>
   );
 }

@@ -1,14 +1,23 @@
 'use client';
 
-import { ReactNode, useState } from 'react';
+import { ReactNode, useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import DashboardSidebar from '@/src/features/home/components/DashboardSidebar';
 import DashboardHeader from '@/src/layouts/Header';
 import Footer from '@/src/layouts/Footer';
 import { MobileNav, MobileNavSpacer } from '@/src/components/MobileNav';
-import { ChevronRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import { useFcmRegistration } from '@/src/hooks/useFcmRegistration';
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const pathname = usePathname();
+  useFcmRegistration();
+
+  // Close mobile sidebar whenever the route changes
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-background">
@@ -35,42 +44,45 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        {/* Mobile Sidebar - Slide-in drawer */}
+        {/* Mobile Backdrop — covers everything including MobileNav */}
+        {sidebarOpen && (
+          <div
+            className="lg:hidden fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+
+        {/* Mobile Sidebar - Slide-in drawer — above backdrop */}
         <aside
           className={`
-            lg:hidden fixed inset-y-0 left-0 z-50 w-72 sm:w-80
+            lg:hidden fixed inset-y-0 left-0 z-[70] w-72 sm:w-80
             bg-card border-r border-border shadow-2xl
             transform transition-transform duration-300 ease-in-out
             ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
           `}
+          aria-label="Full navigation menu"
+          aria-hidden={!sidebarOpen}
         >
-          <div className="sticky top-0 z-10 flex justify-end p-3 border-b border-border bg-card/95 backdrop-blur">
+          <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b border-border bg-card/95 backdrop-blur">
+            <span className="text-[11px] font-black uppercase tracking-[0.18em] text-muted-foreground">Menu</span>
             <button
               onClick={() => setSidebarOpen(false)}
-              className="p-2 rounded-full hover:bg-muted"
-              aria-label="Close sidebar"
+              className="p-2 rounded-full hover:bg-muted transition-colors"
+              aria-label="Close menu"
             >
-              <X size={20} />
+              <X size={18} className="text-foreground" />
             </button>
           </div>
-          <div className="h-[calc(100vh-3.5rem)] overflow-y-auto">
+          <div className="h-[calc(100dvh-3.5rem)] overflow-y-auto pb-6">
             <DashboardSidebar />
           </div>
         </aside>
-
-        {/* Mobile Backdrop */}
-        {sidebarOpen && (
-          <div
-            className="lg:hidden fixed inset-0 z-40 bg-black/50"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
 
         {/* Main Content Area - Full remaining width */}
         <main id="main-content" className="flex-1 flex flex-col min-w-0 overflow-hidden" aria-label="Dashboard content">
           {/* Header - Sticky top */}
           <div className="shrink-0">
-            <DashboardHeader />
+            <DashboardHeader onMenuOpen={() => setSidebarOpen(true)} />
           </div>
 
           {/* Scrollable Content */}
@@ -83,7 +95,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <MobileNav />
+      <MobileNav onMoreClick={() => setSidebarOpen(true)} />
       <MobileNavSpacer />
       <Footer />
     </div>

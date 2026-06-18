@@ -13,9 +13,22 @@ export const metadata: Metadata = {
   },
   description: 'Admin dashboard for monitoring shops, revenue, payouts, and platform-wide analytics.',
   icons: {
-    icon: '/icon.svg',
-    apple: '/icon.svg',
+    icon: [
+      { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: 'any' },
+      { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: '192x192' },
+    ],
+    apple: [{ url: '/icons/icon-512.svg', sizes: '512x512', type: 'image/svg+xml' }],
   },
+  appleWebApp: {
+    capable: true,
+    title: 'OS Admin',
+    statusBarStyle: 'black-translucent',
+  },
+  applicationName: 'OrderSlice Admin',
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)',  color: '#1a0a05' },
+    { media: '(prefers-color-scheme: light)', color: '#F45925' },
+  ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

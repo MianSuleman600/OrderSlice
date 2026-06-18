@@ -23,15 +23,27 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const customerId = getCustomerId(req);
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const sort = typeof req.query.sort === "string" ? req.query.sort : "recent";
+
+    let orderBy: any = { createdAt: "desc" };
+    if (sort === "rating") {
+      orderBy = { shop: { profile: { avgRating: "desc" } } };
+    } else if (sort === "prepTime") {
+      orderBy = { shop: { settings: { avgPrepTimeMins: "asc" } } };
+    } else if (sort === "name") {
+      orderBy = { shop: { profile: { shopName: "asc" } } };
+    }
 
     const savedShops = await prisma.savedShop.findMany({
-      where: { customerId },
+      where: { customerId, shop: { deletedAt: null } },
       include: {
         shop: {
           include: {
             profile: {
               select: {
                 shopName: true,
+                slug: true,
                 city: true,
                 cuisineType: true,
                 description: true,
@@ -50,18 +62,33 @@ router.get(
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy,
     });
+
+    let filtered = savedShops;
+    if (search) {
+      filtered = savedShops.filter((s) => {
+        const name = s.shop.profile?.shopName ?? "";
+        const cuisine = s.shop.profile?.cuisineType ?? "";
+        const city = s.shop.profile?.city ?? "";
+        const q = search.toLowerCase();
+        return (
+          name.toLowerCase().includes(q) ||
+          cuisine.toLowerCase().includes(q) ||
+          city.toLowerCase().includes(q)
+        );
+      });
+    }
 
     res.json({
       success: true,
-      data: savedShops.map((s) => ({
+      data: filtered.map((s) => ({
         id: s.id,
         shopId: s.shopId,
         savedAt: s.createdAt,
         shop: {
           id: s.shop.id,
-          slug: s.shop.id,
+          slug: s.shop.profile?.slug ?? s.shop.id,
           name: s.shop.profile?.shopName ?? "Unknown Shop",
           city: s.shop.profile?.city,
           cuisineType: s.shop.profile?.cuisineType,
@@ -71,8 +98,8 @@ router.get(
           totalReviews: s.shop.profile?.totalReviews ?? 0,
           isAcceptingOrders: s.shop.isAcceptingOrders,
           avgPrepTimeMins: s.shop.settings?.avgPrepTimeMins ?? 0,
-          deliveryFee: s.shop.settings?.deliveryFee ?? 0,
-          minOrderAmount: s.shop.settings?.minOrderAmount ?? 0,
+          deliveryFee: Number(s.shop.settings?.deliveryFee ?? 0),
+          minOrderAmount: Number(s.shop.settings?.minOrderAmount ?? 0),
         },
       })),
     });
@@ -89,8 +116,8 @@ router.post(
     const customerId = getCustomerId(req);
     const { shopId } = saveShopSchema.parse(req.body);
 
-    const shop = await prisma.shop.findUnique({
-      where: { id: shopId },
+    const shop = await prisma.shop.findFirst({
+      where: { id: shopId, deletedAt: null },
       select: { id: true, status: true },
     });
 

@@ -7,6 +7,14 @@ import CustomerNotificationsService from "../../customer/notifications/notificat
 import type { AdminNotificationsQueryDTO, AdminBroadcastDTO } from "./notifications.schema.js";
 
 class AdminNotificationsService {
+  async markAsRead(notificationId: string) {
+    return AdminNotificationsRepository.markAsRead(notificationId);
+  }
+
+  async markAllAsRead() {
+    return AdminNotificationsRepository.markAllAsRead();
+  }
+
   async listNotifications(query: AdminNotificationsQueryDTO) {
     const notifications = await AdminNotificationsRepository.findMany({
       unreadOnly: query.unreadOnly ?? false,

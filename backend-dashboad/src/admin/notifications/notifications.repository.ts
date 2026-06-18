@@ -5,6 +5,20 @@
 import { prisma } from "../../config/prisma.js";
 
 export const AdminNotificationsRepository = {
+  async markAsRead(notificationId: string) {
+    return prisma.notification.update({
+      where: { id: notificationId },
+      data:  { readAt: new Date() },
+    });
+  },
+
+  async markAllAsRead() {
+    return prisma.notification.updateMany({
+      where: { customerId: null, readAt: null },
+      data:  { readAt: new Date() },
+    });
+  },
+
   async findMany(opts: { unreadOnly: boolean; limit: number }) {
     return prisma.notification.findMany({
       ...(opts.unreadOnly ? { where: { readAt: null } } : {}),

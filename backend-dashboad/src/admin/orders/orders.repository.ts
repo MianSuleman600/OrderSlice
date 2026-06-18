@@ -29,6 +29,7 @@ export const AdminOrdersRepository = {
   async countByStatus() {
     const counts = await prisma.order.groupBy({
       by: ["status"],
+      where: { deletedAt: null },
       _count: true,
     });
     return Object.fromEntries(counts.map((c) => [c.status, c._count]));

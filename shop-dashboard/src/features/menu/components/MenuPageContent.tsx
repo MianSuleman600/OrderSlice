@@ -8,6 +8,7 @@ import { DeleteCategoryDialog } from '@/src/features/menu/components/category/De
 import { Category } from '@/src/features/menu/types';
 import { Button } from '@/components/ui/button';
 import { Plus, FolderKanban, Package, Activity, UtensilsCrossed, RefreshCw } from 'lucide-react';
+import { RecycleBinSection } from './RecycleBinSection';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/ui/loading';
@@ -137,6 +138,9 @@ return (
           </div>
         )}
       </section>
+
+      {/* RECYCLE BIN */}
+      <RecycleBinSection />
 
       {/* DIALOGS */}
       <CategoryFormDialog

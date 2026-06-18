@@ -57,14 +57,23 @@ export const CartRepository = {
     });
   },
 
-  /** Returns the ids of the given modifiers that belong to the shop and are active. */
-  async findActiveModifierIds(shopId: string, modifierIds: string[]) {
-    if (modifierIds.length === 0) return [] as string[];
-    const rows = await prisma.inventoryModifier.findMany({
-      where:  { shopId, isActive: true, id: { in: modifierIds } },
-      select: { id: true },
+  /** Loads all active modifier groups + available options for a menu item. Used to
+   *  validate and price customer modifier selections server-side. */
+  async findMenuItemModifierGroups(shopId: string, menuItemId: string) {
+    return prisma.modifierGroup.findMany({
+      where:   { shopId, menuItemId, isActive: true },
+      select: {
+        id:         true,
+        name:       true,
+        isRequired: true,
+        minSelect:  true,
+        maxSelect:  true,
+        options: {
+          where:  { isAvailable: true },
+          select: { id: true, name: true, priceAdjustment: true, isAvailable: true },
+        },
+      },
     });
-    return rows.map((r) => r.id);
   },
 
   async deleteCart(cartId: string) {
@@ -91,6 +100,13 @@ export const CartRepository = {
     });
   },
 
+  async findDeal(shopId: string, dealId: string) {
+    return prisma.deal.findFirst({
+      where: { id: dealId, shopId, isActive: true },
+      select: { id: true, title: true, dealPrice: true },
+    });
+  },
+
   async updateCartItemQuantity(itemId: string, quantity: number) {
     return prisma.cartItem.update({
       where: { id: itemId },
@@ -102,18 +118,28 @@ export const CartRepository = {
     cartId: string;
     menuItemId: string;
     variantId?: string | null;
+    dealId?: string | null;
+    dealSnapshot?: Array<{
+      menuItemId: string; name: string; quantity: number;
+      unitPrice: number; variantName?: string;
+    }> | null;
     name: string;
     sizeName?: string | null;
     unitPrice: number;
     quantity: number;
     notes?: string | null;
-    selectedModifiers?: Array<{ modifierId: string; quantity?: number }>;
+    selectedModifiers?: Array<{
+      groupId: string; groupName: string;
+      optionId: string; optionName: string; priceAdjustment: number;
+    }>;
   }) {
     return prisma.cartItem.create({
       data: {
         cartId:            data.cartId,
         menuItemId:        data.menuItemId,
         variantId:         data.variantId ?? null,
+        dealId:            data.dealId ?? null,
+        dealSnapshot:      data.dealSnapshot ?? undefined,
         name:              data.name,
         sizeName:          data.sizeName ?? null,
         unitPrice:         data.unitPrice,

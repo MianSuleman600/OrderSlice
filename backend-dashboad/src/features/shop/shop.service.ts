@@ -8,6 +8,7 @@ import { AppError } from "../../utils/AppError.js";
 import type { UpdateOrderIntakeDTO, UpdateShopProfileDTO, UpdateTaxDeliveryDTO } from "./shop.schema.js";
 import { getCurrentMinutesInTimezone } from "../../utils/time.utils.js";
 import { getIO } from "../../core/realtime/socketServer.js";
+import { invalidateCache } from "../../middleware/responseCache.js";
 
 const DEFAULT_OPENING_MINUTES = 11 * 60;
 const DEFAULT_CLOSING_MINUTES = 23 * 60;
@@ -119,6 +120,9 @@ class ShopService {
 
     const profile = await this.getProfile(shopId);
 
+    // Purge customer-facing shop listing/detail caches — accepting-orders status is shown live.
+    void invalidateCache(`http-cache:/api/v1/customer/shops*`);
+
     getIO().to(`shop:${shopId}`).emit('shop:settings', {
       payload: {
         isAcceptingOrders: profile.isAcceptingOrders,
@@ -159,6 +163,8 @@ class ShopService {
         freeDeliveryMin: data.freeDeliveryMin ?? 0,
       },
     });
+
+    void invalidateCache(`http-cache:/api/v1/customer/shops*`);
 
     return this.getTaxDeliverySettings(shopId);
   }
@@ -250,6 +256,9 @@ class ShopService {
         },
       );
     });
+
+    // Purge cached shop listing + detail so customers see fresh data immediately.
+    void invalidateCache(`http-cache:/api/v1/customer/shops*`);
 
     return this.getProfile(shopId);
   }

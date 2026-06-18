@@ -1,14 +1,31 @@
 'use client';
 
-import { useState } from 'react';
-import { Landmark, Smartphone, Loader2, Save } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Landmark, Smartphone, Loader2, Save, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import type { PayoutAccount } from '@/src/features/payments/types';
 
+const STORAGE_KEY = 'orderslice_payout_account';
+
+export function loadPayoutAccount(): PayoutAccount | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as PayoutAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePayoutAccount(account: PayoutAccount) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(account));
+}
+
 export default function PaymentSettingsPage() {
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [account, setAccount] = useState<PayoutAccount>({
     bankAccountName: '',
     bankName: '',
@@ -18,21 +35,41 @@ export default function PaymentSettingsPage() {
     easypaisaNumber: '',
   });
 
+  // Load saved account on mount
+  useEffect(() => {
+    const existing = loadPayoutAccount();
+    if (existing) setAccount(existing);
+  }, []);
+
   const handleSave = async () => {
-    if (!account.bankAccountNumber && !account.jazzcashNumber && !account.easypaisaNumber) {
-      toast.error('Please add at least one payout account');
+    if (!account.bankAccountName.trim() || !account.bankAccountNumber.trim() || !account.bankName.trim()) {
+      toast.error('Account title, bank name and account number are required');
       return;
     }
     setSaving(true);
     try {
-      await new Promise((r) => setTimeout(r, 800));
-      toast.success('Payout account saved successfully');
+      savePayoutAccount(account);
+      setSaved(true);
+      toast.success('Payout account saved');
+      setTimeout(() => setSaved(false), 3000);
     } catch {
-      toast.error('Something went wrong, please try again');
+      toast.error('Failed to save — please try again');
     } finally {
       setSaving(false);
     }
   };
+
+  const field = (label: string, key: keyof PayoutAccount, placeholder: string, mono = false) => (
+    <div className="space-y-1.5">
+      <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">{label}</label>
+      <Input
+        className={`h-11 rounded-xl bg-muted/30 font-bold ${mono ? 'font-mono' : ''}`}
+        placeholder={placeholder}
+        value={account[key] ?? ''}
+        onChange={(e) => setAccount((p) => ({ ...p, [key]: e.target.value }))}
+      />
+    </div>
+  );
 
   return (
     <div className="space-y-6 pb-10">
@@ -44,17 +81,17 @@ export default function PaymentSettingsPage() {
           Link Your Payout Account
         </h1>
         <p className="text-sm font-medium text-muted-foreground max-w-lg">
-          Link your bank account, JazzCash or EasyPaisa wallet. Your earnings will be sent here when you withdraw.
+          Link your bank account where you want to receive your weekly earnings. Admin uses these details to process your withdrawal requests.
         </p>
       </header>
 
       <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-5 flex items-start gap-3">
         <ShieldCheckIcon />
         <div>
-          <p className="text-sm font-bold text-foreground">Your information is secure</p>
+          <p className="text-sm font-bold text-foreground">How withdrawals work</p>
           <p className="text-xs text-muted-foreground mt-0.5">
-            These details are only visible to you and admin. No API keys or secrets needed. 
-            Admin has already configured the payment gateways.
+            Customer payments collect in your platform balance. When you request a withdrawal,
+            admin verifies and sends the amount to your bank account below. Platform commission (2.2%) is deducted automatically.
           </p>
         </div>
       </div>
@@ -68,27 +105,15 @@ export default function PaymentSettingsPage() {
             </div>
             <div>
               <h3 className="text-sm font-bold text-foreground">Bank Account</h3>
-              <p className="text-xs text-muted-foreground">IBAN or account number where payouts will be sent</p>
+              <p className="text-xs text-muted-foreground">Required — IBAN or account number where payouts will be transferred</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Account Title</label>
-              <Input className="h-11 rounded-xl bg-muted/30 font-bold" placeholder="As per bank records" value={account.bankAccountName} onChange={(e) => setAccount((p) => ({ ...p, bankAccountName: e.target.value }))} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Bank Name</label>
-              <Input className="h-11 rounded-xl bg-muted/30 font-bold" placeholder="e.g. HBL, Meezan, Alfalah" value={account.bankName} onChange={(e) => setAccount((p) => ({ ...p, bankName: e.target.value }))} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">IBAN / Account Number</label>
-              <Input className="h-11 rounded-xl bg-muted/30 font-bold font-mono" placeholder="PK36HABB0012345678901" value={account.bankAccountNumber} onChange={(e) => setAccount((p) => ({ ...p, bankAccountNumber: e.target.value }))} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Branch Code (optional)</label>
-              <Input className="h-11 rounded-xl bg-muted/30 font-bold" placeholder="e.g. 0012" value={account.bankCode} onChange={(e) => setAccount((p) => ({ ...p, bankCode: e.target.value }))} />
-            </div>
+            {field('Account Title *', 'bankAccountName', 'As per bank records')}
+            {field('Bank Name *', 'bankName', 'e.g. HBL, Meezan, Alfalah')}
+            {field('IBAN / Account Number *', 'bankAccountNumber', 'PK36HABB0012345678901', true)}
+            {field('Branch Code (optional)', 'bankCode', 'e.g. 0012')}
           </div>
         </div>
 
@@ -99,20 +124,14 @@ export default function PaymentSettingsPage() {
               <Smartphone className="h-5 w-5 text-muted-foreground" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-foreground">Mobile Wallet (JazzCash / EasyPaisa)</h3>
-              <p className="text-xs text-muted-foreground">Wallet number where payouts can be sent</p>
+              <h3 className="text-sm font-bold text-foreground">Mobile Wallet (optional)</h3>
+              <p className="text-xs text-muted-foreground">If you prefer wallet transfers over bank</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">JazzCash Number</label>
-              <Input className="h-11 rounded-xl bg-muted/30 font-bold" placeholder="03XX-XXXXXXX" value={account.jazzcashNumber} onChange={(e) => setAccount((p) => ({ ...p, jazzcashNumber: e.target.value }))} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">EasyPaisa Number</label>
-              <Input className="h-11 rounded-xl bg-muted/30 font-bold" placeholder="03XX-XXXXXXX" value={account.easypaisaNumber} onChange={(e) => setAccount((p) => ({ ...p, easypaisaNumber: e.target.value }))} />
-            </div>
+            {field('JazzCash Number', 'jazzcashNumber', '03XX-XXXXXXX')}
+            {field('EasyPaisa Number', 'easypaisaNumber', '03XX-XXXXXXX')}
           </div>
         </div>
 
@@ -121,18 +140,24 @@ export default function PaymentSettingsPage() {
           onClick={handleSave}
           disabled={saving}
         >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
-          {saving ? 'Saving...' : 'Save Account'}
+          {saving ? (
+            <Loader2 className="h-4 w-4 animate-spin mr-2" />
+          ) : saved ? (
+            <CheckCircle2 className="h-4 w-4 mr-2 text-emerald-300" />
+          ) : (
+            <Save className="h-4 w-4 mr-2" />
+          )}
+          {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Account'}
         </Button>
       </div>
 
       <div className="rounded-2xl border border-border bg-muted/30 p-5 space-y-2">
-        <p className="text-xs font-bold text-foreground">What is this?</p>
+        <p className="text-xs font-bold text-foreground">Important notes</p>
         <ul className="text-xs text-muted-foreground space-y-1.5 list-disc list-inside">
-          <li>You don&apos;t need to enter any API keys or secrets</li>
-          <li>Admin has already set up JazzCash and EasyPaisa</li>
-          <li>Just link your account where you want to receive payments</li>
-          <li>You can withdraw your balance anytime</li>
+          <li>Minimum withdrawal request is Rs 1,000</li>
+          <li>Platform commission of 2.2% is deducted from your balance</li>
+          <li>Withdrawals are reviewed and processed within 1–2 business days</li>
+          <li>Make sure your account details are correct — wrong details delay payments</li>
         </ul>
       </div>
     </div>

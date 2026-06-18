@@ -11,6 +11,7 @@ const cartWithItemsInclude = {
     select: {
       id: true,
       isAcceptingOrders: true,
+      profile: { select: { shopName: true } },
       settings: {
         select: {
           timezone:                     true,

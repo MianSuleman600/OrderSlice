@@ -15,11 +15,13 @@ import groupOrderService from "./group.service.js";
 import tablesService from "../../features/tables/tables.service.js";
 import { LoyaltyService } from "../../features/shop/loyalty.service.js";
 import { QuotaService } from "../../services/quota.service.js";
+import { getPlatformAdminState } from "../../admin/shared/admin.store.js";
 import {
   reserveOrderInventoryInTx,
   releaseReservedInventoryInTx,
   parseSelectedModifiers,
 } from "../../features/inventory/inventory.service.js";
+import { sendOrderConfirmationEmail } from "../../utils/sendOrderConfirmationEmail.js";
 
 // ── Helper: normalize JSON payment methods ───────────────────────────────────
 
@@ -142,29 +144,50 @@ class CustomerOrderService {
     //
     // CartItem.unitPrice is a UI snapshot and must NOT be trusted for billing:
     // the menu price may have changed, and (pre-fix) it was attacker-controlled.
-    // We look the menu item / variant back up scoped to the cart's shop and use
-    // the live sellingPrice as the authoritative unit price.
+    // We look the menu item / variant / deal back up scoped to the cart's shop
+    // and use the live price as the authoritative unit price.
+    //
+    // Deal items are a special case: they have variantId=null (the deal covers a
+    // bundle at a single deal price) so the regular variant-required check must
+    // be skipped for them, and pricing must come from Deal.dealPrice not
+    // MenuItem.sellingPrice.
     const menuItemIds = [...new Set(cart.items.map((ci) => ci.menuItemId))];
     const variantIds  = [
       ...new Set(cart.items.flatMap((ci) => (ci.variantId ? [ci.variantId] : []))),
     ];
+    const dealIds = [...new Set(cart.items.flatMap((ci) => (ci.dealId ? [ci.dealId] : [])))];
 
-    const [menuItems, variants] = await Promise.all([
+    const [menuItems, variants, deals] = await Promise.all([
       CustomerOrdersRepository.findMenuItemsInTx(prisma, cart.shopId, menuItemIds),
       CustomerOrdersRepository.findVariantsInTx(prisma, cart.shopId, variantIds),
+      dealIds.length > 0
+        ? prisma.deal.findMany({
+            where:  { id: { in: dealIds }, shopId: cart.shopId, isActive: true },
+            select: { id: true, title: true, dealPrice: true },
+          })
+        : Promise.resolve([]),
     ]);
     const menuItemById = new Map(menuItems.map((m) => [m.id, m]));
     const variantById  = new Map(variants.map((v) => [v.id, v]));
+    const dealById     = new Map(deals.map((d) => [d.id, d]));
 
     const orderItemsWithCommission = cart.items.map((ci) => {
       const menuItem = menuItemById.get(ci.menuItemId);
       if (!menuItem)          throw new AppError(`Menu item not found: ${ci.menuItemId}`, 404);
       if (!menuItem.isActive) throw new AppError(`Menu item unavailable: ${menuItem.name}`, 409);
 
+      let name:      string        = menuItem.name;
       let sizeName:  string | null = null;
-      let unitPrice: number        = Number(menuItem.sellingPrice);
+      let unitPrice: number;
 
-      if (ci.variantId) {
+      if (ci.dealId) {
+        // ── Deal item: price from Deal.dealPrice, no variant required ──────────
+        const deal = dealById.get(ci.dealId);
+        if (!deal) throw new AppError(`Deal is no longer available`, 410);
+        unitPrice = Number(deal.dealPrice);
+        name      = deal.title;
+      } else if (ci.variantId) {
+        // ── Variant item: price from Variant.sellingPrice ──────────────────────
         const variant = variantById.get(ci.variantId);
         if (!variant || variant.menuItemId !== ci.menuItemId) {
           throw new AppError(`Variant not found: ${ci.variantId}`, 404);
@@ -174,15 +197,19 @@ class CustomerOrderService {
         }
         sizeName  = variant.sizeName;
         unitPrice = Number(variant.sellingPrice ?? menuItem.sellingPrice);
+        name      = `${menuItem.name} (${sizeName})`;
       } else if (menuItem.hasVariants) {
+        // ── Regular item that requires a variant but none selected ─────────────
         throw new AppError(`Variant required for: ${menuItem.name}`, 400);
+      } else {
+        // ── Regular item with no variants ──────────────────────────────────────
+        unitPrice = Number(menuItem.sellingPrice);
       }
 
       if (unitPrice < 0) {
-        throw new AppError(`Invalid negative price for item: ${menuItem.name}`, 422);
+        throw new AppError(`Invalid price for item: ${name}`, 422);
       }
 
-      const name     = ci.variantId && sizeName ? `${menuItem.name} (${sizeName})` : menuItem.name;
       const subtotal = new Prisma.Decimal(unitPrice).mul(ci.quantity).toDecimalPlaces(2).toNumber();
 
       return {
@@ -220,8 +247,8 @@ class CustomerOrderService {
     // ── Calculate Delivery Fee ───────────────────────────────────────────────
     let deliveryFee = 0;
     if (settings && (data.orderType === "delivery" || data.orderType === "online")) {
-      const fee = settings.deliveryFee ?? 50;
-      const freeMin = settings.freeDeliveryMin ?? 0;
+      const fee = Number(settings.deliveryFee ?? 50);
+      const freeMin = Number(settings.freeDeliveryMin ?? 0);
       if (freeMin > 0 && subtotal >= freeMin) {
         deliveryFee = 0;
       } else {
@@ -233,11 +260,13 @@ class CustomerOrderService {
     const taxRate = settings?.taxRate ?? 0;
     const taxAmount = Math.round(subtotal * taxRate * 100) / 100;
 
-    // ── Platform Fee ─────────────────────────────────────────────────────────
-    const platformFee = 0;
+    // ── Platform Fee (commission kept by platform, deducted from shop payout) ──
+    // Not added to customer total — applied when calculating shop's withdrawable balance.
+    const platformSettings = await getPlatformAdminState();
+    const platformFee = Math.round(subtotal * platformSettings.commissionRate * 100) / 100;
 
-    // ── Total ────────────────────────────────────────────────────────────────
-    const preDiscountTotal = Math.round((subtotal + deliveryFee + taxAmount + platformFee) * 100) / 100;
+    // ── Total (customer does NOT see platform fee — it is deducted from shop payout) ──
+    const preDiscountTotal = Math.round((subtotal + deliveryFee + taxAmount) * 100) / 100;
 
     // ── Loyalty redemption (optional) ─────────────────────────────────────────
     // Preview caps the points used to what the order can absorb; the actual
@@ -283,6 +312,10 @@ class CustomerOrderService {
 
     // 4. Subscription gate — shop must be active + within its monthly order limit
     //    (expired/cancelled → blocked; past_due → grace, allowed).
+    //    This is a fast-fail pre-check (rejects clearly-expired subs without
+    //    entering the transaction). The AUTHORITATIVE quota enforcement happens
+    //    inside the order-creation transaction below via a conditional increment,
+    //    so two concurrent orders can never both slip past the monthly limit.
     await QuotaService.assertOrderAllowed(cart.shopId);
 
     // 5. Create order + items + notification in one transaction.
@@ -367,11 +400,52 @@ class CustomerOrderService {
       }
 
       // ── Track monthly order count on the shop's subscription ──────────────
-      await tx.subscription.upsert({
-        where:  { shopId: cart.shopId },
-        update: { orderCount: { increment: 1 } },
-        create: { shopId: cart.shopId, planId: "monthly", status: "active", orderCount: 1 },
-      });
+      //
+      // ATOMIC QUOTA ENFORCEMENT: instead of an unconditional increment (which
+      // would let two concurrent orders both pass the pre-check and then both
+      // increment past the monthly limit), we only increment when the current
+      // orderCount is strictly below the effective limit. If the conditional
+      // update matches zero rows, the limit has been hit concurrently and we
+      // roll the whole transaction back by throwing.
+      //
+      // `monthlyOrderLimit === -1` means unlimited — skip the guard entirely.
+      const monthlyLimit = await QuotaService.getEffectivePlan(cart.shopId, tx);
+      const limitValue = monthlyLimit.monthlyOrderLimit; // -1 = unlimited
+
+      if (limitValue !== -1) {
+        // Only increment when still under the limit. The WHERE clause is the lock.
+        const claimed = await tx.subscription.updateMany({
+          where: {
+            shopId:      cart.shopId,
+            orderCount:  { lt: limitValue },
+          },
+          data: { orderCount: { increment: 1 } },
+        });
+
+        if (claimed.count === 0) {
+          // Either no subscription row exists yet (handled by the create branch
+          // below) or the limit was hit. Re-read to distinguish the two cases.
+          const existing = await tx.subscription.findUnique({ where: { shopId: cart.shopId } });
+          if (existing) {
+            throw new AppError(
+              `This shop has reached its monthly order limit (${limitValue}) on the ${monthlyLimit.tier} plan. Please upgrade to accept more orders.`,
+              429,
+              "ORDER_LIMIT_REACHED",
+            );
+          }
+          // No subscription row at all → create one with orderCount = 1.
+          await tx.subscription.create({
+            data: { shopId: cart.shopId, planId: "monthly", status: "active", orderCount: 1 },
+          });
+        }
+      } else {
+        // Unlimited plan — simple upsert + increment.
+        await tx.subscription.upsert({
+          where:  { shopId: cart.shopId },
+          update: { orderCount: { increment: 1 } },
+          create: { shopId: cart.shopId, planId: "monthly", status: "active", orderCount: 1 },
+        });
+      }
 
       // ── Auto-accept logic ──────────────────────────────────────────────
       if (settings?.autoAcceptOrders) {
@@ -440,6 +514,38 @@ class CustomerOrderService {
     try {
       emitNewOrder(cart.shopId, order);
     } catch { /* non-fatal */ }
+
+    // Send order confirmation email (non-fatal — fire and forget)
+    void (async () => {
+      try {
+        const customerRecord = await prisma.customer.findUnique({
+          where:   { id: customerId },
+          include: { profile: { include: { user: { select: { email: true } } } } },
+        });
+        const customerEmail = customerRecord?.profile?.user?.email;
+        if (customerEmail) {
+          await sendOrderConfirmationEmail({
+            to:          customerEmail,
+            orderId:     order.id,
+            shopName:    cart.shop.profile?.shopName ?? 'Shop',
+            items:       orderItemsWithCommission.map((i) => ({
+              name:      i.name,
+              quantity:  i.quantity,
+              unitPrice: i.unitPrice,
+              subtotal:  i.subtotal,
+            })),
+            subtotal,
+            deliveryFee,
+            taxAmount,
+            totalAmount,
+            orderType:   data.orderType,
+            paymentType: data.paymentType,
+          });
+        }
+      } catch (err) {
+        console.warn("[Orders] Order confirmation email failed:", err);
+      }
+    })();
 
     // Notify customer about order status
     if (order.status === "accepted") {

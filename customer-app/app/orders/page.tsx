@@ -9,6 +9,7 @@ import type { OrderStatus } from '@/features/orders/types';
 import EmptyState from '@/src/components/EmptyState';
 
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 
@@ -163,6 +164,7 @@ export default function OrdersPage() {
           )}
         </main>
       </RequireAuth>
+      <CustomerFooter />
       <MobileBottomNav />
     </div>
   );

@@ -1,0 +1,124 @@
+{
+  "home": {
+    "hero": {
+      "title": "Your favorite food, delivered.",
+      "subtitle": "Enter your location to find restaurants delivering near you.",
+      "searchPlaceholder": "Search restaurants or cuisines...",
+      "findFood": "Find Food",
+      "locationAriaLabel": "Change delivery location"
+    },
+    "sections": {
+      "allCuisines": "All",
+      "popularNearYou": "Popular Near You",
+      "quickestNearYou": "Quickest Near You",
+      "results": "Results",
+      "clearFilters": "Clear filters",
+      "viewAllPopular": "View all popular places",
+      "noShopsTitle": "No shops found",
+      "noShopsBody": "Try a different category or search term.",
+      "errorTitle": "Couldn't load shops",
+      "errorBody": "Check your connection and try again.",
+      "retry": "Retry"
+    }
+  },
+  "cart": {
+    "title": "Your Cart",
+    "backAriaLabel": "Back to shops",
+    "items": "{count, plural, one {# item} other {# items}}",
+    "empty": "Your cart is empty",
+    "emptyBody": "Browse shops and add something delicious before checkout.",
+    "browseShops": "Browse shops",
+    "clear": "Clear",
+    "proceedToCheckout": "Proceed to Checkout",
+    "placeOrder": "Place Order · Rs. {total}",
+    "placingOrder": "Placing order…",
+    "close": "Close checkout",
+    "subtotal": "Subtotal ({count, plural, one {# item} other {# items}})",
+    "deliveryFee": "Delivery Fee",
+    "freeDeliveryBadge": "FREE",
+    "freeAbove": "Free above Rs. {amount}",
+    "freeLabel": "Free",
+    "tax": "Tax ({rate}%)",
+    "platformFee": "Platform Fee",
+    "total": "Total",
+    "loyaltyDiscount": "Loyalty discount",
+    "usePoints": "Use {count} points",
+    "loyaltyBalance": "You have {count} points",
+    "minOrderWarning": "Add Rs. {amount} more to reach the minimum order.",
+    "estimatedPrepTime": "Est. {mins} min prep time",
+    "acceptingOrders": "Accepting orders",
+    "notAcceptingOrders": "Not accepting orders",
+    "orderType": "Order Type",
+    "selectTable": "Select a Table",
+    "deliveryAddress": "Delivery Address",
+    "noAddresses": "No saved addresses",
+    "noAddressesBody": "Add a delivery address to continue",
+    "defaultLabel": "Default",
+    "paymentMethod": "Payment Method",
+    "mobileNumber": "Mobile Number",
+    "mobileHint": "Your JazzCash/EasyPaisa registered mobile number",
+    "specialInstructions": "Special Instructions",
+    "optional": "(optional)",
+    "specialPlaceholder": "Allergy info, gate code, delivery notes…",
+    "checkoutTitle": "Confirm details",
+    "checkoutSubtitle": "Complete Order",
+    "progressLabel": "Checkout progress",
+    "progressSteps": {
+      "cart": "Cart",
+      "details": "Details",
+      "payment": "Payment",
+      "confirm": "Confirm"
+    },
+    "orderTypes": {
+      "delivery": "Delivery",
+      "deliveryCaption": "Delivered to your address",
+      "takeaway": "Takeaway",
+      "takeawayCaption": "Pick up from the shop",
+      "dineIn": "Dine In",
+      "dineInCaption": "Eat at the restaurant"
+    },
+    "payments": {
+      "cash": "Cash on Delivery",
+      "cashCaption": "Pay when you receive",
+      "jazzcash": "JazzCash",
+      "jazzcashCaption": "Pay with JazzCash wallet",
+      "easypaisa": "EasyPaisa",
+      "easypaisaCaption": "Pay with EasyPaisa account"
+    },
+    "removedItem": "{name} removed",
+    "undo": "Undo",
+    "decreaseQty": "Decrease quantity",
+    "removeItem": "Remove {name}",
+    "increaseQty": "Increase quantity of {name}",
+    "signInHeading": "Sign in to view your cart",
+    "signInBody": "You need an account to save cart items and complete checkout."
+  },
+  "orders": {
+    "title": "My Orders",
+    "noOrders": "No orders yet",
+    "noOrdersBody": "Your order history will appear here.",
+    "statuses": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "preparing": "Preparing",
+      "ready": "Ready",
+      "picked_up": "Picked Up",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled"
+    }
+  },
+  "nav": {
+    "discover": "Discover",
+    "orders": "Orders",
+    "saved": "Saved",
+    "profile": "Profile",
+    "cart": "Cart",
+    "backAriaLabel": "Back"
+  },
+  "language": {
+    "switchToUrdu": "اردو",
+    "switchToEnglish": "EN",
+    "ariaLabelToUrdu": "Switch to Urdu",
+    "ariaLabelToEnglish": "Switch to English"
+  }
+}

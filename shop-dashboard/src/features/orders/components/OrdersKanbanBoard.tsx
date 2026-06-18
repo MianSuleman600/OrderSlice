@@ -35,12 +35,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { 
-  ShoppingBag, 
-  Clock, 
-  ChefHat, 
-  PackageCheck, 
-  Bike, 
+import {
+  ShoppingBag,
+  Clock,
+  ChefHat,
+  PackageCheck,
+  Bike,
   CheckCircle2,
   GripVertical,
   Phone,
@@ -49,6 +49,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { OrderSlaTimer } from './OrderSlaTimer';
 
 interface OrdersKanbanBoardProps {
   orders: Order[];
@@ -181,6 +182,12 @@ function SortableOrderCard({ order, onStatusChange, isUpdating, onViewDetails }:
           {isUrgent && (
             <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
           )}
+          <OrderSlaTimer
+            createdAt={order.createdAt}
+            date={order.date}
+            time={order.time}
+            status={order.status}
+          />
           <span className="text-[10px] font-medium text-muted-foreground">
             {timeSinceCreated}
           </span>

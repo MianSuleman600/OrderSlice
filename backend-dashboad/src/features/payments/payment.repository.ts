@@ -106,23 +106,37 @@ export const PaymentRepository = {
     return prisma.paymentTransaction.findUnique({ where: { transactionId } });
   },
 
-  async listTransactions(shopId: string, options?: { status?: PaymentTransactionStatus; limit?: number; offset?: number }) {
-    return prisma.paymentTransaction.findMany({
-      where: { shopId, ...(options?.status ? { status: options.status } : {}) },
-      orderBy: { createdAt: "desc" },
-      take: options?.limit ?? 50,
-      skip: options?.offset ?? 0,
-    });
+  async listTransactions(shopId: string, options?: { status?: PaymentTransactionStatus; provider?: string; limit?: number; offset?: number }) {
+    const where = {
+      shopId,
+      ...(options?.status   ? { status:   options.status as PaymentTransactionStatus } : {}),
+      ...(options?.provider ? { provider: options.provider as any } : {}),
+    };
+    const [items, total] = await Promise.all([
+      prisma.paymentTransaction.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: options?.limit ?? 50,
+        skip: options?.offset ?? 0,
+      }),
+      prisma.paymentTransaction.count({ where }),
+    ]);
+    return { items, total };
   },
 
   async listAllTransactions(options?: { status?: PaymentTransactionStatus; limit?: number; offset?: number }) {
-    return prisma.paymentTransaction.findMany({
-      where: options?.status ? { status: options.status } : {},
-      orderBy: { createdAt: "desc" },
-      take: options?.limit ?? 100,
-      skip: options?.offset ?? 0,
-      include: { shop: { include: { profile: true } } },
-    });
+    const where = options?.status ? { status: options.status } : {};
+    const [items, total] = await Promise.all([
+      prisma.paymentTransaction.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: options?.limit ?? 100,
+        skip: options?.offset ?? 0,
+        include: { shop: { include: { profile: true } } },
+      }),
+      prisma.paymentTransaction.count({ where }),
+    ]);
+    return { items, total };
   },
 
   async createPayoutRequest(data: {
@@ -137,19 +151,89 @@ export const PaymentRepository = {
     return prisma.payoutRequest.create({ data });
   },
 
-  async listPayouts(shopId?: string, options?: { status?: string; limit?: number }) {
+  async listPayouts(shopId?: string, options?: { status?: string; limit?: number; offset?: number }) {
     const where: Record<string, unknown> = {};
     if (shopId) where.shopId = shopId;
     if (options?.status) where.status = options.status;
-    return prisma.payoutRequest.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: options?.limit ?? 50,
-    });
+    const [items, total] = await Promise.all([
+      prisma.payoutRequest.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: options?.limit ?? 50,
+        skip: options?.offset ?? 0,
+      }),
+      prisma.payoutRequest.count({ where }),
+    ]);
+    return { items, total };
   },
 
-  async updatePayout(id: string, data: { status?: string; processorRef?: string; processedAt?: Date; notes?: string }) {
+  async updatePayout(id: string, data: { status?: string; processorRef?: string; processedAt?: Date; notes?: string; amount?: number }) {
     return prisma.payoutRequest.update({ where: { id }, data: { ...data as any, updatedAt: new Date() } });
+  },
+
+  /**
+   * Admin payout dashboard: all payout requests joined with shop profile,
+   * plus each shop's total succeeded revenue and total already-paid-out
+   * so admin can see available balance context without a separate call.
+   */
+  async listPayoutsWithShopDetails(opts?: { status?: string; limit?: number; offset?: number }) {
+    const where: Record<string, unknown> = {};
+    if (opts?.status) where.status = opts.status;
+
+    const payouts = await prisma.payoutRequest.findMany({
+      where,
+      orderBy: { createdAt: "asc" }, // oldest first — FIFO fairness
+      take: opts?.limit ?? 50,
+      skip: opts?.offset ?? 0,
+      include: {
+        shop: {
+          select: {
+            id: true,
+            profile: { select: { shopName: true } },
+          },
+        },
+      },
+    });
+
+    // Enrich each payout with the shop's current financial snapshot.
+    const enriched = await Promise.all(
+      payouts.map(async (p) => {
+        const [revenue, allPayouts, onlineFees] = await Promise.all([
+          prisma.paymentTransaction.aggregate({
+            where: { shopId: p.shopId, status: "succeeded" },
+            _sum: { amount: true },
+          }),
+          prisma.payoutRequest.findMany({
+            where: {
+              shopId: p.shopId,
+              status: { in: ["completed", "pending", "processing"] },
+            },
+            select: { amount: true },
+          }),
+          // Only online paid orders — COD commission is not collected
+          prisma.order.aggregate({
+            where: { shopId: p.shopId, paymentStatus: "paid" },
+            _sum: { platformFee: true },
+          }),
+        ]);
+
+        const totalRevenue      = Number(revenue._sum.amount ?? 0);
+        const totalPaidOrLocked = allPayouts.reduce((s, r) => s + Number(r.amount), 0);
+        const totalCommission   = Number(onlineFees._sum.platformFee ?? 0);
+        const availableBalance  = Number((totalRevenue - totalCommission - totalPaidOrLocked).toFixed(2));
+
+        return {
+          ...p,
+          amount: Number(p.amount),
+          shopName: p.shop?.profile?.shopName ?? "Unnamed shop",
+          shopAvailableBalance: availableBalance,
+          // Flag when shop is requesting more than their current balance allows
+          isOverBalance: Number(p.amount) > availableBalance,
+        };
+      }),
+    );
+
+    return enriched;
   },
 
   async getPlatformSettings() {

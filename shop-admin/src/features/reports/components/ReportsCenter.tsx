@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowDownToLine, ChartColumnIncreasing, Clock3, ShieldAlert } from 'lucide-react';
+import { ArrowDownToLine, ChartColumnIncreasing, Clock3, ShieldAlert, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MetricCard from '@/components/admin/MetricCard';
 import PageHeader from '@/components/admin/PageHeader';
@@ -9,7 +9,12 @@ import ShopFilter from '@/components/admin/ShopFilter';
 import { LoadingInline } from '@/components/ui/loading';
 import { extractApiError } from '@/lib/api';
 import { useAdminReports, downloadReport, type AdminReportStatus } from '@/hooks/useAdminReports';
+import { useReconciliation } from '@/hooks/useReconciliation';
 import toast from 'react-hot-toast';
+
+function formatPKR(amount: number): string {
+  return `Rs. ${amount.toLocaleString('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+}
 
 const STATUS_STYLES: Record<AdminReportStatus, string> = {
   ready: 'bg-accent/10 text-accent border-accent/20',
@@ -19,7 +24,9 @@ const STATUS_STYLES: Record<AdminReportStatus, string> = {
 
 export default function ReportsCenter() {
   const [selectedShop, setSelectedShop] = useState('all');
-  const { data: reports = [], isLoading, isError } = useAdminReports(selectedShop !== 'all' ? selectedShop : undefined);
+  const shopFilter = selectedShop !== 'all' ? selectedShop : undefined;
+  const { data: reports = [], isLoading, isError } = useAdminReports(shopFilter);
+  const { data: recon, isLoading: reconLoading } = useReconciliation(shopFilter);
 
   const readyReports = reports.filter((report) => report.status === 'ready').length;
   const processingReports = reports.filter((report) => report.status === 'processing').length;
@@ -44,6 +51,59 @@ export default function ReportsCenter() {
 
       <div className="flex items-center gap-4">
         <ShopFilter value={selectedShop} onChange={setSelectedShop} />
+      </div>
+
+      {/* Revenue Reconciliation Summary */}
+      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <div className="border-b border-border px-5 py-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-black uppercase tracking-widest text-muted-foreground">Revenue Reconciliation</h2>
+            {recon?.generatedAt && (
+              <p className="text-[10px] text-muted-foreground/60 mt-0.5">
+                As of {new Date(recon.generatedAt).toLocaleString()}
+              </p>
+            )}
+          </div>
+          <Scale className="h-4 w-4 text-muted-foreground/40" />
+        </div>
+        <div className="p-5">
+          {reconLoading ? (
+            <div className="flex items-center justify-center py-6">
+              <LoadingInline label="Loading reconciliation..." />
+            </div>
+          ) : recon ? (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+              <div className="space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Delivered Orders</p>
+                <p className="text-2xl font-black text-foreground">{recon.deliveredOrderCount.toLocaleString()}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Gross Revenue (GMV)</p>
+                <p className="text-xl font-black text-foreground">{formatPKR(recon.gmv)}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Platform Commission</p>
+                <p className="text-xl font-black text-emerald-600">{formatPKR(recon.platformRevenue)}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Net Shop Revenue</p>
+                <p className="text-xl font-black text-foreground">{formatPKR(recon.netShopRevenue)}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Paid Out</p>
+                <p className="text-xl font-black text-blue-600">{formatPKR(recon.paidOut)}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                  Pending Payouts <span className="normal-case font-medium">({recon.pendingCount})</span>
+                </p>
+                <p className="text-xl font-black text-amber-600">{formatPKR(recon.pendingAmount)}</p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground py-4">No reconciliation data available.</p>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

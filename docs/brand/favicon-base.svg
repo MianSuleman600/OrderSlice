@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <title>OrderSlice — Favicon</title>
+  <!--
+    32×32 favicon. Works at 16, 32, 64px.
+    Single slash on dark square — instantly recognisable at small sizes.
+  -->
+  <rect width="32" height="32" rx="7" fill="#0D1B2A"/>
+  <line x1="21" y1="6" x2="11" y2="26"
+    stroke="#00D4AA" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="21.5" cy="7" r="2" fill="#00D4AA" opacity="0.5"/>
+</svg>

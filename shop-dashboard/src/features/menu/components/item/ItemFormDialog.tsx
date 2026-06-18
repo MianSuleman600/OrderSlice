@@ -16,13 +16,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle as AlertDialogTitleComp,
 } from '@/components/ui/alert-dialog';
-import { ImageIcon, Info, Tag, AlertCircle } from 'lucide-react';
+import { ImageIcon, Info, Tag, AlertCircle, Settings2 } from 'lucide-react';
 import { menuItemSchema, MenuItemFormData } from '@/src/features/menu/schemas/itemSchemas';
 import { Category, MenuItem } from '@/src/features/menu/types';
 import { getCategoryConfig } from '@/src/features/menu/utils/categoryUtils';
 import { BasicInfoTab } from './BasicInfoTab';
 import { ImagesTab } from './ImagesTab';
 import { PricingVariantsTab } from './PricingVariantsTab';
+import { ModifiersTab } from './ModifiersTab';
 import { cn } from '@/lib/utils';
 import { ButtonLoadingContent } from '@/components/ui/loading';
 
@@ -38,18 +39,20 @@ interface ItemFormDialogProps {
   isUploadingImage: boolean;
 }
 
-type TabKey = 'basic' | 'pricing' | 'images';
+type TabKey = 'basic' | 'pricing' | 'images' | 'modifiers';
 
 const TAB_FIELDS: Record<TabKey, (keyof MenuItemFormData)[]> = {
-  basic: ['categoryId', 'name', 'description', 'preparationTime', 'displayPriority', 'isActive', 'isFeatured', 'isBestseller', 'isNew'],
-  pricing: ['basePrice', 'originalBasePrice', 'hasVariants', 'variants', 'trackInventory'],
-  images: ['imageUrl', 'imageAlt'],
+  basic:     ['categoryId', 'name', 'description', 'preparationTime', 'displayPriority', 'isActive', 'isFeatured', 'isBestseller', 'isNew'],
+  pricing:   ['basePrice', 'originalBasePrice', 'hasVariants', 'variants', 'trackInventory'],
+  images:    ['imageUrl', 'imageAlt'],
+  modifiers: [],
 };
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-  { key: 'basic',   label: 'Basic Info', icon: <Info className="w-3.5 h-3.5" /> },
-  { key: 'pricing', label: 'Pricing',    icon: <Tag className="w-3.5 h-3.5" /> },
-  { key: 'images',  label: 'Image *',    icon: <ImageIcon className="w-3.5 h-3.5" /> },
+  { key: 'basic',     label: 'Basic Info', icon: <Info className="w-3.5 h-3.5" /> },
+  { key: 'pricing',   label: 'Pricing',    icon: <Tag className="w-3.5 h-3.5" /> },
+  { key: 'images',    label: 'Image *',    icon: <ImageIcon className="w-3.5 h-3.5" /> },
+  { key: 'modifiers', label: 'Modifiers',  icon: <Settings2 className="w-3.5 h-3.5" /> },
 ];
 
 export function ItemFormDialog({
@@ -247,11 +250,12 @@ export function ItemFormDialog({
             className="flex flex-col flex-1 overflow-hidden"
           >
             <div className="flex-1 overflow-y-auto px-6 py-5">
-              {activeTab === 'basic'   && <BasicInfoTab form={form} categories={categories} />}
-              {activeTab === 'pricing' && <PricingVariantsTab form={form} categoryName={categoryName} />}
-              {activeTab === 'images'  && (
+              {activeTab === 'basic'     && <BasicInfoTab form={form} categories={categories} />}
+              {activeTab === 'pricing'   && <PricingVariantsTab form={form} categoryName={categoryName} />}
+              {activeTab === 'images'    && (
                 <ImagesTab form={form} onUploadImage={onUploadImage} isUploadingImage={isUploadingImage} />
               )}
+              {activeTab === 'modifiers' && <ModifiersTab menuItemId={item?.id ?? null} />}
             </div>
 
             <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 border-t border-border bg-muted/30">

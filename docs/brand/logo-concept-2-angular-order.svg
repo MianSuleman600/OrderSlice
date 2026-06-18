@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 80" fill="none">
+  <title>OrderSlice — Concept 2: Angular Order Mark</title>
+
+  <!--
+    Concept: The icon is a stylised "O" (for Order) formed from two arcs with
+    a diagonal cut through the centre — the "slice" is the cut itself.
+    Clean, modern, works at 32px, reads as both a compass and a divided circle.
+    Palette: Deep charcoal + vibrant saffron (warm, Pakistani market resonance).
+  -->
+
+  <g id="icon" transform="translate(10, 10)">
+    <!-- Outer ring, left arc -->
+    <path d="M30 3 A27 27 0 0 0 3 30" stroke="#F4A261" stroke-width="7" stroke-linecap="round" fill="none"/>
+    <!-- Outer ring, right arc -->
+    <path d="M30 57 A27 27 0 0 0 57 30" stroke="#F4A261" stroke-width="7" stroke-linecap="round" fill="none"/>
+    <!-- The SLICE: diagonal cut line through the circle -->
+    <line x1="8" y1="52" x2="52" y2="8"
+      stroke="#1D3557" stroke-width="6" stroke-linecap="round"/>
+    <!-- Small corner marks — suggest precision/order -->
+    <line x1="3" y1="30" x2="3" y2="38" stroke="#1D3557" stroke-width="4" stroke-linecap="round"/>
+    <line x1="57" y1="22" x2="57" y2="30" stroke="#1D3557" stroke-width="4" stroke-linecap="round"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="85" y="46"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="28"
+    font-weight="300"
+    letter-spacing="-0.5"
+    fill="#1D3557">ORDER</text>
+  <text x="197" y="46"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="28"
+    font-weight="700"
+    letter-spacing="-0.5"
+    fill="#F4A261">SLICE</text>
+
+  <!-- Monochrome-safe version note: swap all fills to single color for print -->
+
+  <!-- Favicon preview (32×32) -->
+  <g id="favicon-preview" transform="translate(278, 14) scale(0.78)">
+    <rect width="40" height="40" rx="8" fill="#1D3557"/>
+    <circle cx="20" cy="20" r="13" stroke="#F4A261" stroke-width="4.5" fill="none"/>
+    <line x1="7" y1="33" x2="33" y2="7" stroke="#F4A261" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

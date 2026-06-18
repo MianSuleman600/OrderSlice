@@ -4,6 +4,15 @@ type RetriableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
 };
 
+// ── CSRF protection ──────────────────────────────────────────────────────────
+function getCsrfToken(): string {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+const SAFE_METHODS = new Set(['get', 'head', 'options']);
+
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
 };
@@ -21,6 +30,16 @@ const refreshClient = axios.create({
 });
 
 let refreshPromise: Promise<void> | null = null;
+
+adminApi.interceptors.request.use(
+  (config) => {
+    if (!SAFE_METHODS.has((config.method ?? 'get').toLowerCase())) {
+      config.headers['x-csrf-token'] = getCsrfToken();
+    }
+    return config;
+  },
+  (error) => Promise.reject(error),
+);
 
 adminApi.interceptors.response.use(
   (response) => response,

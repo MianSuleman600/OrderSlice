@@ -1,7 +1,8 @@
 import { AdminShopsRepository } from "./shops.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { QuotaService } from "../../services/quota.service.js";
-import type { UpdateAdminShopSettingsDTO, UpdateShopStatusDTO, ShopsQueryDTO, BulkShopActionDTO } from "./shops.schema.js";
+import type { UpdateAdminShopSettingsDTO, UpdateShopStatusDTO, ShopsQueryDTO, BulkShopActionDTO, UpdateLoyaltyConfigDTO } from "./shops.schema.js";
+import { prisma } from "../../config/prisma.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 
 function mapShop(shop: {
@@ -29,7 +30,7 @@ function mapShop(shop: {
 
 class AdminShopsService {
   async listShops(query: ShopsQueryDTO) {
-    const where: Prisma.ShopWhereInput = {};
+    const where: Prisma.ShopWhereInput = { deletedAt: null };
     if (query.status !== "all") {
       where.status = query.status as any;
     }
@@ -167,6 +168,67 @@ class AdminShopsService {
     const shop = await AdminShopsRepository.updateOrderIntake(shopId, data.isAcceptingOrders);
 
     return mapShop(shop);
+  }
+
+  async getLoyaltyConfig(shopId: string) {
+    const settings = await prisma.shopSettings.findUnique({
+      where: { shopId },
+      select: {
+        enableLoyaltyProgram:      true,
+        pointsPerRupee:            true,
+        loyaltyMinOrderValue:      true,
+        pointsRedemptionThreshold: true,
+        pointsRedemptionValue:     true,
+      },
+    });
+    if (!settings) throw new AppError("Shop settings not found", 404);
+    return {
+      enableLoyaltyProgram:      settings.enableLoyaltyProgram,
+      pointsPerRupee:            settings.pointsPerRupee,
+      loyaltyMinOrderValue:      Number(settings.loyaltyMinOrderValue),
+      pointsRedemptionThreshold: settings.pointsRedemptionThreshold,
+      pointsRedemptionValue:     Number(settings.pointsRedemptionValue),
+    };
+  }
+
+  async updateLoyaltyConfig(shopId: string, data: UpdateLoyaltyConfigDTO) {
+    const existing = await AdminShopsRepository.findById(shopId);
+    if (!existing) throw new AppError("Shop not found", 404);
+
+    const settings = await prisma.shopSettings.upsert({
+      where: { shopId },
+      create: {
+        id:     crypto.randomUUID(),
+        shopId,
+        ...(data.enableLoyaltyProgram      !== undefined && { enableLoyaltyProgram: data.enableLoyaltyProgram }),
+        ...(data.pointsPerRupee            !== undefined && { pointsPerRupee: data.pointsPerRupee }),
+        ...(data.loyaltyMinOrderValue      !== undefined && { loyaltyMinOrderValue: data.loyaltyMinOrderValue }),
+        ...(data.pointsRedemptionThreshold !== undefined && { pointsRedemptionThreshold: data.pointsRedemptionThreshold }),
+        ...(data.pointsRedemptionValue     !== undefined && { pointsRedemptionValue: data.pointsRedemptionValue }),
+      },
+      update: {
+        ...(data.enableLoyaltyProgram      !== undefined && { enableLoyaltyProgram: data.enableLoyaltyProgram }),
+        ...(data.pointsPerRupee            !== undefined && { pointsPerRupee: data.pointsPerRupee }),
+        ...(data.loyaltyMinOrderValue      !== undefined && { loyaltyMinOrderValue: data.loyaltyMinOrderValue }),
+        ...(data.pointsRedemptionThreshold !== undefined && { pointsRedemptionThreshold: data.pointsRedemptionThreshold }),
+        ...(data.pointsRedemptionValue     !== undefined && { pointsRedemptionValue: data.pointsRedemptionValue }),
+      },
+      select: {
+        enableLoyaltyProgram:      true,
+        pointsPerRupee:            true,
+        loyaltyMinOrderValue:      true,
+        pointsRedemptionThreshold: true,
+        pointsRedemptionValue:     true,
+      },
+    });
+
+    return {
+      enableLoyaltyProgram:      settings.enableLoyaltyProgram,
+      pointsPerRupee:            settings.pointsPerRupee,
+      loyaltyMinOrderValue:      Number(settings.loyaltyMinOrderValue),
+      pointsRedemptionThreshold: settings.pointsRedemptionThreshold,
+      pointsRedemptionValue:     Number(settings.pointsRedemptionValue),
+    };
   }
 
   async bulkShopAction(data: BulkShopActionDTO) {

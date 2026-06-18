@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { shopParamsSchema, updateAdminShopSettingsSchema, updateShopStatusSchema, shopsQuerySchema, bulkShopActionSchema } from "./shops.schema.js";
+import { shopParamsSchema, updateAdminShopSettingsSchema, updateShopStatusSchema, shopsQuerySchema, bulkShopActionSchema, updateLoyaltyConfigSchema } from "./shops.schema.js";
 import shopsService from "./shops.service.js";
 import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
 import { AppError } from "../../utils/AppError.js";
@@ -56,6 +56,30 @@ export const updateAdminShopSettings = async (req: Request, res: Response) => {
       : "Shop order intake paused",
     data,
   });
+};
+
+export const getShopLoyaltyConfig = async (req: Request, res: Response) => {
+  const { shopId } = shopParamsSchema.parse(req.params);
+  const data = await shopsService.getLoyaltyConfig(shopId);
+  res.status(200).json({ success: true, data });
+};
+
+export const updateShopLoyaltyConfig = async (req: Request, res: Response) => {
+  const { shopId } = shopParamsSchema.parse(req.params);
+  const body = updateLoyaltyConfigSchema.parse(req.body);
+
+  const data = await shopsService.updateLoyaltyConfig(shopId, body);
+  const context = requestContext(req);
+
+  auditLog("admin.shop.loyalty_config.updated", {
+    userId: req.user?.id,
+    shopId,
+    ipAddress: context.ipAddress,
+    userAgent: context.userAgent,
+    metadata: body,
+  });
+
+  res.status(200).json({ success: true, message: "Loyalty config updated", data });
 };
 
 export const bulkShopAction = async (req: Request, res: Response) => {

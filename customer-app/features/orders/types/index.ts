@@ -170,7 +170,7 @@ export type AddCartItemPayload = {
   variantId?: string;
   dealId?: string;
   quantity: number;
-  selectedModifiers?: Array<{ modifierId: string; quantity?: number }>;
+  selectedModifiers?: Array<{ groupId: string; optionId: string }>;
   notes?: string;
   dealSnapshot?: Array<{
     menuItemId: string;

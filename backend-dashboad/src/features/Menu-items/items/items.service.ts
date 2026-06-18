@@ -6,6 +6,7 @@ import { Decimal } from "@prisma/client/runtime/client";
 import { MenuItemsRepository } from "./items.repository.js";
 import { AppError } from "../../../utils/AppError.js";
 import { QuotaService } from "../../../services/quota.service.js";
+import { invalidateCache } from "../../../middleware/responseCache.js";
 import type {
   MenuItemCreateDTO,
   MenuItemUpdateDTO,
@@ -96,6 +97,8 @@ export async function createMenuItem(shopId: string, data: MenuItemCreateDTO) {
     const createdItem = await MenuItemsRepository.findByIdWithRelationsInTx(tx, menuItem.id);
 
     if (!createdItem) throw new AppError("Menu item not found after creation", 500);
+
+    void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
     return await decorateMenuItemPricing(createdItem);
   });
 }
@@ -207,6 +210,8 @@ export async function updateMenuItem(
     const updatedItem = await MenuItemsRepository.findByIdWithRelationsInTx(tx, menuItemId);
 
     if (!updatedItem) throw new AppError("Menu item not found after update", 500);
+
+    void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
     return await decorateMenuItemPricing(updatedItem);
   });
 }
@@ -218,8 +223,28 @@ export async function updateMenuItem(
 export async function deleteMenuItem(shopId: string, menuItemId: string) {
   const item = await MenuItemsRepository.findByShop(shopId, menuItemId);
   if (!item) throw new AppError("Menu item not found", 404);
-  await MenuItemsRepository.deleteById(menuItemId);
+  // Soft-delete: keeps recipe/inventory history intact while hiding the item from menus.
+  await MenuItemsRepository.softDeleteById(menuItemId);
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
   return true;
+}
+
+// =============================================================================
+// RECYCLE BIN
+// =============================================================================
+
+export async function getDeletedMenuItems(shopId: string) {
+  const items = await MenuItemsRepository.findDeleted(shopId);
+  return items.map(decorateMenuItemPricing);
+}
+
+export async function restoreMenuItem(shopId: string, menuItemId: string) {
+  const existing = await MenuItemsRepository.findByShop(shopId, menuItemId);
+  if (!existing) throw new AppError("Menu item not found", 404);
+  if (!existing.deletedAt) throw new AppError("Menu item is not deleted", 400);
+  const restored = await MenuItemsRepository.restoreById(shopId, menuItemId);
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
+  return decorateMenuItemPricing(restored as any);
 }
 
 // =============================================================================
@@ -243,6 +268,7 @@ export async function addVariant(shopId: string, menuItemId: string, data: Varia
     isAvailable:   data.isAvailable,
   } as any);
 
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
   return await decorateVariantPricing(variant);
 }
 
@@ -268,6 +294,7 @@ export async function updateVariant(
     updatedAt: new Date(),
   });
 
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
   return await decorateVariantPricing(updatedVariant);
 }
 
@@ -275,5 +302,6 @@ export async function deleteVariant(shopId: string, menuItemId: string, variantI
   const variant = await MenuItemsRepository.findVariantByShop(shopId, menuItemId, variantId);
   if (!variant) throw new AppError("Variant not found", 404);
   await MenuItemsRepository.deleteVariant(variantId);
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
   return true;
 }

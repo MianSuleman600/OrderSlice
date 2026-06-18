@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ORDER_STATUS_STEPS, ORDER_STATUS_LABELS } from '@/features/orders/types';
 import type { OrderStatus } from '@/features/orders/types';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import OrderReviewCard from '@/features/feedback/components/OrderReviewCard';
@@ -350,6 +351,7 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
         )}
         </main>
       </RequireAuth>
+      <CustomerFooter />
       <MobileBottomNav />
     </div>
   );
@@ -500,7 +502,8 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
       {showMobileInput && (
         <div className="my-4 border-t border-border/60 pt-4">
           <label htmlFor="wallet-mobile" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            <Smartphone className="h-3.5 w-3.5 text-muted-foreground" /> JazzCash Wallet Number
+            <Smartphone className="h-3.5 w-3.5 text-muted-foreground" />
+            {paymentType === 'easypaisa' ? 'EasyPaisa Account Number' : 'JazzCash Wallet Number'}
           </label>
           <div className="relative rounded-xl shadow-sm">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
@@ -527,27 +530,52 @@ function PaymentCallbackHandler({ orderId, paymentType, totalAmount, searchParam
             <p className="mt-1 text-xs text-red-500 font-medium">{validationError}</p>
           )}
 
-          {/* Daraz-style dynamic elegant steps */}
+          {/* Dynamic payment instructions based on provider */}
           <div className="mt-4 rounded-xl bg-muted/40 border border-border p-3.5 space-y-2.5">
             <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Payment Instructions</p>
-            <div className="flex gap-2">
-              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">1</div>
-              <div className="text-xs text-muted-foreground leading-relaxed">
-                <span className="font-semibold text-foreground">For Jazz & Warid Networks:</span> Unlock your phone and you will receive a secure MPIN Input Prompt automatically.
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">2</div>
-              <div className="text-xs text-muted-foreground leading-relaxed">
-                <span className="font-semibold text-foreground">For Other Networks:</span> Log-in to your <span className="font-semibold">JazzCash App</span>, check pending approvals, and input your MPIN.
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">3</div>
-              <div className="text-xs text-muted-foreground leading-relaxed">
-                Ensure your JazzCash wallet account is active, unlocked, and has sufficient balance.
-              </div>
-            </div>
+            {paymentType === 'easypaisa' ? (
+              <>
+                <div className="flex gap-2">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">1</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">
+                    <span className="font-semibold text-foreground">Step 1:</span> Enter your EasyPaisa registered mobile number above.
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">2</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">
+                    <span className="font-semibold text-foreground">Step 2:</span> You will receive a payment confirmation prompt on your phone — approve it with your EasyPaisa PIN.
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">3</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">
+                    Ensure your EasyPaisa account is active and has sufficient balance.
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">1</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">
+                    <span className="font-semibold text-foreground">For Jazz & Warid Networks:</span> Unlock your phone and you will receive a secure MPIN Input Prompt automatically.
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">2</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">
+                    <span className="font-semibold text-foreground">For Other Networks:</span> Log-in to your <span className="font-semibold">JazzCash App</span>, check pending approvals, and input your MPIN.
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">3</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">
+                    Ensure your JazzCash wallet account is active, unlocked, and has sufficient balance.
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

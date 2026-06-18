@@ -1,10 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <path d="M256 60 L440 400 L72 400 Z" fill="#FF4F18"/>
-  <path d="M256 60 L440 400 L400 400 L256 100 Z" fill="#E63E00" opacity="0.3"/>
-  <path d="M256 60 Q240 120 200 180 Q180 220 190 260 Q195 280 210 270 Q230 250 240 200 Q248 160 256 60Z" fill="#FFD700" opacity="0.7"/>
-  <path d="M256 60 Q270 110 300 160 Q320 200 310 240 Q305 260 290 250 Q275 230 268 180 Q262 140 256 60Z" fill="#FFD700" opacity="0.5"/>
-  <circle cx="290" cy="280" r="18" fill="#CC0000" opacity="0.8"/>
-  <circle cx="210" cy="320" r="15" fill="#CC0000" opacity="0.8"/>
-  <circle cx="340" cy="340" r="14" fill="#CC0000" opacity="0.7"/>
-  <path d="M256 60 Q280 80 300 70 Q310 65 305 55 Q295 40 280 45 Q265 50 256 60Z" fill="#fff" opacity="0.95"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <!-- Brand red rounded square -->
+  <rect width="32" height="32" rx="7" fill="#F45925"/>
+  <!-- Pizza slice: wedge pointing down, crust at top -->
+  <path d="M 4 10 Q 16 4 28 10 L 16 27 Z" fill="white"/>
+  <!-- Crust rim highlight -->
+  <path d="M 4 10 Q 16 4 28 10" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-opacity="0.4"/>
+  <!-- Pepperoni circles -->
+  <circle cx="11" cy="15" r="2"   fill="#F45925" fill-opacity="0.7"/>
+  <circle cx="21" cy="15" r="2"   fill="#F45925" fill-opacity="0.7"/>
+  <circle cx="16" cy="12" r="1.5" fill="#F45925" fill-opacity="0.6"/>
 </svg>

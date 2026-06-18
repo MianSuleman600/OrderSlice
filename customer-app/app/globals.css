@@ -7,68 +7,64 @@
 @theme {
   --font-sans: "Inter", var(--font-sans);
   --font-display: "Plus Jakarta Sans", var(--font-display);
-  --color-background: hsl(13 100% 98%);
-  --color-foreground: hsl(11 35% 12%);
-  --color-primary: hsl(14 100% 55%);
-  --color-primary-foreground: hsl(0 0% 100%);
-  --color-secondary: hsl(0 0% 37%);
-  --color-secondary-foreground: hsl(0 0% 100%);
-  --color-tertiary: hsl(40 2% 36%);
-  --color-tertiary-foreground: hsl(0 0% 100%);
-  --color-card: hsl(13 100% 100%);
-  --color-card-foreground: hsl(11 35% 12%);
-  --color-border: hsl(13 36% 80%);
-  --color-muted: hsl(13 100% 95%);
-  --color-muted-foreground: hsl(12 20% 30%);
-  --color-destructive: hsl(0 75% 42%);
+  --color-background: hsl(0 0% 100%);
+  --color-foreground: hsl(210 20% 10%);
+  --color-primary: hsl(15 90% 55%);
+  --color-primary-foreground: hsl(0 0% 98%);
+  --color-secondary: hsl(45 90% 60%);
+  --color-secondary-foreground: hsl(210 20% 12%);
+  --color-tertiary: hsl(35 38% 90%);
+  --color-tertiary-foreground: hsl(210 14% 24%);
+  --color-card: hsl(0 0% 100%);
+  --color-card-foreground: hsl(210 20% 10%);
+  --color-border: hsl(15 50% 90%);
+  --color-muted: hsl(35 10% 95%);
+  --color-muted-foreground: hsl(210 10% 40%);
+  --color-destructive: hsl(0 84% 60%);
   --color-destructive-foreground: hsl(0 0% 98%);
-  --color-popover: hsl(13 100% 100%);
-  --color-popover-foreground: hsl(11 35% 12%);
-  --color-accent: hsl(14 100% 55%);
-  --color-accent-foreground: hsl(0 0% 100%);
-  --color-input: hsl(13 36% 80%);
-  --color-ring: hsl(14 100% 55%);
+  --color-popover: hsl(210 15% 95%);
+  --color-popover-foreground: hsl(210 20% 10%);
+  --color-accent: hsl(120 60% 45%);
+  --color-accent-foreground: hsl(0 0% 98%);
+  --color-input: hsl(15 50% 90%);
+  --color-ring: hsl(15 90% 55%);
   --radius: 1rem;
-  --shadow-soft: 0 8px 24px -4px hsl(11 35% 12% / 0.04);
-  --shadow-lift: 0 18px 40px -16px hsl(11 35% 12% / 0.12);
-  --shadow-warm: 0 10px 30px -12px hsl(14 100% 55% / 0.25);
+  --shadow-soft: 0 8px 24px -4px hsl(210 20% 10% / 0.04);
+  --shadow-lift: 0 18px 40px -16px hsl(210 20% 10% / 0.12);
+  --shadow-warm: 0 10px 30px -12px hsl(15 90% 55% / 0.25);
 }
 
 .dark {
-  --color-background: hsl(11 15% 10%);
-  --color-foreground: hsl(13 100% 98%);
-  --color-primary-foreground: hsl(11 15% 10%);
-  --color-secondary: hsl(0 0% 25%);
-  --color-secondary-foreground: hsl(13 100% 98%);
-  --color-tertiary: hsl(40 2% 25%);
-  --color-tertiary-foreground: hsl(13 100% 98%);
-  --color-card: hsl(11 15% 14%);
-  --color-card-foreground: hsl(13 100% 98%);
-  --color-border: hsl(11 15% 25%);
-  --color-muted: hsl(11 10% 20%);
-  --color-muted-foreground: hsl(13 20% 70%);
-  --color-popover: hsl(11 15% 14%);
-  --color-popover-foreground: hsl(13 100% 98%);
-  --color-accent: hsl(14 100% 45%);
+  --color-background: hsl(24 9% 6%);
+  --color-foreground: hsl(0 0% 98%);
+  --color-primary-foreground: hsl(24 9% 6%);
+  --color-secondary: hsl(45 20% 20%);
+  --color-secondary-foreground: hsl(0 0% 98%);
+  --color-tertiary: hsl(28 14% 24%);
+  --color-tertiary-foreground: hsl(0 0% 92%);
+  --color-card: hsl(24 9% 12%);
+  --color-card-foreground: hsl(0 0% 98%);
+  --color-border: hsl(15 20% 20%);
+  --color-muted: hsl(24 6% 15%);
+  --color-muted-foreground: hsl(0 0% 70%);
+  --color-popover: hsl(24 9% 12%);
+  --color-popover-foreground: hsl(0 0% 98%);
+  --color-accent: hsl(120 60% 30%);
   --color-accent-foreground: hsl(0 0% 98%);
-  --color-input: hsl(11 15% 25%);
-  --color-ring: hsl(14 100% 55%);
+  --color-input: hsl(15 20% 20%);
+  --color-ring: hsl(15 90% 55%);
 }
 
 @layer base {
   html {
-    background:
-      radial-gradient(circle at top, hsl(13 100% 96%), transparent 34%),
-      linear-gradient(180deg, hsl(13 100% 98%), hsl(13 100% 95%));
+    background: var(--color-background);
   }
 
   body {
     min-height: 100vh;
     color: var(--color-foreground);
+    background: var(--color-background);
     font-family: var(--font-sans), system-ui, sans-serif;
-    background:
-      radial-gradient(circle at top, hsl(13 100% 96%), transparent 32%),
-      linear-gradient(180deg, hsl(13 100% 98%), var(--color-background) 40%);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -122,11 +118,11 @@
   }
 
   .bg-gradient-cream {
-    background-image: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(35 30% 97%) 100%);
+    background-image: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(35 10% 97%) 100%);
   }
 
   .bg-primary-soft {
-    background-color: hsl(15 90% 95%);
+    background-color: hsl(15 50% 95%);
   }
 
   .shadow-soft {

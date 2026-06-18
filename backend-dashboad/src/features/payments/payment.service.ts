@@ -284,19 +284,85 @@ export class PaymentService {
     });
   }
 
-  async refundPayment(transactionId: string, amount?: number, shopId?: string) {
+  async refundPayment(
+    transactionId: string,
+    amount?: number,
+    shopId?: string,
+    reason = "Customer refund request",
+  ) {
     const transaction = await PaymentRepository.getTransaction(transactionId);
     if (!transaction) throw new AppError("Transaction not found", 404);
     if (shopId && transaction.shopId !== shopId) {
       throw new AppError("Transaction not found", 404);
     }
-    if (transaction.status !== "succeeded") throw new AppError("Only succeeded payments can be refunded", 400);
 
-    if (amount && (amount <= 0 || amount > Number(transaction.amount))) {
-      throw new AppError("Invalid refund amount", 400, "INVALID_REFUND_AMOUNT");
+    if (transaction.status !== "succeeded" && transaction.status !== "partially_refunded") {
+      throw new AppError("Only succeeded payments can be refunded", 400, "NOT_REFUNDABLE");
     }
 
-    throw new AppError("Refunds not supported", 400);
+    const txnAmount   = Number(transaction.amount);
+    const alreadyRefunded = Number(transaction.refundedAmount ?? 0);
+    const maxRefund   = txnAmount - alreadyRefunded;
+
+    if (maxRefund <= 0) {
+      throw new AppError("Transaction has already been fully refunded", 400, "ALREADY_REFUNDED");
+    }
+
+    const refundAmount = amount ?? maxRefund;
+
+    if (refundAmount <= 0 || refundAmount > maxRefund) {
+      throw new AppError(
+        `Refund amount must be between 0.01 and ${maxRefund} PKR (already refunded: ${alreadyRefunded})`,
+        400,
+        "INVALID_REFUND_AMOUNT",
+      );
+    }
+
+    const newRefundedTotal = alreadyRefunded + refundAmount;
+    const isFullRefund     = Math.abs(newRefundedTotal - txnAmount) < 0.01;
+
+    // Record the refund and update the transaction atomically.
+    const [refund] = await prisma.$transaction([
+      prisma.refund.create({
+        data: {
+          transactionId,
+          shopId: transaction.shopId,
+          orderId: transaction.orderId ?? undefined,
+          amount:  refundAmount,
+          reason,
+          // JazzCash / EasyPaisa hosted-page flows don't expose a programmatic
+          // refund API — refunds must be processed manually through the merchant
+          // portal. We record the intent here so admin can track and reconcile.
+          status: "requested",
+        },
+      }),
+      prisma.paymentTransaction.update({
+        where: { id: transactionId },
+        data:  {
+          refundedAmount: newRefundedTotal,
+          status:         isFullRefund ? "refunded" : "partially_refunded",
+        },
+      }),
+    ]);
+
+    // If the order is fully refunded, update its payment status.
+    if (isFullRefund && transaction.orderId) {
+      await prisma.order.updateMany({
+        where: { id: transaction.orderId },
+        data:  { paymentStatus: "refunded" },
+      });
+    }
+
+    return {
+      refundId:      refund.id,
+      transactionId,
+      refundAmount,
+      totalRefunded: newRefundedTotal,
+      remaining:     txnAmount - newRefundedTotal,
+      status:        refund.status,
+      message:
+        "Refund recorded. For JazzCash/EasyPaisa, please also process this refund manually via your merchant portal and update the refund status.",
+    };
   }
 
   /**
@@ -305,9 +371,14 @@ export class PaymentService {
    * Single source of truth shared by the summary endpoint and payout validation.
    */
   async getAvailableBalance(shopId: string): Promise<number> {
-    const [transactions, payouts] = await Promise.all([
-      PaymentRepository.listTransactions(shopId),
-      PaymentRepository.listPayouts(shopId),
+    const [transactions, payouts, paidOrders] = await Promise.all([
+      PaymentRepository.listTransactions(shopId).then((r) => r.items),
+      PaymentRepository.listPayouts(shopId).then((r) => r.items),
+      // Only online paid orders — COD commission is not collected
+      prisma.order.findMany({
+        where: { shopId, paymentStatus: "paid" },
+        select: { platformFee: true },
+      }),
     ]);
 
     const totalRevenue = transactions
@@ -316,13 +387,16 @@ export class PaymentService {
     const totalRefunded = transactions
       .filter((t) => t.status === "refunded" || t.status === "partially_refunded")
       .reduce((sum, t) => sum + Number(t.refundedAmount ?? 0), 0);
+    // Platform commission deducted from shop's withdrawable balance.
+    const totalPlatformCommission = paidOrders
+      .reduce((sum, o) => sum + Number(o.platformFee), 0);
     // Reserve funds for payouts that are completed AND those already in-flight,
     // otherwise two concurrent requests could each pass the balance check.
     const reservedPayouts = payouts
       .filter((p) => p.status === "completed" || p.status === "pending" || p.status === "processing")
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
-    return Number((totalRevenue - totalRefunded - reservedPayouts).toFixed(2));
+    return Number((totalRevenue - totalRefunded - totalPlatformCommission - reservedPayouts).toFixed(2));
   }
 
   async requestPayout(shopId: string, data: {
@@ -333,15 +407,19 @@ export class PaymentService {
     bankCode?: string;
     notes?: string;
   }) {
-    const configs = await PaymentRepository.listGatewayConfigs(shopId);
-    const activeGateway = configs.find((c) => c.isActive);
-
-    if (!activeGateway) {
-      throw new AppError("No active payment gateway configured. Please set up a payout method first.", 400);
-    }
-
     if (data.amount <= 0) {
       throw new AppError("Payout amount must be greater than 0", 400, "INVALID_PAYOUT_AMOUNT");
+    }
+
+    // Enforce platform minimum payout threshold (default Rs 1000).
+    const platformSettings = await PaymentRepository.getPlatformSettings();
+    const minPayout = Number(platformSettings?.payoutThreshold ?? 1000);
+    if (data.amount < minPayout) {
+      throw new AppError(
+        `Minimum payout amount is Rs ${minPayout.toFixed(2)}. Requested: Rs ${data.amount.toFixed(2)}.`,
+        400,
+        "BELOW_PAYOUT_THRESHOLD",
+      );
     }
 
     // Server-side balance enforcement — never trust a client-side cap.
@@ -357,53 +435,133 @@ export class PaymentService {
     return PaymentRepository.createPayoutRequest({ shopId, ...data });
   }
 
-  async processPayout(payoutId: string) {
-    // Atomic optimistic claim — only a *pending* payout can be moved to
-    // processing, and only once. This prevents double-processing from a
-    // double-clicked button, a retried request, or two admins acting at once.
-    const claimed = await prisma.payoutRequest.updateMany({
-      where: { id: payoutId, status: "pending" },
-      data:  { status: "processing", updatedAt: new Date() },
-    });
-
-    if (claimed.count === 0) {
-      const existing = await prisma.payoutRequest.findUnique({ where: { id: payoutId } });
-      if (!existing) throw new AppError("Payout not found", 404, "PAYOUT_NOT_FOUND");
+  /**
+   * Admin approves a payout. Optional approvedAmount overrides the requested
+   * amount (e.g. admin adjusts for a partial payment or deduction).
+   * processorRef = the actual bank transfer reference (TXN number).
+   */
+  async approvePayout(
+    payoutId: string,
+    options: { approvedAmount?: number; processorRef: string; notes?: string },
+  ) {
+    const payout = await prisma.payoutRequest.findUnique({ where: { id: payoutId } });
+    if (!payout) throw new AppError("Payout not found", 404, "PAYOUT_NOT_FOUND");
+    if (payout.status !== "pending") {
       throw new AppError(
-        `Payout cannot be processed from status "${existing.status}". Only pending payouts can be processed.`,
+        `Cannot approve a payout with status "${payout.status}". Only pending payouts can be approved.`,
         409,
         "PAYOUT_NOT_PENDING",
       );
     }
 
-    try {
-      // ⚠ NOTE: no real bank/gateway disbursement is wired in yet. This marks the
-      // payout as paid (a manual "mark as paid" workflow). Integrate a real
-      // disbursement API here before relying on "completed" to mean money sent.
-      return await PaymentRepository.updatePayout(payoutId, {
-        status: "completed",
-        processedAt: new Date(),
-        processorRef: `PAYOUT-${payoutId.slice(0, 8)}`,
-      });
-    } catch (error) {
-      await PaymentRepository.updatePayout(payoutId, {
-        status: "failed",
-        notes: error instanceof Error ? error.message : "Payout processing failed",
-      });
-      throw error;
+    // Validate override amount — must be positive and ≤ requested.
+    const finalAmount = options.approvedAmount ?? Number(payout.amount);
+    if (finalAmount <= 0) throw new AppError("Approved amount must be positive", 400);
+    if (finalAmount > Number(payout.amount)) {
+      throw new AppError(
+        `Approved amount (Rs ${finalAmount}) cannot exceed requested amount (Rs ${Number(payout.amount)}).`,
+        400,
+        "OVERRIDE_EXCEEDS_REQUEST",
+      );
     }
+
+    // Atomic claim: only one admin wins if two click simultaneously.
+    const claimed = await prisma.payoutRequest.updateMany({
+      where: { id: payoutId, status: "pending" },
+      data:  { status: "processing", updatedAt: new Date() },
+    });
+    if (claimed.count === 0) throw new AppError("Payout was already claimed by another admin", 409);
+
+    const noteLines: string[] = [];
+    if (options.approvedAmount && options.approvedAmount !== Number(payout.amount)) {
+      noteLines.push(`Amount adjusted from Rs ${Number(payout.amount)} to Rs ${finalAmount} by admin.`);
+    }
+    if (options.notes) noteLines.push(options.notes);
+
+    return PaymentRepository.updatePayout(payoutId, {
+      status: "completed",
+      processedAt: new Date(),
+      processorRef: options.processorRef,
+      amount: finalAmount,
+      notes: noteLines.join(" ") || undefined,
+    });
   }
 
-  async getTransactionHistory(shopId: string, options?: { status?: string; limit?: number }) {
+  /** Admin rejects a payout — shop can request again after fixing the issue. */
+  async rejectPayout(payoutId: string, reason: string) {
+    // Atomic claim: same updateMany pattern as approvePayout so two concurrent
+    // admin clicks cannot both succeed (TOCTOU-safe).
+    const claimed = await prisma.payoutRequest.updateMany({
+      where: { id: payoutId, status: "pending" },
+      data:  { status: "cancelled", notes: reason, updatedAt: new Date() },
+    });
+
+    if (claimed.count === 0) {
+      // Either the payout doesn't exist or it was already processed.
+      const payout = await prisma.payoutRequest.findUnique({ where: { id: payoutId } });
+      if (!payout) throw new AppError("Payout not found", 404, "PAYOUT_NOT_FOUND");
+      throw new AppError(
+        `Cannot reject a payout with status "${payout.status}".`,
+        409,
+        "PAYOUT_NOT_PENDING",
+      );
+    }
+
+    return prisma.payoutRequest.findUniqueOrThrow({ where: { id: payoutId } });
+  }
+
+  /**
+   * Batch approve multiple pending payouts in one admin action.
+   * Each payout uses the same processorRef prefix + index (e.g. BATCH-20260613-1, -2…).
+   * Returns { succeeded, failed } counts with per-id errors.
+   */
+  async batchApprovePayout(
+    payoutIds: string[],
+    processorRefPrefix: string,
+  ): Promise<{ succeeded: string[]; failed: Array<{ id: string; error: string }> }> {
+    const succeeded: string[] = [];
+    const failed: Array<{ id: string; error: string }> = [];
+
+    for (let i = 0; i < payoutIds.length; i++) {
+      const id = payoutIds[i]!;
+      try {
+        await this.approvePayout(id, {
+          processorRef: `${processorRefPrefix}-${i + 1}`,
+        });
+        succeeded.push(id);
+      } catch (err) {
+        failed.push({ id, error: err instanceof Error ? err.message : "Unknown error" });
+      }
+    }
+
+    return { succeeded, failed };
+  }
+
+  /**
+   * Admin dashboard: every shop with a pending payout request, enriched with
+   * their current available balance so the admin can see context at a glance.
+   */
+  async getAdminPayoutDashboard(options?: { status?: string; limit?: number; offset?: number }) {
+    return PaymentRepository.listPayoutsWithShopDetails(options);
+  }
+
+  /** Legacy — kept so existing calls don't break; internally delegates to approvePayout. */
+  async processPayout(payoutId: string) {
+    return this.approvePayout(payoutId, {
+      processorRef: `MANUAL-${payoutId.slice(0, 8)}`,
+    });
+  }
+
+  async getTransactionHistory(shopId: string, options?: { status?: string; provider?: string; limit?: number; offset?: number }) {
     return PaymentRepository.listTransactions(shopId, options as any);
   }
 
-  async getAllTransactions(options?: { status?: string; limit?: number }) {
+  async getAllTransactions(options?: { status?: string; limit?: number; offset?: number }) {
     return PaymentRepository.listAllTransactions(options as any);
   }
 
-  async getPayoutHistory(shopId?: string) {
-    return PaymentRepository.listPayouts(shopId);
+  async getPayoutHistory(shopId?: string, options?: { limit?: number; offset?: number }) {
+    return PaymentRepository.listPayouts(shopId, options);
   }
 
   async getGatewayAvailability(shopId: string): Promise<Array<{ provider: string; available: boolean }>> {

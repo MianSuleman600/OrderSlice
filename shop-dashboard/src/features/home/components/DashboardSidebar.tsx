@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import Logo from '@/src/components/Logo';
 import {
+  Activity,
   BarChart3,
   Bell,
   Box,
   CreditCard,
+  Gift,
   Grid3x3,
   Image as ImageIcon,
   LayoutDashboard,
@@ -21,6 +24,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useShop, type PlanFeatures } from '@/src/features/auth/hooks/useShop';
 import { useShopProfile } from '@/src/features/shop/hooks/useShopProfile';
+import { useLiveNotifications } from '@/src/features/notifications/hooks/useLiveNotifications';
 
 interface NavItem {
   href: string;
@@ -40,6 +44,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard/inventory', label: 'Stock Levels', icon: Box },
   { href: '/dashboard/transactions', label: 'Ledger', icon: ReceiptText },
   { href: '/dashboard/payments', label: 'Payments', icon: CreditCard },
+  { href: '/dashboard/loyalty', label: 'Loyalty Program', icon: Gift },
+  { href: '/dashboard/activity', label: 'Activity Log', icon: Activity },
   { href: '/dashboard/reports', label: 'Analytics', icon: BarChart3 },
   { href: '/dashboard/support', label: 'Support Desk', icon: LifeBuoy },
   { href: '/dashboard/settings', label: 'Settings', icon: Settings2 },
@@ -49,6 +55,7 @@ const FEATURE_GATES: Record<string, keyof PlanFeatures | null> = {
   '/dashboard/notifications/send': 'pushNotifications',
   '/dashboard/payments':           'onlinePayments',
   '/dashboard/reports':            'advancedReports',
+  '/dashboard/loyalty':            'loyaltyProgram',
 };
 
 export default function DashboardSidebar() {
@@ -56,6 +63,7 @@ export default function DashboardSidebar() {
   const { shop } = useShop();
   const { profile, isLoading } = useShopProfile(shop?.id);
   const features = shop?.planFeatures;
+  const { unreadCount } = useLiveNotifications(shop?.id);
 
   const visibleItems = NAV_ITEMS.filter((item) => {
     const gate = FEATURE_GATES[item.href];
@@ -73,13 +81,9 @@ export default function DashboardSidebar() {
   return (
     <div className="flex h-full flex-col select-none border-r border-border/50 bg-card">
       <div className="flex flex-col items-center border-b border-border/20 px-4 pb-6 pt-8">
-        <Link href="/dashboard" className="group flex flex-col items-center transition-transform active:scale-95">
-          <div className="text-center">
-            <h2 className="flex items-baseline gap-0.5 text-xl font-black leading-none tracking-tighter text-foreground">
-              ORDER
-              <span className="font-black italic text-primary">SLICE</span>
-            </h2>
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-border bg-muted/30 px-3 py-1.5 text-[11px] font-black uppercase tracking-[0.18em] text-foreground">
+        <div className="flex flex-col items-center gap-4">
+          <Logo href="/dashboard" width={152} />
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/30 px-3 py-1.5 text-[11px] font-black uppercase tracking-[0.18em] text-foreground">
               <span
                 className={cn(
                   'h-2.5 w-2.5 rounded-full transition-colors',
@@ -89,9 +93,8 @@ export default function DashboardSidebar() {
                 )}
               />
               <span>{statusLabel}</span>
-            </div>
           </div>
-        </Link>
+        </div>
       </div>
 
       <nav className="flex-1 space-y-1.5 overflow-y-auto p-4 pt-6 scrollbar-none" aria-label="Main navigation">
@@ -129,6 +132,12 @@ export default function DashboardSidebar() {
               >
                 {item.label}
               </span>
+
+              {item.href === '/dashboard' && unreadCount > 0 && (
+                <div className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-white shadow-sm">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </div>
+              )}
 
               {item.href === '/dashboard/orders' && (
                 <div className="ml-auto flex items-center gap-1.5 rounded-full bg-primary/20 px-2 py-0.5">

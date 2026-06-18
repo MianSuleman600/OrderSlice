@@ -200,13 +200,20 @@ model Shop {
   paymentGatewayConfigs  PaymentGatewayConfig[]
   paymentTransactions    PaymentTransaction[]
   payoutRequests         PayoutRequest[]
+  refunds                Refund[]
   subscription           Subscription?
   tables                 ShopTable[]
   reviews                Review[]
   orderComments          OrderComment[]
   supportTickets         SupportTicket[]
+  shopDeviceTokens       ShopDeviceToken[]
+  modifierGroups         ModifierGroup[]
+  modifiers              Modifier[]
+  /// Soft-delete: set instead of hard-deleting to preserve audit trail and child records.
+  deletedAt              DateTime?
 
   @@index([status])
+  @@index([deletedAt])
 }
 
 /// Shop table management for dine-in tracking.
@@ -266,7 +273,7 @@ model ShopSettings {
   serviceRadiusKm              Float    @default(8)
   autoAcceptOrders             Boolean  @default(false)
   allowPreOrders               Boolean  @default(false)
-  minOrderAmount               Float    @default(0)
+  minOrderAmount               Decimal  @default(0) @db.Decimal(12, 2)
   avgPrepTimeMins              Int      @default(30)
   createdAt                    DateTime @default(now())
   updatedAt                    DateTime @updatedAt
@@ -275,15 +282,15 @@ model ShopSettings {
   autoAcceptThresholdPerHour   Int      @default(50)
   enableLoyaltyProgram         Boolean  @default(false)
   enabledPaymentMethods        Json     @default("[\"cash\", \"card\"]")
-  loyaltyMinOrderValue         Float    @default(800)
+  loyaltyMinOrderValue         Decimal  @default(800) @db.Decimal(12, 2)
   maxConcurrentOrders          Int      @default(10)
   orderRejectionTimeoutMinutes Int      @default(15)
   pointsPerRupee               Float    @default(0.04)
   pointsRedemptionThreshold    Int      @default(500)
-  pointsRedemptionValue        Float    @default(150)
+  pointsRedemptionValue        Decimal  @default(150) @db.Decimal(12, 2)
   taxRate                      Float    @default(0)
-  deliveryFee                  Float    @default(50)
-  freeDeliveryMin              Float    @default(0)
+  deliveryFee                  Decimal  @default(50) @db.Decimal(12, 2)
+  freeDeliveryMin              Decimal  @default(0) @db.Decimal(12, 2)
   shop                         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
 }
 
@@ -306,32 +313,78 @@ model Category {
 }
 
 model MenuItem {
-  id              String     @id @default(uuid())
+  id              String          @id @default(uuid())
   shopId          String
   categoryId      String
   name            String
   description     String?
   imageUrl        String?
-  displayPrepTime Int        @default(20)
-  displayPriority Int        @default(0)
+  displayPrepTime Int             @default(20)
+  displayPriority Int             @default(0)
   itemBadge       ItemBadge?
-  isActive        Boolean    @default(true)
-  hasVariants     Boolean    @default(false)
-  trackInventory  Boolean    @default(false)
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-  originalPrice   Decimal?   @db.Decimal(12, 2)
-  sellingPrice    Decimal    @db.Decimal(12, 2)
-  category        Category   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  shop            Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  isActive        Boolean         @default(true)
+  hasVariants     Boolean         @default(false)
+  trackInventory  Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  originalPrice   Decimal?        @db.Decimal(12, 2)
+  sellingPrice    Decimal         @db.Decimal(12, 2)
+  category        Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  shop            Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
   recipes         Recipe[]
   variants        Variant[]
   dealItems       DealItem[]
+  modifierGroups  ModifierGroup[]
+  deletedAt       DateTime?
 
   @@unique([shopId, categoryId, name])
   @@index([shopId])
   @@index([shopId, categoryId])
   @@index([shopId, isActive])
+  @@index([deletedAt])
+}
+
+/// Customer-facing customization groups: "Size", "Crust", "Toppings", "Sauce", etc.
+/// minSelect/maxSelect control the UX: 0/1 = optional radio, 1/1 = required radio, 0/N = checkboxes.
+model ModifierGroup {
+  id          String     @id @default(uuid())
+  shopId      String
+  menuItemId  String
+  name        String
+  description String?
+  isRequired  Boolean    @default(false)
+  minSelect   Int        @default(0)
+  maxSelect   Int        @default(1)
+  sortOrder   Int        @default(0)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  menuItem    MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  options     Modifier[]
+
+  @@index([menuItemId])
+  @@index([shopId])
+}
+
+/// A single selectable option inside a ModifierGroup.
+/// priceAdjustment is added to (or subtracted from) the base item price when selected.
+model Modifier {
+  id              String        @id @default(uuid())
+  shopId          String
+  groupId         String
+  name            String
+  priceAdjustment Decimal       @default(0) @db.Decimal(12, 2)
+  isDefault       Boolean       @default(false)
+  isAvailable     Boolean       @default(true)
+  sortOrder       Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  group           ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+  @@index([shopId])
 }
 
 model Variant {
@@ -527,10 +580,14 @@ model Order {
   table               ShopTable?           @relation(fields: [tableId], references: [id])
   customer            Customer?            @relation(fields: [customerId], references: [id])
   shop                Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  taxAmount           Float                @default(0)
-  deliveryFee         Float                @default(0)
-  platformFee         Float                @default(0)
+  taxAmount           Decimal              @default(0) @db.Decimal(12, 2)
+  deliveryFee         Decimal              @default(0) @db.Decimal(12, 2)
+  platformFee         Decimal              @default(0) @db.Decimal(12, 2)
   idempotencyKey      String?              @unique
+  /// Reason provided by the shop owner when rejecting an order.
+  rejectionReason     String?
+  /// Soft-delete: set instead of hard-deleting to comply with FBR 5-year retention.
+  deletedAt           DateTime?
   items               OrderItem[]
   paymentTransactions PaymentTransaction[]
   reviews             Review[]
@@ -541,13 +598,14 @@ model Order {
   @@index([shopId, status])
   @@index([shopId, createdAt])
   @@index([groupOrderId])
+  @@index([deletedAt])
 }
 
 model GroupOrder {
   id          String           @id @default(uuid())
   customerId  String
   status      GroupOrderStatus @default(active)
-  totalAmount Float            @default(0)
+  totalAmount Decimal          @default(0) @db.Decimal(12, 2)
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
@@ -623,6 +681,21 @@ model DeviceToken {
 
   @@unique([customerId, token])
   @@index([customerId])
+}
+
+/// FCM push tokens registered by shop owners (browser/PWA)
+model ShopDeviceToken {
+  id        String   @id @default(uuid())
+  shopId    String
+  token     String
+  platform  String   @default("web")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, token])
+  @@index([shopId])
 }
 
 model Banner {
@@ -817,6 +890,34 @@ model PaymentTransaction {
   @@index([transactionId])
   @@index([status])
   @@index([createdAt])
+  refunds     Refund[]
+}
+
+/// Refund records — one per refund event against a PaymentTransaction.
+/// JazzCash/EasyPaisa refunds in PK are often processed manually via the
+/// merchant portal, so `status` tracks the admin workflow:
+///   requested → admin initiates · processing → submitted to gateway
+///   succeeded → confirmed · failed → gateway rejected
+model Refund {
+  id            String             @id @default(uuid())
+  transactionId String
+  shopId        String
+  orderId       String?
+  amount        Decimal            @db.Decimal(12, 2)
+  currency      String             @default("PKR")
+  reason        String
+  status        RefundStatus       @default(requested)
+  gatewayRefId  String?            /// Gateway-provided refund reference (if any)
+  notes         String?            /// Admin notes
+  processedAt   DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  transaction   PaymentTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  shop          Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@index([shopId])
+  @@index([status])
 }
 
 /// Payout requests from shops to their bank accounts
@@ -939,7 +1040,8 @@ model PlatformPaymentSettings {
   easypaisaSecretKey  String? /// Encrypted
   easypaisaApiUrl     String?
   /// Global settings
-  payoutThreshold     Float    @default(1000)
+  globalCommissionPct Float    @default(2.2) /// Platform commission %, deducted from shop balance
+  payoutThreshold     Decimal  @default(1000) @db.Decimal(12, 2)
   payoutSchedule      String   @default("weekly") /// weekly, biweekly, monthly
   isLive              Boolean  @default(false)
   updatedAt           DateTime @updatedAt
@@ -987,6 +1089,8 @@ model PlatformSettings {
   id                 String   @id @default(uuid())
   emailNotifications Boolean  @default(true)
   autoApproveShops   Boolean  @default(false)
+  /// Platform commission as a fraction (e.g. 0.05 = 5%). Deducted from shop payout, not added to customer total.
+  commissionRate     Decimal  @default(0.05) @db.Decimal(5, 4)
   updatedAt          DateTime @updatedAt
   updatedBy          String?
 }
@@ -1094,6 +1198,7 @@ enum RecipeModifierType {
 enum OrderStatus {
   new
   accepted
+  rejected
   preparing
   ready
   dispatched
@@ -1201,6 +1306,13 @@ enum PayoutStatus {
   completed
   failed
   cancelled
+}
+
+enum RefundStatus {
+  requested
+  processing
+  succeeded
+  failed
 }
 
 enum BillingInterval {

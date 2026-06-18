@@ -9,6 +9,9 @@ import errorMiddleware        from "../middleware/errorMiddleware.js";
 import { GatewayAdapterRegistry } from "../features/payments/gateway.adapter.js";
 import { jazzcashAdapter } from "../features/payments/jazzcash.service.js";
 import { easypaisaAdapter } from "../features/payments/easypaisa.service.js";
+import { logger } from "../lib/logger.js";
+
+const log = logger.child({ module: "loaders" });
 
 /**
  * Synchronous setup — registers middleware, routes, error handler.
@@ -23,7 +26,7 @@ export function setupSync(app: Express): void {
   setupHealthRoutes(app);
   setupRoutes(app);
   app.use(errorMiddleware);
-  console.info("[Loaders] ✓ Sync setup complete (routes + middleware)");
+  log.info("Sync setup complete (routes + middleware)");
 }
 
 /**
@@ -35,7 +38,7 @@ export async function initAsync(): Promise<void> {
   try {
     await testDatabaseConnection();
   } catch (err) {
-    console.error("[Loaders] ✗ Database connection failed at startup:", err);
+    log.error({ err }, "Database connection failed at startup");
   }
 
   // Cron
@@ -43,10 +46,10 @@ export async function initAsync(): Promise<void> {
 
   // Queues (non-critical)
   initQueues().catch((err) => {
-    console.warn("[Loaders] ⚠ Queue initialization failed:", err);
+    log.warn({ err }, "Queue initialization failed");
   });
 
-  console.info("[Loaders] ✓ Async initialization complete");
+  log.info("Async initialization complete");
 }
 
 // Keep backward-compatible export for app.ts

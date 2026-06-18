@@ -1,0 +1,7 @@
+
+> backend-dashboad@1.0.0 test
+> vitest run ; echo EXIT: $?; findstr /C:Test Files /C:Tests  /C:FAIL /C:Error test-output.txt
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.8 [39m[90mH:/OrderSlice/project/OrderSlice/backend-dashboad[39m
+

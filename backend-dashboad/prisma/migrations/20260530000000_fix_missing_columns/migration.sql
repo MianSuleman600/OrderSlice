@@ -42,8 +42,11 @@ ALTER TABLE "Notification" ADD COLUMN IF NOT EXISTS "imageUrl" TEXT;
 ALTER TABLE "Notification" ADD COLUMN IF NOT EXISTS "deepLink" TEXT;
 CREATE INDEX IF NOT EXISTS "Notification_customerId_idx" ON "Notification"("customerId");
 CREATE INDEX IF NOT EXISTS "Notification_customerId_readAt_idx" ON "Notification"("customerId", "readAt");
-ALTER TABLE "Notification" ADD CONSTRAINT IF NOT EXISTS "Notification_customerId_fkey"
-    FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+DO $$ BEGIN
+    ALTER TABLE "Notification" ADD CONSTRAINT "Notification_customerId_fkey"
+        FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ── GROUPORDER ────────────────────────────────────────────────
 DO $$ BEGIN
@@ -61,12 +64,18 @@ CREATE TABLE IF NOT EXISTS "GroupOrder" (
     CONSTRAINT "GroupOrder_pkey" PRIMARY KEY ("id")
 );
 CREATE INDEX IF NOT EXISTS "GroupOrder_customerId_idx" ON "GroupOrder"("customerId");
-ALTER TABLE "GroupOrder" ADD CONSTRAINT IF NOT EXISTS "GroupOrder_customerId_fkey"
-    FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+DO $$ BEGIN
+    ALTER TABLE "GroupOrder" ADD CONSTRAINT "GroupOrder_customerId_fkey"
+        FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- Add FK from Order to GroupOrder
-ALTER TABLE "Order" ADD CONSTRAINT IF NOT EXISTS "Order_groupOrderId_fkey"
-    FOREIGN KEY ("groupOrderId") REFERENCES "GroupOrder"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+DO $$ BEGIN
+    ALTER TABLE "Order" ADD CONSTRAINT "Order_groupOrderId_fkey"
+        FOREIGN KEY ("groupOrderId") REFERENCES "GroupOrder"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ── SAVEDSHOP ─────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS "SavedShop" (
@@ -79,10 +88,16 @@ CREATE TABLE IF NOT EXISTS "SavedShop" (
 CREATE UNIQUE INDEX IF NOT EXISTS "SavedShop_customerId_shopId_key" ON "SavedShop"("customerId", "shopId");
 CREATE INDEX IF NOT EXISTS "SavedShop_customerId_idx" ON "SavedShop"("customerId");
 CREATE INDEX IF NOT EXISTS "SavedShop_shopId_idx" ON "SavedShop"("shopId");
-ALTER TABLE "SavedShop" ADD CONSTRAINT IF NOT EXISTS "SavedShop_customerId_fkey"
-    FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "SavedShop" ADD CONSTRAINT IF NOT EXISTS "SavedShop_shopId_fkey"
-    FOREIGN KEY ("shopId") REFERENCES "Shop"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+DO $$ BEGIN
+    ALTER TABLE "SavedShop" ADD CONSTRAINT "SavedShop_customerId_fkey"
+        FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+    ALTER TABLE "SavedShop" ADD CONSTRAINT "SavedShop_shopId_fkey"
+        FOREIGN KEY ("shopId") REFERENCES "Shop"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ── DEVICETOKEN ───────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS "DeviceToken" (
@@ -96,8 +111,11 @@ CREATE TABLE IF NOT EXISTS "DeviceToken" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceToken_customerId_token_key" ON "DeviceToken"("customerId", "token");
 CREATE INDEX IF NOT EXISTS "DeviceToken_customerId_idx" ON "DeviceToken"("customerId");
-ALTER TABLE "DeviceToken" ADD CONSTRAINT IF NOT EXISTS "DeviceToken_customerId_fkey"
-    FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+DO $$ BEGIN
+    ALTER TABLE "DeviceToken" ADD CONSTRAINT "DeviceToken_customerId_fkey"
+        FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ── MISSING ENUM VALUES ───────────────────────────────────────
 ALTER TYPE "InventoryMovementType" ADD VALUE IF NOT EXISTS 'reservation';

@@ -3,9 +3,10 @@ import { toNumber } from "../shared/admin.utils.js";
 import type { AdminOrdersQueryDTO } from "./orders.schema.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 
-type AdminOrderStatus = "new" | "preparing" | "out-for-delivery" | "delayed" | "completed" | "cancelled";
+type AdminOrderStatus = "new" | "preparing" | "out-for-delivery" | "delayed" | "completed" | "cancelled" | "rejected";
 
 const mapOrderStatus = (status: string, createdAt: Date): AdminOrderStatus => {
+  if (status === "rejected")  return "rejected";
   if (status === "cancelled") return "cancelled";
   if (status === "delivered") return "completed";
   if (status === "dispatched" || status === "ready") return "out-for-delivery";
@@ -17,16 +18,17 @@ const mapOrderStatus = (status: string, createdAt: Date): AdminOrderStatus => {
 class AdminOrdersService {
   async listOrders(query: AdminOrdersQueryDTO) {
     const search = query.search?.toLowerCase();
-    const where: Prisma.OrderWhereInput = {};
+    const where: Prisma.OrderWhereInput = { deletedAt: null };
 
     if (query.status !== "all") {
       const statusMap: Record<string, string[]> = {
-        "new": ["new"],
-        "preparing": ["accepted", "preparing"],
+        "new":              ["new"],
+        "preparing":        ["accepted", "preparing"],
         "out-for-delivery": ["ready", "dispatched"],
-        "delayed": ["new", "accepted", "preparing"],
-        "completed": ["delivered"],
-        "cancelled": ["cancelled"],
+        "delayed":          ["new", "accepted", "preparing"],
+        "completed":        ["delivered"],
+        "cancelled":        ["cancelled"],
+        "rejected":         ["rejected"],
       };
       where.status = { in: (statusMap[query.status] ?? [query.status]) as any };
     }

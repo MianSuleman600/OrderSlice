@@ -2,8 +2,19 @@
 //
 // Business logic layer — delegates DB access to the repository.
 
+import { z } from "zod";
 import { CartRepository } from "./cart.repository.js";
 import { AppError } from "../../utils/AppError.js";
+
+const dealSnapshotSchema = z.array(
+  z.object({
+    menuItemId:  z.string(),
+    name:        z.string().max(200),
+    quantity:    z.number().int().min(1).max(20),
+    unitPrice:   z.number().min(0),
+    variantName: z.string().max(100).optional(),
+  }),
+).max(20);
 
 class CustomerCartService {
   /** Get the current cart for a customer (or null if no cart). */
@@ -24,38 +35,73 @@ class CustomerCartService {
       menuItemId: string;
       variantId?: string;
       quantity: number;
-      selectedModifiers?: Array<{ modifierId: string; quantity?: number }>;
+      selectedModifiers?: Array<{ groupId: string; optionId: string }>;
       notes?: string;
+      dealId?: string;
+      dealSnapshot?: Array<{
+        menuItemId: string; name: string; quantity: number;
+        unitPrice: number; variantName?: string;
+      }>;
     }
   ) {
-    // Verify shop is active and accepting orders
+    // ── Deal fast-path: price from DB deal record, skip variant/modifier checks ─
+    if (data.dealId) {
+      const shop = await CartRepository.findShop(data.shopId);
+      if (!shop || shop.status !== "active") throw new AppError("Shop not found or inactive", 404);
+
+      const deal = await CartRepository.findDeal(data.shopId, data.dealId);
+      if (!deal) throw new AppError("Deal not found or not available", 404);
+
+      const existingCart = await CartRepository.findByCustomerSimple(customerId);
+      if (existingCart && existingCart.shopId !== data.shopId) {
+        await CartRepository.deleteCart(existingCart.id);
+      }
+      const cart = await CartRepository.upsertCart(customerId, data.shopId);
+
+      const existingDealItem = await CartRepository.findCartItemByDeal(cart.id, data.dealId);
+      if (existingDealItem) {
+        return CartRepository.updateCartItemQuantity(existingDealItem.id, existingDealItem.quantity + data.quantity);
+      }
+
+      const validatedSnapshot = data.dealSnapshot
+        ? dealSnapshotSchema.parse(data.dealSnapshot)
+        : null;
+
+      return CartRepository.createCartItem({
+        cartId:            cart.id,
+        menuItemId:        data.menuItemId,
+        variantId:         null,
+        dealId:            data.dealId,
+        dealSnapshot:      validatedSnapshot,
+        name:              deal.title,
+        sizeName:          null,
+        unitPrice:         Number(deal.dealPrice),
+        quantity:          data.quantity,
+        notes:             data.notes ?? null,
+        selectedModifiers: [],
+      });
+    }
+
+    // Verify shop is active
     const shop = await CartRepository.findShop(data.shopId);
     if (!shop || shop.status !== "active") {
       throw new AppError("Shop not found or inactive", 404);
     }
 
-    // ── Resolve the menu item from the DB (scoped to the shop) ───────────────
+    // ── Resolve menu item (server-side, scoped to shop) ───────────────────────
     const menuItem = await CartRepository.findMenuItem(data.shopId, data.menuItemId);
-    if (!menuItem) {
-      throw new AppError("Menu item not found for this shop", 404);
-    }
-    if (!menuItem.isActive) {
-      throw new AppError("Menu item is not available", 409);
-    }
+    if (!menuItem)        throw new AppError("Menu item not found for this shop", 404);
+    if (!menuItem.isActive) throw new AppError("Menu item is not available", 409);
 
-    // ── Resolve the variant (if any) and derive server-side name + price ─────
+    // ── Resolve variant and derive server-side name + base price ──────────────
     let name      = menuItem.name;
     let sizeName: string | null = null;
     let unitPrice = Number(menuItem.sellingPrice);
 
     if (data.variantId) {
       const variant = await CartRepository.findVariant(data.shopId, data.menuItemId, data.variantId);
-      if (!variant) {
-        throw new AppError("Variant not found for this menu item", 404);
-      }
-      if (!variant.isAvailable) {
-        throw new AppError("Selected variant is not available", 409);
-      }
+      if (!variant)            throw new AppError("Variant not found for this menu item", 404);
+      if (!variant.isAvailable) throw new AppError("Selected variant is not available", 409);
       sizeName  = variant.sizeName;
       name      = `${menuItem.name} (${variant.sizeName})`;
       unitPrice = Number(variant.sellingPrice ?? menuItem.sellingPrice);
@@ -63,45 +109,69 @@ class CustomerCartService {
       throw new AppError("A variant must be selected for this item", 400);
     }
 
-    // ── Validate selectedModifiers against the shop's active modifiers ────────
-    // Modifiers are shop-scoped InventoryModifier rows (tied to recipes); they
-    // are not yet exposed via a customer menu API, but we still validate every
-    // supplied id belongs to the shop and reject unknown ids. Empty → stored [].
-    const requestedModifiers = data.selectedModifiers ?? [];
-    if (requestedModifiers.length > 0) {
-      const requestedIds = [...new Set(requestedModifiers.map((m) => m.modifierId))];
-      const validIds     = new Set(await CartRepository.findActiveModifierIds(data.shopId, requestedIds));
-      const unknown      = requestedIds.filter((id) => !validIds.has(id));
-      if (unknown.length > 0) {
-        throw new AppError(`Unknown modifier(s): ${unknown.join(", ")}`, 400);
+    // ── Validate + price selectedModifiers ────────────────────────────────────
+    // Each selection is { groupId, optionId }. We load all active groups for
+    // this item, validate every selection, check required groups, and sum up
+    // the price adjustments. The full snapshot is stored on the cart item.
+    const selections = data.selectedModifiers ?? [];
+    type ModifierSnapshot = {
+      groupId: string; groupName: string;
+      optionId: string; optionName: string; priceAdjustment: number;
+    };
+    const modifierSnapshot: ModifierSnapshot[] = [];
+
+    const groups = await CartRepository.findMenuItemModifierGroups(data.shopId, data.menuItemId);
+    const groupMap = new Map(groups.map((g) => [g.id, g]));
+
+    // Tally how many options were selected per group
+    const selectionCountByGroup = new Map<string, number>();
+    for (const sel of selections) {
+      const group = groupMap.get(sel.groupId);
+      if (!group) throw new AppError(`Unknown modifier group: ${sel.groupId}`, 400);
+
+      const option = group.options.find((o) => o.id === sel.optionId);
+      if (!option)           throw new AppError(`Option "${sel.optionId}" not found in group "${group.name}"`, 400);
+      if (!option.isAvailable) throw new AppError(`Option "${option.name}" is not currently available`, 409);
+
+      selectionCountByGroup.set(sel.groupId, (selectionCountByGroup.get(sel.groupId) ?? 0) + 1);
+      unitPrice += Number(option.priceAdjustment);
+      modifierSnapshot.push({
+        groupId:         group.id,
+        groupName:       group.name,
+        optionId:        option.id,
+        optionName:      option.name,
+        priceAdjustment: Number(option.priceAdjustment),
+      });
+    }
+
+    // Validate min/max select per group and required groups
+    for (const [groupId, group] of groupMap) {
+      const count = selectionCountByGroup.get(groupId) ?? 0;
+      if (group.isRequired && count < group.minSelect) {
+        throw new AppError(`"${group.name}" requires at least ${group.minSelect} selection(s)`, 400);
+      }
+      if (count > group.maxSelect) {
+        throw new AppError(`"${group.name}" allows at most ${group.maxSelect} selection(s)`, 400);
       }
     }
 
-    // Check existing cart — if from different shop, clear it
+    // ── Shop-switch: clear old cart if different shop ─────────────────────────
     const existingCart = await CartRepository.findByCustomerSimple(customerId);
-
     if (existingCart && existingCart.shopId !== data.shopId) {
       await CartRepository.deleteCart(existingCart.id);
     }
 
-    // Upsert cart
     const cart = await CartRepository.upsertCart(customerId, data.shopId);
 
-    // Check if same item+variant already in cart → increment qty
-    const existingItem = await CartRepository.findCartItem(
-      cart.id,
-      data.menuItemId,
-      data.variantId ?? null,
-    );
-
-    if (existingItem) {
-      return CartRepository.updateCartItemQuantity(
-        existingItem.id,
-        existingItem.quantity + data.quantity,
-      );
+    // ── Merge logic: only merge when NO modifiers selected ────────────────────
+    // Items with different modifier combinations are distinct line items.
+    if (modifierSnapshot.length === 0) {
+      const existingItem = await CartRepository.findCartItem(cart.id, data.menuItemId, data.variantId ?? null);
+      if (existingItem) {
+        return CartRepository.updateCartItemQuantity(existingItem.id, existingItem.quantity + data.quantity);
+      }
     }
 
-    // Create new cart item with server-derived name/sizeName/unitPrice
     return CartRepository.createCartItem({
       cartId:            cart.id,
       menuItemId:        data.menuItemId,
@@ -111,7 +181,7 @@ class CustomerCartService {
       unitPrice,
       quantity:          data.quantity,
       notes:             data.notes ?? null,
-      selectedModifiers: requestedModifiers,
+      selectedModifiers: modifierSnapshot,
     });
   }
 

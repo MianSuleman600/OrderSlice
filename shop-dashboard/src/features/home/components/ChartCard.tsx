@@ -52,7 +52,7 @@ export default function ChartCard({
   onFilterChange,
   onFilterClick,
   yDomain = [0, 'auto'],
-  lineColor = 'hsl(var(--primary))',
+  lineColor = 'var(--color-primary)',
   gradientId,
   className,
   trend,
@@ -165,13 +165,13 @@ export default function ChartCard({
                 </linearGradient>
               </defs>
 
-              <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="3 3" opacity={0.4} />
+              <CartesianGrid vertical={false} stroke="var(--color-border)" strokeDasharray="3 3" opacity={0.5} />
 
               <XAxis
                 dataKey="name"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }}
+                tick={{ fill: 'var(--color-muted-foreground)', fontSize: 10 }}
                 tickMargin={10}
                 padding={{ left: 20, right: 20 }}
               />

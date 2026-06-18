@@ -3,11 +3,17 @@
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { ArrowLeft, Building2, Package, ShoppingCart, Image, Loader2, Check, X } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Building2, Package, ShoppingCart, Image, Loader2, Check, X, ShieldAlert, ShieldCheck, XCircle, Play, Pause, Gift } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useShopDetail } from '@/hooks/useShopDetail';
+import { useUpdateShopStatus, useUpdateShopOrderIntake } from '@/hooks/useUpdateShopStatus';
+import { useShopLoyaltyConfig, useUpdateShopLoyaltyConfig } from '@/hooks/useShopLoyaltyConfig';
 
 const TIER_LABELS: Record<string, string> = {
   monthly: 'Monthly',
@@ -23,6 +29,11 @@ export default function ShopDetailPage() {
   const params = useParams();
   const shopId = params.shopId as string;
   const { data: shop, isLoading, isError } = useShopDetail(shopId);
+  const updateStatus = useUpdateShopStatus(shopId);
+  const updateIntake = useUpdateShopOrderIntake(shopId);
+  const { data: loyaltyConfig, isLoading: isLoyaltyLoading } = useShopLoyaltyConfig(shopId);
+  const updateLoyalty = useUpdateShopLoyaltyConfig(shopId);
+  const [loyaltyDraft, setLoyaltyDraft] = useState<Record<string, unknown>>({});
 
   if (isLoading) {
     return (
@@ -47,13 +58,74 @@ export default function ShopDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/shops"><ArrowLeft className="h-4 w-4 mr-1" /> Back</Link>
-        </Button>
-        <div>
-          <h1 className="text-3xl font-bold">{shop.name}</h1>
-          <p className="text-muted-foreground">Shop Detail / {shop.id.slice(0, 8)}</p>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/shops"><ArrowLeft className="h-4 w-4 mr-1" /> Back</Link>
+          </Button>
+          <div>
+            <h1 className="text-3xl font-bold">{shop.name}</h1>
+            <p className="text-muted-foreground">Shop Detail / {shop.id.slice(0, 8)}</p>
+          </div>
+        </div>
+
+        {/* ── Admin Actions ── */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {/* Order intake toggle */}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={updateIntake.isPending}
+            onClick={() => updateIntake.mutate(!shop.isAcceptingOrders)}
+          >
+            {updateIntake.isPending
+              ? <Loader2 className="h-4 w-4 animate-spin mr-1" />
+              : shop.isAcceptingOrders
+                ? <Pause className="h-4 w-4 mr-1" />
+                : <Play className="h-4 w-4 mr-1" />}
+            {shop.isAcceptingOrders ? 'Pause Orders' : 'Resume Orders'}
+          </Button>
+
+          {/* Status controls */}
+          {shop.status !== 'active' && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-green-600 border-green-600 hover:bg-green-50"
+              disabled={updateStatus.isPending}
+              onClick={() => updateStatus.mutate('active')}
+            >
+              {updateStatus.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <ShieldCheck className="h-4 w-4 mr-1" />}
+              Activate
+            </Button>
+          )}
+          {shop.status !== 'suspended' && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-yellow-600 border-yellow-600 hover:bg-yellow-50"
+              disabled={updateStatus.isPending}
+              onClick={() => updateStatus.mutate('suspended')}
+            >
+              {updateStatus.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <ShieldAlert className="h-4 w-4 mr-1" />}
+              Suspend
+            </Button>
+          )}
+          {shop.status !== 'closed' && (
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={updateStatus.isPending}
+              onClick={() => {
+                if (confirm(`Close "${shop.name}"? This will prevent all new orders.`)) {
+                  updateStatus.mutate('closed');
+                }
+              }}
+            >
+              {updateStatus.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <XCircle className="h-4 w-4 mr-1" />}
+              Close Shop
+            </Button>
+          )}
         </div>
       </div>
 
@@ -232,6 +304,101 @@ export default function ShopDetailPage() {
               );
             })}
           </div>
+        </CardContent>
+      </Card>
+
+      {/* ── Loyalty Config ── */}
+      <Card>
+        <CardHeader className="flex flex-row items-center gap-3 pb-4">
+          <Gift className="h-5 w-5 text-primary shrink-0" />
+          <CardTitle>Loyalty Program Config</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {isLoyaltyLoading ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            </div>
+          ) : loyaltyConfig ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-sm font-semibold">Enable Loyalty Program</Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">Allow customers to earn and redeem points</p>
+                </div>
+                <Switch
+                  checked={loyaltyDraft.enableLoyaltyProgram !== undefined ? Boolean(loyaltyDraft.enableLoyaltyProgram) : loyaltyConfig.enableLoyaltyProgram}
+                  onCheckedChange={(v) => setLoyaltyDraft((d) => ({ ...d, enableLoyaltyProgram: v }))}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="pointsPerRupee" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Points per Rupee</Label>
+                  <Input
+                    id="pointsPerRupee"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    defaultValue={loyaltyConfig.pointsPerRupee}
+                    onChange={(e) => setLoyaltyDraft((d) => ({ ...d, pointsPerRupee: parseFloat(e.target.value) || 0 }))}
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="loyaltyMinOrderValue" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Min Order Value (PKR)</Label>
+                  <Input
+                    id="loyaltyMinOrderValue"
+                    type="number"
+                    min="0"
+                    defaultValue={loyaltyConfig.loyaltyMinOrderValue}
+                    onChange={(e) => setLoyaltyDraft((d) => ({ ...d, loyaltyMinOrderValue: parseFloat(e.target.value) || 0 }))}
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pointsRedemptionThreshold" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Redemption Threshold (pts)</Label>
+                  <Input
+                    id="pointsRedemptionThreshold"
+                    type="number"
+                    min="1"
+                    defaultValue={loyaltyConfig.pointsRedemptionThreshold}
+                    onChange={(e) => setLoyaltyDraft((d) => ({ ...d, pointsRedemptionThreshold: parseInt(e.target.value) || 1 }))}
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pointsRedemptionValue" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Redemption Value (PKR)</Label>
+                  <Input
+                    id="pointsRedemptionValue"
+                    type="number"
+                    min="0"
+                    defaultValue={loyaltyConfig.pointsRedemptionValue}
+                    onChange={(e) => setLoyaltyDraft((d) => ({ ...d, pointsRedemptionValue: parseFloat(e.target.value) || 0 }))}
+                    className="h-9"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  disabled={Object.keys(loyaltyDraft).length === 0 || updateLoyalty.isPending}
+                  onClick={() => {
+                    if (Object.keys(loyaltyDraft).length === 0) return;
+                    updateLoyalty.mutate(loyaltyDraft as any, {
+                      onSuccess: () => setLoyaltyDraft({}),
+                    });
+                  }}
+                >
+                  {updateLoyalty.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                  Save Changes
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Shop settings not initialised yet.</p>
+          )}
         </CardContent>
       </Card>
 

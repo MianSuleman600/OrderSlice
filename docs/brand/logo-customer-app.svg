@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none">
+  <title>OrderSlice — Customer App</title>
+
+  <!--
+    Customer-facing brand mark. Pure wordmark + slash icon.
+    No sub-badge — this IS the main identity customers see.
+    Palette: Near-black #0D1B2A + Electric teal #00D4AA
+  -->
+
+  <!-- Slash icon block -->
+  <g transform="translate(0, 6)">
+    <rect width="52" height="52" rx="10" fill="#0D1B2A"/>
+    <!-- Main slash -->
+    <line x1="34" y1="9" x2="17" y2="43"
+      stroke="#00D4AA" stroke-width="6" stroke-linecap="round"/>
+    <!-- Accent dot top-right -->
+    <circle cx="35" cy="10" r="3.5" fill="#00D4AA" opacity="0.45"/>
+    <!-- Small dot bottom-left — suggests a crumb / topping -->
+    <circle cx="16" cy="44" r="2" fill="#00D4AA" opacity="0.3"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="66" y="42"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="28"
+    font-weight="600"
+    letter-spacing="-0.6"
+    fill="#0D1B2A">order<tspan
+      fill="#00D4AA"
+      font-weight="800">slice</tspan></text>
+
+  <!-- Tagline -->
+  <text x="67" y="57"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="9"
+    font-weight="500"
+    letter-spacing="2.5"
+    fill="#0D1B2A"
+    opacity="0.4">ORDER · TRACK · ENJOY</text>
+</svg>

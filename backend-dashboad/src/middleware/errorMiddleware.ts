@@ -12,16 +12,38 @@
 import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../utils/AppError.js";
 import { env } from "../config/env.js";
+import { logger } from "../lib/logger.js";
+
+const log = logger.child({ module: "error-handler" });
+
+// Lazy Sentry capture — only fires if SENTRY_DSN is set
+async function captureToSentry(err: Error, req: Request): Promise<void> {
+  if (!env.monitoring.isConfigured) return;
+  try {
+    const Sentry = await import("@sentry/node");
+    Sentry.captureException(err, {
+      extra: {
+        method:    req.method,
+        url:       req.originalUrl,
+        requestId: req.headers["x-request-id"],
+        userId:    req.user?.id,
+      },
+    });
+  } catch {
+    // Sentry failure must never break the error response
+  }
+}
 
 // ── Error frequency tracker ──────────────────────────────────────────────────
 
 interface ErrorDetails {
-  timestamp: string;
-  method:    string;
-  url:       string;
-  userAgent: string | undefined;
-  ip:        string | undefined;
-  userId:    string | undefined;
+  timestamp:  string;
+  requestId:  string | undefined;
+  method:     string;
+  url:        string;
+  userAgent:  string | undefined;
+  ip:         string | undefined;
+  userId:     string | undefined;
   error: {
     name:       string;
     message:    string;
@@ -49,11 +71,11 @@ class ErrorLogger {
     this.errorCounts.set(errorKey, count);
 
     if (count > 10) {
-      console.error(`[ErrorHandler] CRITICAL — high-frequency error (${count}x):`, details);
+      log.error({ ...details, frequency: count }, "CRITICAL — high-frequency error");
     } else if (count > 5) {
-      console.warn(`[ErrorHandler] WARNING — repeated error (${count}x):`, details);
+      log.warn({ ...details, frequency: count }, "Repeated error pattern detected");
     } else {
-      console.error("[ErrorHandler] Error:", details);
+      log.error(details as unknown as Record<string, unknown>, "Request error");
     }
   }
 
@@ -89,12 +111,13 @@ export const errorMiddleware = (
 
   // Build structured log entry
   const details: ErrorDetails = {
-    timestamp: new Date().toISOString(),
-    method:    req.method,
-    url:       req.originalUrl,
-    userAgent: req.get("User-Agent"),
-    ip:        (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.socket?.remoteAddress,
-    userId:    req.user?.id,
+    timestamp:  new Date().toISOString(),
+    requestId:  req.headers["x-request-id"] as string | undefined,
+    method:     req.method,
+    url:        req.originalUrl,
+    userAgent:  req.get("User-Agent"),
+    ip:         (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.socket?.remoteAddress,
+    userId:     req.user?.id,
     error: {
       name:       err.name ?? "UnknownError",
       message:    err.message ?? "An unknown error occurred",
@@ -105,6 +128,11 @@ export const errorMiddleware = (
   };
 
   ErrorLogger.logError(details);
+
+  // Capture unhandled/server errors in Sentry (not client 4xx mistakes)
+  if (statusCode >= 500 || !(err instanceof AppError)) {
+    void captureToSentry(err, req);
+  }
 
   // ── Already sent headers? Nothing we can do ──────────────────────────────
   if (res.headersSent) return;

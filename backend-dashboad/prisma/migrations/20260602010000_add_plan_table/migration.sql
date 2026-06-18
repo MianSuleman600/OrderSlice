@@ -76,11 +76,31 @@ ALTER TABLE "Lead" DROP COLUMN "finalPlanTier" CASCADE;
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_finalPlanId_fkey" FOREIGN KEY ("finalPlanId") REFERENCES "Plan"(id);
 
 -- Make Lead.planId a proper FK
+ALTER TABLE "Lead" ADD COLUMN IF NOT EXISTS "planId" TEXT;
 UPDATE "Lead" SET "planId" = NULL WHERE "planId" = '';
-ALTER TABLE "Lead" ADD CONSTRAINT "Lead_planId_fkey" FOREIGN KEY ("planId") REFERENCES "Plan"(id);
+DO $$ BEGIN
+    ALTER TABLE "Lead" ADD CONSTRAINT "Lead_planId_fkey" FOREIGN KEY ("planId") REFERENCES "Plan"(id);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ── PlanHistory: fromTier/toTier (enum) → fromPlanId/toPlanId (text FK) ───
-ALTER TABLE "PlanHistory" ADD COLUMN "fromPlanId" TEXT;
+-- Create table if it was never in a prior migration (shadow DB replay)
+CREATE TABLE IF NOT EXISTS "PlanHistory" (
+    "id"             TEXT NOT NULL,
+    "subscriptionId" TEXT NOT NULL,
+    "shopId"         TEXT NOT NULL,
+    "fromTier"       "PlanTier",
+    "toTier"         "PlanTier" NOT NULL DEFAULT 'basic',
+    "reason"         "PlanChangeReason" NOT NULL DEFAULT 'correction',
+    "changedBy"      TEXT,
+    "note"           TEXT,
+    "snapshot"       JSONB NOT NULL DEFAULT '{}',
+    "createdAt"      TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "PlanHistory_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "PlanHistory_shopId_createdAt_idx" ON "PlanHistory"("shopId", "createdAt");
+
+ALTER TABLE "PlanHistory" ADD COLUMN IF NOT EXISTS "fromPlanId" TEXT;
 UPDATE "PlanHistory" SET "fromPlanId" = CAST("fromTier" AS TEXT) WHERE "fromTier" IS NOT NULL;
 ALTER TABLE "PlanHistory" DROP COLUMN "fromTier" CASCADE;
 

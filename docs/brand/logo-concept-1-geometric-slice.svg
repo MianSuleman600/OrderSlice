@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 80" fill="none">
+  <title>OrderSlice — Concept 1: Geometric Slice</title>
+
+  <!-- Icon: abstract pizza slice as a sharp geometric wedge with a cut line -->
+  <!-- The "slice" is a bold triangular form — no cartoon, just shape + precision -->
+  <g id="icon" transform="translate(8, 8)">
+    <!-- Main wedge body -->
+    <path d="M32 4 L56 60 L8 60 Z" fill="#E63946"/>
+    <!-- Crust arc at top — a single curved cap -->
+    <path d="M16 18 Q32 4 48 18" stroke="#E63946" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <!-- Slice cut line — the "order" line, precise diagonal -->
+    <line x1="32" y1="4" x2="56" y2="60" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+    <!-- Dot accent on crust — suggests a topping, minimal -->
+    <circle cx="32" cy="10" r="3" fill="#fff" opacity="0.9"/>
+  </g>
+
+  <!-- Wordmark: OrderSlice -->
+  <!-- "Order" in medium weight, "Slice" in bold — visual split matches the brand concept -->
+  <text x="80" y="38"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="22"
+    font-weight="400"
+    letter-spacing="-0.3"
+    fill="#1a1a2e">Order</text>
+  <text x="80" y="62"
+    font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="22"
+    font-weight="700"
+    letter-spacing="-0.5"
+    fill="#E63946">Slice</text>
+
+  <!-- Icon-only mark at 32px (for favicon) — stored in the same file at bottom-right -->
+  <g id="favicon-preview" transform="translate(275, 8) scale(0.5)">
+    <rect width="64" height="64" rx="12" fill="#E63946"/>
+    <path d="M32 8 L52 56 L12 56 Z" fill="#fff" opacity="0.95"/>
+    <path d="M20 22 Q32 8 44 22" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.7"/>
+  </g>
+</svg>

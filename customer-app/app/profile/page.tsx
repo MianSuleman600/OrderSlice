@@ -12,6 +12,7 @@ import {
 } from '@/features/profile/hooks/useAddresses';
 import { useProfile } from '@/features/profile/hooks/useProfile';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import NotificationPreferencesCard from '@/features/notifications/components/NotificationPreferencesCard';
@@ -330,11 +331,12 @@ function ProfileContent() {
 
 export default function ProfilePage() {
   return (
-    <div className="min-h-screen bg-neutral-50 flex flex-col">
+    <div className="min-h-screen bg-background flex flex-col">
       <CustomerNavbar />
       <RequireAuth gateIcon={User} gateHeading="Sign in to view your profile" gateBody="Manage your account, saved addresses, and orders.">
         <ProfileContent />
       </RequireAuth>
+      <CustomerFooter />
       <MobileBottomNav />
     </div>
   );

@@ -1,11 +1,15 @@
 import { prisma } from "../config/prisma.js";
 import { syncInventoryAlertNotifications } from "../features/inventory/inventory.service.js";
 import { emitOrderStatus } from "../core/realtime/orderEmitter.js";
+import { emitNewNotification } from "../core/realtime/notificationEmitter.js";
 import { maintenanceQueue } from "../queues/queues.js";
 import customerNotificationsService from "../customer/notifications/notifications.service.js";
 import { PaymentRepository } from "../features/payments/payment.repository.js";
 import { GatewayAdapterRegistry, resolveCredentials } from "../features/payments/gateway.adapter.js";
 import { LoyaltyService } from "../features/shop/loyalty.service.js";
+import { logger } from "../lib/logger.js";
+
+const log = logger.child({ module: "cron" });
 
 async function purgeOldNotifications(): Promise<void> {
   const cutoff = new Date();
@@ -18,10 +22,10 @@ async function purgeOldNotifications(): Promise<void> {
       },
     });
     if (count > 0) {
-      console.info(`[Cron] Purged ${count} old notifications`);
+      log.info({ count }, "Purged old notifications");
     }
   } catch (err) {
-    console.error("[Cron] purgeOldNotifications failed:", err);
+    log.error({ err }, "purgeOldNotifications failed");
   }
 }
 
@@ -40,7 +44,7 @@ async function cleanStaleReservations(): Promise<void> {
 
     if (staleOrders.length === 0) return;
 
-    console.info(`[Cron] Found ${staleOrders.length} stale orders — releasing reservations`);
+    log.info({ count: staleOrders.length }, "Found stale orders — releasing reservations");
 
     for (const order of staleOrders) {
       await prisma.$transaction(async (tx) => {
@@ -83,7 +87,7 @@ async function cleanStaleReservations(): Promise<void> {
       }).catch(() => {});
     }
   } catch (err) {
-    console.error("[Cron] cleanStaleReservations failed:", err);
+    log.error({ err }, "cleanStaleReservations failed");
   }
 }
 
@@ -97,10 +101,10 @@ async function expireOldInvites(): Promise<void> {
       data: { used: true },
     });
     if (count > 0) {
-      console.info(`[Cron] Expired ${count} old invites`);
+      log.info({ count }, "Expired old invites");
     }
   } catch (err) {
-    console.error("[Cron] expireOldInvites failed:", err);
+    log.error({ err }, "expireOldInvites failed");
   }
 }
 
@@ -120,10 +124,10 @@ async function syncAllInventoryAlerts(): Promise<void> {
     }
 
     if (shops.length > 0) {
-      console.info(`[Cron] Synced inventory alerts for ${shops.length} shops`);
+      log.info({ shopCount: shops.length }, "Synced inventory alerts");
     }
   } catch (err) {
-    console.error("[Cron] syncAllInventoryAlerts failed:", err);
+    log.error({ err }, "syncAllInventoryAlerts failed");
   }
 }
 
@@ -166,18 +170,39 @@ async function autoRejectStaleOrders(): Promise<void> {
               data: { status: "cancelled" },
             });
 
-            await tx.inventoryMovement.updateMany({
+            // Fetch reservation movements BEFORE updating their type so we can
+            // decrement reservedStock — skipping this step causes stock drift.
+            const reservations = await tx.inventoryMovement.findMany({
               where: {
                 shopId: shop.id,
                 referenceId: order.id,
                 referenceType: "order",
                 type: "reservation",
               },
-              data: {
-                type: "reservation_release",
-                notes: `Auto-released: order timed out after ${timeoutMinutes} minutes`,
-              },
+              select: { id: true, itemId: true, quantity: true },
             });
+
+            if (reservations.length > 0) {
+              // Decrement reservedStock on every affected ingredient
+              for (const mov of reservations) {
+                await tx.inventoryItem.update({
+                  where: { id: mov.itemId },
+                  data: {
+                    reservedStock: {
+                      decrement: Math.abs(Number(mov.quantity)),
+                    },
+                  },
+                });
+              }
+
+              await tx.inventoryMovement.updateMany({
+                where: { id: { in: reservations.map((m) => m.id) } },
+                data: {
+                  type: "reservation_release",
+                  notes: `Auto-released: order timed out after ${timeoutMinutes} minutes`,
+                },
+              });
+            }
 
             await tx.notification.create({
               data: {
@@ -187,11 +212,25 @@ async function autoRejectStaleOrders(): Promise<void> {
                 type: "warning",
                 referenceId: order.id,
                 referenceType: "order",
+                deepLink: `/dashboard/orders`,
               },
             });
           });
 
           emitOrderStatus(shop.id, order.customerId, { id: order.id, status: "cancelled" });
+          try {
+            emitNewNotification(shop.id, null, {
+              id: order.id,
+              title: `Order #${order.id.slice(-6).toUpperCase()} Auto-Rejected`,
+              message: `Order was automatically cancelled after ${timeoutMinutes} minutes without being accepted.`,
+              type: "warning",
+              referenceId: order.id,
+              referenceType: "order",
+              deepLink: `/dashboard/orders`,
+              readAt: null,
+              createdAt: new Date().toISOString(),
+            });
+          } catch { /* non-fatal */ }
 
           if (order.customerId) {
             customerNotificationsService.sendOrderStatusToCustomer(
@@ -205,51 +244,70 @@ async function autoRejectStaleOrders(): Promise<void> {
 
           totalCancelled++;
         } catch (err) {
-          console.error(`[Cron] Failed to auto-reject order ${order.id}:`, err);
+          log.error({ err, orderId: order.id }, "Failed to auto-reject order");
         }
       }
     }
 
     if (totalCancelled > 0) {
-      console.info(`[Cron] Auto-rejected ${totalCancelled} stale orders`);
+      log.info({ count: totalCancelled }, "Auto-rejected stale orders");
     }
   } catch (err) {
-    console.error("[Cron] autoRejectStaleOrders failed:", err);
+    log.error({ err }, "autoRejectStaleOrders failed");
   }
 }
 
 async function archiveOldOrders(): Promise<void> {
+  // Soft-delete orders older than 90 days.
+  // Financial records (PaymentTransaction, OrderItem, Review) are NEVER hard-deleted —
+  // FBR tax regulations require 5-year retention. The deletedAt timestamp hides them
+  // from active queries while preserving the data for audits and disputes.
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 90);
 
   try {
-    const oldOrders = await prisma.order.findMany({
-      where: {
-        status: { in: ["delivered", "cancelled"] },
-        updatedAt: { lt: cutoff },
-      },
-      select: { id: true },
-    });
+    const batchSize = 500;
+    let archivedCount = 0;
+    let purgedNotifications = 0;
 
-    if (oldOrders.length === 0) return;
-
-    const ids = oldOrders.map((o) => o.id);
-    const batchSize = 100;
-
-    for (let i = 0; i < ids.length; i += batchSize) {
-      const batch = ids.slice(i, i + batchSize);
-      await prisma.$transaction(async (tx) => {
-        await tx.orderItem.deleteMany({ where: { orderId: { in: batch } } });
-        await tx.notification.deleteMany({ where: { referenceId: { in: batch }, referenceType: "order" } });
-        await tx.paymentTransaction.deleteMany({ where: { orderId: { in: batch } } });
-        await tx.review.deleteMany({ where: { orderId: { in: batch } } });
-        await tx.order.deleteMany({ where: { id: { in: batch } } });
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const batch = await prisma.order.findMany({
+        where: {
+          status:    { in: ["delivered", "cancelled"] },
+          updatedAt: { lt: cutoff },
+          deletedAt: null,
+        },
+        select: { id: true },
+        take:   batchSize,
       });
+
+      if (batch.length === 0) break;
+
+      const ids = batch.map((o) => o.id);
+
+      await prisma.$transaction(async (tx) => {
+        // Soft-delete the orders (all relations remain intact)
+        await tx.order.updateMany({
+          where: { id: { in: ids } },
+          data:  { deletedAt: new Date() },
+        });
+
+        // Purge order-linked notifications (these are display-only; safe to delete)
+        const { count } = await tx.notification.deleteMany({
+          where: { referenceId: { in: ids }, referenceType: "order" },
+        });
+        purgedNotifications += count;
+      });
+
+      archivedCount += ids.length;
     }
 
-    console.info(`[Cron] Archived ${oldOrders.length} old orders (${ids.length} ids, batch size ${batchSize})`);
+    if (archivedCount > 0) {
+      log.info({ archivedCount, purgedNotifications }, "Soft-archived old orders");
+    }
   } catch (err) {
-    console.error("[Cron] archiveOldOrders failed:", err);
+    log.error({ err }, "archiveOldOrders failed");
   }
 }
 
@@ -269,9 +327,9 @@ async function cleanupAbandonedCarts(): Promise<void> {
     await prisma.cartItem.deleteMany({ where: { cartId: { in: ids } } });
     await prisma.cart.deleteMany({ where: { id: { in: ids } } });
 
-    console.info(`[Cron] Cleaned up ${oldCarts.length} abandoned carts`);
+    log.info({ count: oldCarts.length }, "Cleaned up abandoned carts");
   } catch (err) {
-    console.error("[Cron] cleanupAbandonedCarts failed:", err);
+    log.error({ err }, "cleanupAbandonedCarts failed");
   }
 }
 
@@ -284,10 +342,10 @@ async function rotateAuthAuditLog(): Promise<void> {
       where: { createdAt: { lt: cutoff } },
     });
     if (count > 0) {
-      console.info(`[Cron] Rotated ${count} old auth audit log entries`);
+      log.info({ count }, "Rotated old auth audit log entries");
     }
   } catch (err) {
-    console.error("[Cron] rotateAuthAuditLog failed:", err);
+    log.error({ err }, "rotateAuthAuditLog failed");
   }
 }
 
@@ -301,10 +359,10 @@ async function deactivatePastBanners(): Promise<void> {
       data: { isActive: false },
     });
     if (count > 0) {
-      console.info(`[Cron] Deactivated ${count} past-due banners`);
+      log.info({ count }, "Deactivated past-due banners");
     }
   } catch (err) {
-    console.error("[Cron] deactivatePastBanners failed:", err);
+    log.error({ err }, "deactivatePastBanners failed");
   }
 }
 
@@ -320,10 +378,10 @@ async function cleanupResolvedAlerts(): Promise<void> {
       },
     });
     if (count > 0) {
-      console.info(`[Cron] Cleaned up ${count} resolved alerts`);
+      log.info({ count }, "Cleaned up resolved alerts");
     }
   } catch (err) {
-    console.error("[Cron] cleanupResolvedAlerts failed:", err);
+    log.error({ err }, "cleanupResolvedAlerts failed");
   }
 }
 
@@ -348,9 +406,9 @@ async function releaseStaleReservedTables(): Promise<void> {
 
     // Table status changed — no socket.io equivalent needed for cron background task
 
-    console.info(`[Cron] Released ${staleTables.length} stale reserved tables`);
+    log.info({ count: staleTables.length }, "Released stale reserved tables");
   } catch (err) {
-    console.error("[Cron] releaseStaleReservedTables failed:", err);
+    log.error({ err }, "releaseStaleReservedTables failed");
   }
 }
 
@@ -366,10 +424,10 @@ async function expirePastDueSubscriptions(): Promise<void> {
       data: { status: "expired" },
     });
     if (result.count > 0) {
-      console.info(`[Cron] Expired ${result.count} past-due subscriptions`);
+      log.info({ count: result.count }, "Expired past-due subscriptions");
     }
   } catch (err) {
-    console.error("[Cron] expirePastDueSubscriptions failed:", err);
+    log.error({ err }, "expirePastDueSubscriptions failed");
   }
 }
 
@@ -384,10 +442,10 @@ async function markActiveSubscriptionsPastDue(): Promise<void> {
       data: { status: "past_due" },
     });
     if (result.count > 0) {
-      console.info(`[Cron] Marked ${result.count} subscriptions as past_due`);
+      log.info({ count: result.count }, "Marked subscriptions as past_due");
     }
   } catch (err) {
-    console.error("[Cron] markActiveSubscriptionsPastDue failed:", err);
+    log.error({ err }, "markActiveSubscriptionsPastDue failed");
   }
 }
 
@@ -409,10 +467,10 @@ async function resetMonthlyOrderCounters(): Promise<void> {
       },
     });
     if (result.count > 0) {
-      console.info(`[Cron] Reset monthly order counters for ${result.count} subscriptions`);
+      log.info({ count: result.count }, "Reset monthly order counters");
     }
   } catch (err) {
-    console.error("[Cron] resetMonthlyOrderCounters failed:", err);
+    log.error({ err }, "resetMonthlyOrderCounters failed");
   }
 }
 
@@ -499,16 +557,93 @@ async function reconcileStalePendingPayments(): Promise<void> {
           }).catch(() => {});
           failed++;
         } else {
-          console.error(`[Cron] reconcile payment ${txn.id} failed (will retry):`, err);
+          log.error({ err, txnId: txn.id }, "Reconcile payment failed (will retry)");
         }
       }
     }
 
     if (settled > 0 || failed > 0) {
-      console.info(`[Cron] Payment reconciliation: ${settled} settled, ${failed} expired (of ${stale.length} stale)`);
+      log.info({ settled, failed, total: stale.length }, "Payment reconciliation complete");
     }
   } catch (err) {
-    console.error("[Cron] reconcileStalePendingPayments failed:", err);
+    log.error({ err }, "reconcileStalePendingPayments failed");
+  }
+}
+
+// ── Subscription expiry warnings ───────────────────────────────────────────
+
+async function warnExpiringSubscriptions(): Promise<void> {
+  const now = new Date();
+
+  // Warn at 3 days and 1 day remaining — de-duplicate using a notification
+  // referenceId convention so repeated cron runs don't spam the shop.
+  const WARN_WINDOWS = [
+    { days: 3, suffix: "3d" },
+    { days: 1, suffix: "1d" },
+  ];
+
+  try {
+    for (const window of WARN_WINDOWS) {
+      const windowStart = new Date(now.getTime() + (window.days - 1) * 86_400_000);
+      const windowEnd   = new Date(now.getTime() + window.days * 86_400_000);
+
+      const expiring = await prisma.subscription.findMany({
+        where: {
+          status: "active",
+          billingInterval: { not: "lifetime" },
+          currentPeriodEnd: { gte: windowStart, lt: windowEnd },
+        },
+        select: {
+          id: true,
+          shopId: true,
+          currentPeriodEnd: true,
+        },
+      });
+
+      for (const sub of expiring) {
+        const refId = `sub-expiry-${sub.id}-${window.suffix}`;
+
+        // Skip if we already sent this exact warning
+        const already = await prisma.notification.findFirst({
+          where: { shopId: sub.shopId, referenceId: refId, referenceType: "subscription" },
+          select: { id: true },
+        });
+        if (already) continue;
+
+        const daysLeft = window.days;
+        const title   = daysLeft === 1 ? "⚠️ Subscription expires tomorrow!" : `⚠️ Subscription expires in ${daysLeft} days`;
+        if (!sub.currentPeriodEnd) continue;
+        const message = `Your OrderSlice subscription ends on ${sub.currentPeriodEnd.toLocaleDateString("en-PK")}. Renew now to avoid interruption.`;
+
+        const created = await prisma.notification.create({
+          data: {
+            shopId:        sub.shopId,
+            title,
+            message,
+            type:          daysLeft === 1 ? "error" : "warning",
+            referenceId:   refId,
+            referenceType: "subscription",
+            deepLink:      "/dashboard/settings/billing",
+          },
+        });
+
+        try {
+          emitNewNotification(sub.shopId, null, {
+            id:            created.id,
+            title,
+            message,
+            type:          daysLeft === 1 ? "error" : "warning",
+            referenceId:   refId,
+            referenceType: "subscription",
+            deepLink:      "/dashboard/settings/billing",
+            readAt:        null,
+            createdAt:     created.createdAt.toISOString(),
+          });
+        } catch { /* non-fatal */ }
+      }
+    }
+  } catch (err) {
+    log.error({ err }, "warnExpiringSubscriptions failed");
   }
 }
 
@@ -560,26 +695,40 @@ async function autoCompleteDispatchedOrders(): Promise<void> {
               type:          "info",
               referenceId:   order.id,
               referenceType: "order",
+              deepLink:      `/dashboard/orders`,
             },
           });
         });
 
         emitOrderStatus(order.shopId, order.customerId, { id: order.id, status: "delivered" });
+        try {
+          emitNewNotification(order.shopId, null, {
+            id: order.id,
+            title: "Order Auto-Completed",
+            message: `Order #${order.id.slice(-6).toUpperCase()} was automatically marked delivered after ${AUTO_COMPLETE_AFTER_HRS}h on the way.`,
+            type: "info",
+            referenceId: order.id,
+            referenceType: "order",
+            deepLink: `/dashboard/orders`,
+            readAt: null,
+            createdAt: new Date().toISOString(),
+          });
+        } catch { /* non-fatal */ }
 
         if (order.customerId) {
           customerNotificationsService.sendOrderStatusToCustomer(order.shopId, order.customerId, order.id, "delivered");
         }
         completed++;
       } catch (err) {
-        console.error(`[Cron] auto-complete order ${order.id} failed:`, err);
+        log.error({ err, orderId: order.id }, "Auto-complete order failed");
       }
     }
 
     if (completed > 0) {
-      console.info(`[Cron] Auto-completed ${completed} dispatched orders`);
+      log.info({ count: completed }, "Auto-completed dispatched orders");
     }
   } catch (err) {
-    console.error("[Cron] autoCompleteDispatchedOrders failed:", err);
+    log.error({ err }, "autoCompleteDispatchedOrders failed");
   }
 }
 
@@ -602,6 +751,7 @@ const tasks: CronTask[] = [
   { name: "mark-active-subscriptions-past-due", schedule: "0 1 * * *", handler: markActiveSubscriptionsPastDue },
   { name: "expire-past-due-subscriptions",      schedule: "0 2 * * *", handler: expirePastDueSubscriptions },
   { name: "reset-monthly-order-counters",        schedule: "0 0 1 * *", handler: resetMonthlyOrderCounters },
+  { name: "warn-expiring-subscriptions",         schedule: "0 9 * * *", handler: warnExpiringSubscriptions },
   // Payment reconciliation
   { name: "reconcile-stale-pending-payments",   schedule: "0 * * * *", handler: reconcileStalePendingPayments },
 ];
@@ -618,29 +768,27 @@ export const CronService = {
       const cron = await import(/* webpackIgnore: true */ cronModuleId).catch(() => null) as CronModule | null;
 
       if (!cron) {
-        console.warn("[Cron] ⚠ node-cron not installed — scheduled tasks disabled");
+        log.warn("node-cron not installed — scheduled tasks disabled");
         return;
       }
 
       for (const task of tasks) {
         if (!cron.validate(task.schedule)) {
-          console.error(`[Cron] Invalid schedule for "${task.name}": ${task.schedule}`);
+          log.error({ name: task.name, schedule: task.schedule }, "Invalid cron schedule");
           continue;
         }
 
         cron.schedule(task.schedule, () => {
-          console.info(`[Cron] Running "${task.name}"...`);
+          log.info({ task: task.name }, "Running cron task");
           task.handler().catch((err: unknown) => {
-            console.error(`[Cron] Task "${task.name}" failed:`, err);
+            log.error({ err, task: task.name }, "Cron task failed");
           });
         });
-
-        console.info(`[Cron] ✓ Scheduled "${task.name}" — ${task.schedule}`);
       }
 
-      console.info(`[Cron] ✓ ${tasks.length} cron jobs registered`);
+      log.info({ count: tasks.length }, "Cron jobs registered");
     } catch {
-      console.warn("[Cron] ⚠ Cron initialization failed — scheduled tasks disabled");
+      log.warn("Cron initialization failed — scheduled tasks disabled");
     }
   },
 
@@ -660,3 +808,6 @@ export const CronService = {
     return tasks.map(({ name, schedule }) => ({ name, schedule }));
   },
 };
+
+// Exported for unit testing only — not part of the public API.
+export { autoRejectStaleOrders, archiveOldOrders };

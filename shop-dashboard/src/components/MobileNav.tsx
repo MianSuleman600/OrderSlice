@@ -5,21 +5,21 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { useShop } from '@/src/features/auth/hooks/useShop';
 import type { PlanFeatures } from '@/src/features/auth/hooks/useShop';
-import { 
+import {
   BarChart3,
   Grid3x3,
-  LayoutDashboard, 
+  LayoutDashboard,
   MoreHorizontal,
   Package,
-  Settings,
-  ShoppingBag, 
-  Utensils, 
+  ShoppingBag,
+  Utensils,
 } from 'lucide-react';
 
 interface NavItem {
   href: string;
   label: string;
   icon: React.ElementType;
+  isMore?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -29,19 +29,20 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard/tables', label: 'Tables', icon: Grid3x3 },
   { href: '/dashboard/reports', label: 'Reports', icon: BarChart3 },
   { href: '/dashboard/inventory', label: 'Stock', icon: Package },
-  { href: '/dashboard/settings', label: 'More', icon: MoreHorizontal },
+  { href: '#more', label: 'More', icon: MoreHorizontal, isMore: true },
 ];
 
 const FEATURE_GATES: Record<string, keyof PlanFeatures | null> = {
   '/dashboard/reports': 'advancedReports',
 };
 
-export function MobileNav() {
+export function MobileNav({ onMoreClick }: { onMoreClick?: () => void }) {
   const pathname = usePathname();
   const { shop } = useShop();
   const features = shop?.planFeatures;
 
   const visibleItems = NAV_ITEMS.filter((item) => {
+    if (item.isMore) return true;
     const gate = FEATURE_GATES[item.href];
     if (!gate) return true;
     return features?.[gate] ?? false;
@@ -52,9 +53,31 @@ export function MobileNav() {
       <div className="flex items-center justify-around h-14 sm:h-16 px-1" role="list">
         {visibleItems.map((item) => {
           const Icon = item.icon;
-          const isActive = item.href === '/dashboard' 
-            ? pathname === '/dashboard'
-            : pathname.startsWith(item.href);
+          const isActive = !item.isMore && (
+            item.href === '/dashboard'
+              ? pathname === '/dashboard'
+              : pathname.startsWith(item.href)
+          );
+
+          if (item.isMore) {
+            return (
+              <button
+                key="more"
+                type="button"
+                role="listitem"
+                aria-label="Open full menu"
+                onClick={onMoreClick}
+                className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl transition-all min-w-[50px] sm:min-w-[60px] text-muted-foreground hover:text-foreground"
+              >
+                <div className="p-1 sm:p-1.5 rounded-lg transition-all text-muted-foreground">
+                  <Icon className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2} />
+                </div>
+                <span className="text-[8px] sm:text-[9px] font-bold sm:font-black uppercase tracking-wider text-muted-foreground">
+                  More
+                </span>
+              </button>
+            );
+          }
 
           return (
             <Link
@@ -64,15 +87,15 @@ export function MobileNav() {
               role="listitem"
               className={cn(
                 'flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl transition-all min-w-[50px] sm:min-w-[60px]',
-                isActive 
-                  ? 'text-primary' 
+                isActive
+                  ? 'text-primary'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
               <div className={cn(
                 'p-1 sm:p-1.5 rounded-lg transition-all',
-                isActive 
-                  ? 'bg-primary/10 text-primary' 
+                isActive
+                  ? 'bg-primary/10 text-primary'
                   : 'text-muted-foreground'
               )}>
                 <Icon className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={isActive ? 2.5 : 2} />

@@ -60,13 +60,16 @@ export async function findOrCreateUser(
     }
   }
 
-  // 3. Lookup by email
+  // 3. Lookup by email — only link when the existing record has the SAME role.
+  //    If roles differ (e.g. a customer email invited as a shop owner) we fall
+  //    through to step 4 and create a separate User, preventing cross-role
+  //    account merges that could grant unintended privileges.
   if (email) {
     const byEmail = await prisma.user.findUnique({
       where: { email },
       select: { id: true, email: true, role: true },
     });
-    if (byEmail) {
+    if (byEmail && byEmail.role === role) {
       await createIdentity(provider, providerUserId, byEmail.id, email);
       return { ...byEmail, isNew: false };
     }

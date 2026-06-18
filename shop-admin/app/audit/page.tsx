@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAuditLogs } from '@/hooks/useAuditLogs';
 
 const ACTION_OPTIONS = [
-  { value: '', label: 'All Actions' },
+  { value: 'all', label: 'All Actions' },
   { value: 'auth.login.success', label: 'Login Success' },
   { value: 'auth.login.failure', label: 'Login Failure' },
   { value: 'admin.shop.order_intake.override', label: 'Order Intake Override' },
@@ -19,9 +19,9 @@ const ACTION_OPTIONS = [
 
 export default function AuditLogPage() {
   const [page, setPage] = useState(1);
-  const [actionFilter, setActionFilter] = useState('');
+  const [actionFilter, setActionFilter] = useState('all');
 
-  const { data, isLoading, isError } = useAuditLogs(page, 50, actionFilter || undefined);
+  const { data, isLoading, isError } = useAuditLogs(page, 50, actionFilter === 'all' ? undefined : actionFilter);
 
   return (
     <div className="space-y-6">

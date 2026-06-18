@@ -24,7 +24,6 @@ import {
   Coffee,
   Beef,
   Pizza,
-  Martini,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { shopApi, type Banner, type MenuCategory, type MenuItemData, type DealData } from '@/features/shops/api/shopApi';
@@ -663,7 +662,8 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
   }, [categories, popularItems]);
 
   const scrollToCategory = useCallback((catId: string) => {
-    setSelectedCategory(catId);
+    // 'popular' is a scroll target, not a filter — reset to show all categories
+    setSelectedCategory(catId === 'popular' ? 'all' : catId);
     const el = document.getElementById(catId === 'popular' ? 'popular' : `cat-${catId}`);
     if (el) {
       const offset = 130;
@@ -731,7 +731,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
             onClick={() => scrollToCategory('popular')}
             className={cn(
               'flex flex-col items-center gap-1.5 shrink-0 px-4 py-3 rounded-xl transition-all duration-200 min-w-[80px]',
-              selectedCategory === 'all' && activeCategory === 'popular'
+              selectedCategory === 'all'
                 ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
                 : 'bg-card border border-border/40 text-muted-foreground hover:border-primary/30 hover:text-foreground'
             )}
@@ -899,7 +899,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
         </section>
 
         {/* Category Sections */}
-        {filteredCategories.map((cat) => {
+        {categories.map((cat) => {
           const CatIcon = getCategoryIcon(cat.name);
           const gradient = getCategoryStyle(cat.name);
           return (

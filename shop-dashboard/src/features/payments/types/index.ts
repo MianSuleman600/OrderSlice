@@ -51,6 +51,7 @@ export interface PayoutRecord {
 export interface PaymentSummary {
   totalRevenue: number;
   totalRefunded: number;
+  platformCommission: number;
   netRevenue: number;
   totalPayouts: number;
   pendingPayouts: number;
