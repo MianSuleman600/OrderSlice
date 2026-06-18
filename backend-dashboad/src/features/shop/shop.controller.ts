@@ -3,6 +3,7 @@ import { AppError } from "../../utils/AppError.js";
 import ShopService from "./shop.service.js";
 import { updateOrderIntakeSchema, updateShopProfileSchema, updateTaxDeliverySchema } from "./shop.schema.js";
 import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
+import { getActivityLog } from "./activity.service.js";
 
 export const getShopProfile = async (req: Request, res: Response) => {
   if (!req.shopId) throw new AppError("Missing shop context", 400);
@@ -60,4 +61,13 @@ export const updateTaxDeliverySettings = async (req: Request, res: Response) => 
   const settings = await ShopService.updateTaxDeliverySettings(req.shopId, parsed);
 
   res.status(200).json({ success: true, settings });
+};
+
+export const getShopActivityLog = async (req: Request, res: Response) => {
+  if (!req.shopId) throw new AppError("Missing shop context", 400);
+
+  const limit = Math.min(parseInt(String(req.query.limit ?? "30"), 10) || 30, 100);
+  const events = await getActivityLog(req.shopId, limit);
+
+  res.status(200).json({ success: true, data: events });
 };
