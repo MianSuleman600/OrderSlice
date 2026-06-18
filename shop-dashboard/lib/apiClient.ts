@@ -9,34 +9,6 @@ const apiClient: AxiosInstance = axios.create({
   },
 });
 
-// ─── CSRF protection ────────────────────────────────────────────────────────
-// The backend sets the CSRF cookie on its own domain; cross-domain JS cannot
-// read another domain's cookies via document.cookie. Instead, we read the
-// token from the X-CSRF-Token response header (exposed via CORS) and cache
-// it in memory to send on every state-changing request.
-let _csrfToken = "";
-
-const SAFE_METHODS = new Set(["get", "head", "options"]);
-
-apiClient.interceptors.request.use(
-  (config) => {
-    if (!SAFE_METHODS.has((config.method ?? "get").toLowerCase())) {
-      config.headers["x-csrf-token"] = _csrfToken;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error),
-);
-
-apiClient.interceptors.response.use(
-  (response) => {
-    const token = response.headers["x-csrf-token"];
-    if (token) _csrfToken = token;
-    return response;
-  },
-  (error) => Promise.reject(error),
-);
-
 let isRefreshing = false;
 let refreshSubscribers: Array<{
   resolve: () => void;

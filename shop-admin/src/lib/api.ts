@@ -4,12 +4,6 @@ type RetriableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
 };
 
-// ── CSRF protection ──────────────────────────────────────────────────────────
-// Backend returns the CSRF token in X-CSRF-Token response header (CORS-exposed).
-// We cache it in memory — cross-domain frontends cannot read the backend's cookie.
-let _csrfToken = '';
-
-const SAFE_METHODS = new Set(['get', 'head', 'options']);
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
@@ -29,22 +23,8 @@ const refreshClient = axios.create({
 
 let refreshPromise: Promise<void> | null = null;
 
-adminApi.interceptors.request.use(
-  (config) => {
-    if (!SAFE_METHODS.has((config.method ?? 'get').toLowerCase())) {
-      config.headers['x-csrf-token'] = _csrfToken;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error),
-);
-
 adminApi.interceptors.response.use(
-  (response) => {
-    const token = response.headers['x-csrf-token'];
-    if (token) _csrfToken = token;
-    return response;
-  },
+  (response) => response,
   async (error: AxiosError<{ error?: { message?: string }; message?: string }>) => {
     const originalRequest = error.config as RetriableRequestConfig | undefined;
     const status = error.response?.status;

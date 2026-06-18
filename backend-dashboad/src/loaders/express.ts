@@ -11,7 +11,6 @@ import morgan from "morgan";
 import { randomUUID } from "crypto";
 import { env } from "../config/env.js";
 import { requestTimeout } from "../middleware/timeout.js";
-import { csrfMiddleware } from "../middleware/csrf.js";
 
 const normalizeOrigin = (value: string): string => value.trim().replace(/\/+$/, "");
 
@@ -89,8 +88,7 @@ export function setupExpress(app: Express): void {
   };
 
   const allowedMethods = ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"];
-  const allowedHeaders  = ["Content-Type", "Authorization", "x-shop-id", "x-csrf-token", "x-request-id"];
-  const exposedHeaders  = ["X-CSRF-Token"];
+  const allowedHeaders = ["Content-Type", "Authorization", "x-shop-id", "x-request-id"];
 
   // Explicit OPTIONS handler
   app.use((req, res, next) => {
@@ -112,7 +110,6 @@ export function setupExpress(app: Express): void {
     res.header("Access-Control-Allow-Credentials", "true");
     res.header("Access-Control-Allow-Methods", allowedMethods.join(","));
     res.header("Access-Control-Allow-Headers", allowedHeaders.join(","));
-    res.header("Access-Control-Expose-Headers", exposedHeaders.join(","));
     return res.sendStatus(204);
   });
 
@@ -124,7 +121,6 @@ export function setupExpress(app: Express): void {
     credentials:         true,
     methods:             allowedMethods,
     allowedHeaders,
-    exposedHeaders,
     optionsSuccessStatus: 204,
   }));
 
@@ -141,10 +137,6 @@ export function setupExpress(app: Express): void {
   );
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
-
-  // ── CSRF protection ────────────────────────────────────────────────────────
-  // Must run AFTER cookie-parser so req.cookies is populated.
-  app.use(csrfMiddleware);
 
   // ── Cache-Control headers ──────────────────────────────────────────────────
   // Public read-heavy endpoints get a short public cache so CDN/browser
