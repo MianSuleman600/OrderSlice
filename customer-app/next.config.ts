@@ -10,7 +10,7 @@ const backendOrigin = (process.env.BACKEND_ORIGIN ?? process.env.NEXT_PUBLIC_API
   .replace(/\/api\/v1$/, '');
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  output: process.env.VINEXT_BUILD === '1' || process.env.npm_lifecycle_event?.endsWith(':vinext') ? undefined : "standalone",
   generateBuildId: async () => pwaBuildId,
   env: { ORDERSLICE_PWA_BUILD_ID: pwaBuildId },
   images: {
