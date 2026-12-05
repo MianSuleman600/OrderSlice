@@ -1,5 +1,8 @@
 // next.config.ts
+import { randomUUID } from 'node:crypto';
 import type { NextConfig } from 'next';
+
+const pwaBuildId = process.env.NODE_ENV === 'development' ? 'dev' : randomUUID();
 
 const backendOrigin = (process.env.BACKEND_ORIGIN ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000')
   .trim()
@@ -8,10 +11,11 @@ const backendOrigin = (process.env.BACKEND_ORIGIN ?? process.env.NEXT_PUBLIC_API
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  generateBuildId: async () => pwaBuildId,
+  env: { ORDERSLICE_PWA_BUILD_ID: pwaBuildId },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'ui-avatars.com', pathname: '/api/**' },
-      { protocol: 'https', hostname: 'images.unsplash.com' },
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
       { protocol: 'https', hostname: '*.supabase.co', pathname: '/storage/v1/object/public/**' },
       { protocol: 'http', hostname: 'localhost', port: '4000', pathname: '/uploads/**' },
@@ -23,7 +27,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: '/service-worker.js',
+        source: '/:worker(service-worker|firebase-messaging-sw).js',
         headers: [
           { key: 'Service-Worker-Allowed', value: '/' },
           { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },

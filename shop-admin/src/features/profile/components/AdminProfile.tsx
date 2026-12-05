@@ -5,62 +5,52 @@ import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Mail, Phone, Save, Camera, User } from 'lucide-react';
-import { useProfile, useUpdateProfile } from '@/hooks/useProfile';
+import { useProfile, useUpdateProfile, useUploadProfileImage } from '@/hooks/useProfile';
 import { type ProfileData } from '@/types/profile';
+import { UploadFeedback, takePhoto } from '@/lib/media/ImageUploader';
+import { IMAGE_ACCEPT, isImageUploadBusy, uploadLabel } from '@/lib/media/useImageUpload';
 
 export default function AdminProfile() {
   const [formData, setFormData] = useState<Partial<ProfileData>>({});
-  const [bannerUrl, setBannerUrl] = useState<string>('');
-  const [uploadingField, setUploadingField] = useState<'avatar' | 'banner' | null>(null);
 
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading } = useProfile();
   const updateProfileMutation = useUpdateProfile();
+  const avatarUpload = useUploadProfileImage('avatar');
+  const coverUpload = useUploadProfileImage('cover');
+  const uploadingAvatar = isImageUploadBusy(avatarUpload.status);
+  const uploadingCover = isImageUploadBusy(coverUpload.status);
+  const uploading = uploadingAvatar || uploadingCover;
+  const progress = uploadingAvatar ? avatarUpload.progress : coverUpload.progress;
+  const isBusy = uploading || updateProfileMutation.isPending;
 
   const resolvedProfile: ProfileData = {
     fullName: formData.fullName ?? data?.fullName ?? '',
     email: formData.email ?? data?.email ?? '',
     phone: formData.phone ?? data?.phone ?? '',
-    avatarUrl: formData.avatarUrl ?? data?.avatarUrl ?? '',
+    avatarUrl: avatarUpload.previewUrl ?? data?.avatarUrl ?? '',
+    bannerUrl: coverUpload.previewUrl ?? data?.bannerUrl ?? '',
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfileMutation.mutate({ ...resolvedProfile, bannerUrl: bannerUrl || undefined });
+    if (isBusy) return;
+    const { fullName, email, phone } = resolvedProfile;
+    updateProfileMutation.mutate({ fullName, email, phone });
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData((current) => ({ ...current, [e.target.name]: e.target.value }));
   };
 
-  const handleFileUpload = async (field: 'avatar' | 'banner', file: File) => {
-    setUploadingField(field);
-    try {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const result = e.target?.result as string;
-        if (field === 'avatar') {
-          setFormData((prev) => ({ ...prev, avatarUrl: result }));
-        } else {
-          setBannerUrl(result);
-        }
-        setUploadingField(null);
-      };
-      reader.readAsDataURL(file);
-    } catch (error) {
-      console.error('Upload failed:', error);
-      setUploadingField(null);
+  const handleFileChange = (kind: 'avatar' | 'cover') => (event: ChangeEvent<HTMLInputElement>) => {
+    const file = takePhoto(event);
+    if (file && !updateProfileMutation.isPending) {
+      const target = kind === 'avatar' ? avatarUpload : coverUpload;
+      void target.upload(file);
     }
-  };
-
-  const handleFileChange = (field: 'avatar' | 'banner') => (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      handleFileUpload(field, file);
-    }
-    event.target.value = '';
   };
 
   if (isLoading) {
@@ -70,8 +60,8 @@ export default function AdminProfile() {
   return (
     <div className="mx-auto max-w-4xl space-y-8 pb-20">
       <section className="relative overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
-        <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange('banner')} />
-        <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange('avatar')} />
+        <input ref={bannerInputRef} type="file" accept={IMAGE_ACCEPT} disabled={updateProfileMutation.isPending} className="hidden" onChange={handleFileChange('cover')} />
+        <input ref={avatarInputRef} type="file" accept={IMAGE_ACCEPT} disabled={updateProfileMutation.isPending} className="hidden" onChange={handleFileChange('avatar')} />
 
         <div
           role="button"
@@ -79,8 +69,8 @@ export default function AdminProfile() {
           className="group relative h-40 cursor-pointer bg-muted/50 sm:h-56 md:h-64"
           onClick={() => bannerInputRef.current?.click()}
         >
-          {bannerUrl ? (
-            <Image src={bannerUrl} alt="Cover" fill unoptimized className="object-cover" />
+          {resolvedProfile.bannerUrl ? (
+            <Image src={resolvedProfile.bannerUrl} alt="Cover" fill unoptimized className="object-cover" />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-xs font-bold uppercase tracking-widest text-muted-foreground/40">
               Click to upload cover image
@@ -88,7 +78,7 @@ export default function AdminProfile() {
           )}
           <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
           <div className="absolute bottom-4 right-4 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background/90 shadow-lg backdrop-blur-md">
-            {uploadingField === 'banner' ? (
+            {uploadingCover ? (
               <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-primary"></div>
             ) : (
               <Camera className="h-4 w-4 text-foreground" />
@@ -109,7 +99,7 @@ export default function AdminProfile() {
               </div>
             )}
             <div className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/30">
-              {uploadingField === 'avatar' ? (
+              {uploadingAvatar ? (
                 <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-white"></div>
               ) : (
                 <Camera className="h-6 w-6 text-white opacity-0 transition-opacity group-hover:opacity-100" />
@@ -137,6 +127,9 @@ export default function AdminProfile() {
           </div>
         </div>
       </section>
+
+      <UploadFeedback state={coverUpload} disabled={updateProfileMutation.isPending} />
+      <UploadFeedback state={avatarUpload} disabled={updateProfileMutation.isPending} />
 
       <section className="space-y-8 rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8">
         <div className="space-y-6">
@@ -192,10 +185,10 @@ export default function AdminProfile() {
               <div className="flex justify-end border-t border-border/50 pt-4">
                 <Button
                   type="submit"
-                  disabled={updateProfileMutation.isPending || uploadingField !== null}
+                  disabled={isBusy}
                   className="h-12 rounded-xl bg-primary px-8 font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-transform hover:scale-[1.02]"
                 >
-                  {updateProfileMutation.isPending ? (
+                  {uploading ? uploadLabel(progress) : updateProfileMutation.isPending ? (
                     <>
                       <div className="mr-2 h-4 w-4 animate-spin rounded-full border-b-2 border-white"></div>
                       Saving...

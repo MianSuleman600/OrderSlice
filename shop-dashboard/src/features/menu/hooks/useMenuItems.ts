@@ -46,6 +46,7 @@ export const useMenuItems = (categoryId?: string) => {
         name: data.name,
         description: data.description ?? null,
         imageUrl: data.imageUrl ?? null,
+        imageAssetId: data.imageAssetId,
         hasVariants: data.hasVariants ?? false,
         sellingPrice: data.basePrice ?? 0,
         originalPrice: data.originalBasePrice ?? null,
@@ -100,7 +101,8 @@ export const useMenuItems = (categoryId?: string) => {
                 ...item,
                 name: data.name ?? item.name,
                 description: data.description ?? item.description,
-                imageUrl: data.imageUrl ?? item.imageUrl,
+                imageUrl: data.imageAssetId !== undefined ? data.imageUrl ?? null : item.imageUrl,
+                imageAssetId: data.imageAssetId === undefined ? item.imageAssetId : data.imageAssetId,
                 isActive: data.isActive ?? item.isActive,
                 hasVariants: data.hasVariants ?? item.hasVariants,
                 sellingPrice: data.basePrice ?? item.sellingPrice,
@@ -150,14 +152,6 @@ export const useMenuItems = (categoryId?: string) => {
     },
   });
 
-  // ─── UPLOAD IMAGE ─────────────────────────────────────────────────────────
-  const uploadImageMutation = useMutation({
-    mutationFn: (file: File) => itemService.uploadImage(file),
-    onError: (error: AxiosError<ApiErrorResponse>) => {
-      toast.error(error.message || 'Failed to upload image');
-    },
-  });
-
   return {
     items: items || [],
     isLoading: isLoading || isShopLoading,
@@ -165,10 +159,8 @@ export const useMenuItems = (categoryId?: string) => {
     createItem: createMutation.mutate,
     updateItem: updateMutation.mutate,
     deleteItem: deleteMutation.mutate,
-    uploadImage: uploadImageMutation.mutateAsync,
     isCreating: createMutation.isPending,
     isUpdating: updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
-    isUploadingImage: uploadImageMutation.isPending,
   };
 };

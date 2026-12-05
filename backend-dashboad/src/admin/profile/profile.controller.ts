@@ -16,3 +16,11 @@ export const updateProfile = async (req: Request, res: Response) => {
   const data = await profileService.updateProfile(req.user.id, parsed);
   res.status(200).json({ success: true, message: "Profile updated", data });
 };
+
+export const uploadProfileImage = (kind: "avatar" | "cover") => async (req: Request, res: Response) => {
+  if (!req.user?.id) throw new AppError("Missing authenticated user", 401);
+  if (!req.file) throw new AppError("No file uploaded. Send a file under the key 'file'.", 400);
+
+  const data = await profileService.uploadProfileImage(req.user.id, kind, req.file.buffer);
+  res.status(200).json({ success: true, data });
+};

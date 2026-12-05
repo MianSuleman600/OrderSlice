@@ -7,7 +7,7 @@ import { Edit2, Trash2, Eye, Calendar, Clock, Link as LinkIcon } from 'lucide-re
 import { getBannerStatus } from '@/src/features/banners/utils/targetingEngine';
 import { formatDate } from '@/src/features/banners/utils/dateHelpers';
 import { cn } from '@/lib/utils';
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 
 interface BannerCardProps {
   banner: Banner;
@@ -34,13 +34,8 @@ export function BannerCard({ banner, onEdit, onDelete, onPreview }: BannerCardPr
     >
       {/* IMAGE SECTION - 80% Height */}
       <div className="relative h-[80%] w-full overflow-hidden bg-zinc-900">
-        <Image
-          src={banner.imageUrl}
-          alt={banner.title}
-          fill
-          priority
-          className="object-cover z-0 transition-transform duration-700 ease-out group-hover:scale-105 opacity-70 group-hover:opacity-100"
-        />
+        <AppImage image={banner.image ?? banner.imageUrl} alt={banner.title} fill fallback="shop"
+            sizes="(min-width: 1280px) 420px, (min-width: 768px) 45vw, 92vw" />
         
         {/* CINEMATIC GRADIENT */}
         <div className="absolute inset-0 z-10 bg-linear-to-t from-black via-black/20 to-transparent pointer-events-none" />

@@ -1,6 +1,6 @@
 'use client';
 
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 import Link from 'next/link';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -47,9 +47,7 @@ export default function ProfileDropdown({ className = '' }: { className?: string
   const shopName = profile?.shopName || shop?.name;
   const displayName = shopName || 'Shop Owner';
   const displayEmail = user.email || '';
-  const avatarUrl =
-    profile?.logoUrl ||
-    `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}`;
+  const avatar = profile?.logo ?? profile?.logoUrl;
 
   return (
     <div className={`relative ${className}`} ref={ref}>
@@ -60,14 +58,7 @@ export default function ProfileDropdown({ className = '' }: { className?: string
         aria-expanded={isOpen}
       >
         <div className="relative h-8 w-8 sm:h-9 sm:w-9 overflow-hidden rounded-full border border-border shadow-sm transition-transform group-hover:scale-105">
-          <Image
-            src={avatarUrl}
-            alt="profile"
-            fill
-            className="object-cover"
-            sizes="32px"
-            priority
-          />
+          <AppImage image={avatar} alt="" sizes="36px" fill fallback="avatar" />
         </div>
 
         <div className="hidden min-w-0 text-left sm:block">

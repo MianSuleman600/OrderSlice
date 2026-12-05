@@ -31,11 +31,9 @@ export default function CategoryItemsPage() {
     createItem,
     updateItem,
     deleteItem,
-    uploadImage,
     isCreating,
     isUpdating,
     isDeleting,
-    isUploadingImage,
   } = useMenuItems(categoryId);
 
   const [formDialogOpen, setFormDialogOpen] = useState(false);
@@ -172,9 +170,7 @@ export default function CategoryItemsPage() {
         categories={categories}
         item={selectedItem}
         onSubmit={handleFormSubmit}
-        onUploadImage={uploadImage}
         isSubmitting={isCreating || isUpdating || isSyncingMenuItemRecipes}
-        isUploadingImage={isUploadingImage}
       />
 
       <DeleteItemDialog

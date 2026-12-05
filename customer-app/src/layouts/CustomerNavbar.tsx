@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage, type ImageData } from '@/src/components/media/AppImage';
+
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -254,7 +256,7 @@ function CartDropdown({ onClose }: { onClose: () => void }) {
 // ─── User Dropdown ────────────────────────────────────────────────────────────
 
 function UserMenu({ user, onLogout, isLoggingOut, onClose }: {
-  user: { fullName?: string | null; email?: string | null; avatarUrl?: string | null } | null;
+  user: { fullName?: string | null; email?: string | null; avatarUrl?: string | null; avatar?: ImageData } | null;
   onLogout: () => void;
   isLoggingOut: boolean;
   onClose: () => void;
@@ -289,8 +291,8 @@ function UserMenu({ user, onLogout, isLoggingOut, onClose }: {
       {/* User Info */}
       <div className="border-b border-border/40 px-4 py-3">
         <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-[14px] font-black text-primary">
-          {user?.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" />
+          {(user?.avatar?.src || user?.avatarUrl) ? (
+            <AppImage image={user.avatar ?? user.avatarUrl} alt="" sizes="36px" aspectRatio="1/1" fallback="avatar" />
           ) : (
             user?.fullName?.charAt(0)?.toUpperCase() ?? '?'
           )}
@@ -688,8 +690,8 @@ export default function CustomerNavbar() {
                   )}
                 >
                   <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-[10px] font-black text-primary">
-                    {user?.avatarUrl ? (
-                      <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" />
+                    {(user?.avatar?.src || user?.avatarUrl) ? (
+                      <AppImage image={user.avatar ?? user.avatarUrl} alt="" sizes="24px" aspectRatio="1/1" fallback="avatar" />
                     ) : (
                       user?.fullName?.charAt(0)?.toUpperCase() ?? <User className="h-3.5 w-3.5" />
                     )}

@@ -1,17 +1,25 @@
-import { DealsRepository } from "./deals.repository.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
+import { lockMediaTarget, resolveMediaChange, scheduleRelease } from "../Upload/media.attach.js";
+import { withImage } from "../Upload/media.view.js";
+import { invalidateCache } from "../../middleware/responseCache.js";
+import { DealsRepository, dealInclude } from "./deals.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { prisma } from "../../config/prisma.js";
 import type { CreateDealDTO, UpdateDealDTO } from "./deals.schema.js";
 
+function describeDeal(deal: Prisma.DealGetPayload<{ include: typeof dealInclude }>) {
+  return withImage({ ...deal, items: deal.items.map(item => ({ ...item, menuItem: withImage(item.menuItem) })) });
+}
+
 export const DealsService = {
   async listDeals(shopId: string) {
-    return DealsRepository.findManyByShop(shopId);
+    return (await DealsRepository.findManyByShop(shopId)).map(describeDeal);
   },
 
   async getDeal(dealId: string, shopId: string) {
     const deal = await DealsRepository.findByIdAndShop(dealId, shopId);
     if (!deal) throw new AppError("Deal not found", 404);
-    return deal;
+    return describeDeal(deal);
   },
 
   /**
@@ -47,24 +55,29 @@ export const DealsService = {
   },
 
   async createDeal(shopId: string, data: CreateDealDTO) {
-    const { items, ...dealData } = data;
+    const { items, imageUrl, imageAssetId, ...dealData } = data;
     await this.assertItemsBelongToShop(shopId, items);
     this.assertDealPricing(dealData.dealPrice, items);
-    return DealsRepository.create(shopId, {
-      title: dealData.title,
-      description: dealData.description ?? null,
-      imageUrl: dealData.imageUrl ?? null,
-      dealPrice: dealData.dealPrice,
-      isActive: dealData.isActive,
-      items: {
-        create: items.map((item) => ({
-          menuItemId: item.menuItemId,
-          variantId: item.variantId ?? null,
-          locked: item.locked,
-          quantity: item.quantity,
-        })),
-      },
+    const deal = await prisma.$transaction(async tx => {
+      const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["deals"] }, { imageUrl, imageAssetId });
+      return DealsRepository.create(shopId, {
+        title: dealData.title,
+        description: dealData.description ?? null,
+        ...media.fields,
+        dealPrice: dealData.dealPrice,
+        isActive: dealData.isActive,
+        items: {
+          create: items.map((item) => ({
+            menuItemId: item.menuItemId,
+            variantId: item.variantId ?? null,
+            locked: item.locked,
+            quantity: item.quantity,
+          })),
+        },
+      }, tx);
     });
+    void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
+    return describeDeal(deal);
   },
 
   /**
@@ -84,10 +97,7 @@ export const DealsService = {
   },
 
   async updateDeal(dealId: string, shopId: string, data: UpdateDealDTO) {
-    const existing = await DealsRepository.findByIdAndShop(dealId, shopId);
-    if (!existing) throw new AppError("Deal not found", 404);
-
-    const { items, ...dealData } = data;
+    const { items, imageUrl, imageAssetId, ...dealData } = data;
 
     if (items) {
       await this.assertItemsBelongToShop(shopId, items);
@@ -95,14 +105,19 @@ export const DealsService = {
 
     // Replace items + update deal atomically so a partial failure can never
     // leave the deal with zero items.
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async tx => {
+      if (imageAssetId !== undefined || imageUrl !== undefined) await lockMediaTarget(tx, `deal:${dealId}`);
+      const existing = await DealsRepository.findByIdAndShop(dealId, shopId, tx);
+      if (!existing) throw new AppError("Deal not found", 404);
+      const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["deals"] }, { imageUrl, imageAssetId }, existing);
       if (items) {
         await tx.dealItem.deleteMany({ where: { dealId } });
       }
-      return tx.deal.update({
-        where: { id: dealId },
+      const deal = await tx.deal.update({
+        where: { id: dealId, shopId },
         data: {
           ...dealData,
+          ...media.fields,
           ...(items
             ? {
                 items: {
@@ -116,35 +131,26 @@ export const DealsService = {
               }
             : {}),
         },
-        include: {
-          items: {
-            include: {
-              menuItem: { select: { id: true, name: true, sellingPrice: true, imageUrl: true } },
-              variant: { select: { id: true, sizeName: true, sellingPrice: true } },
-            },
-          },
-        },
+        include: dealInclude,
       });
+      return { deal: describeDeal(deal), released: media.released };
     });
+    await scheduleRelease(result.released);
+    void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
+    return result.deal;
   },
 
   async deleteDeal(dealId: string, shopId: string) {
-    const existing = await DealsRepository.findByIdAndShop(dealId, shopId);
-    if (!existing) throw new AppError("Deal not found", 404);
-    await DealsRepository.delete(dealId);
+    const deal = await DealsRepository.delete(dealId, shopId).catch(error => {
+      if (error?.code === "P2025") throw new AppError("Deal not found", 404);
+      throw error;
+    });
+    await scheduleRelease(deal.imageAssetId);
+    void invalidateCache("http-cache:/api/v1/customer/shops/" + shopId + "*");
   },
 
   async getActiveDealsByShop(shopId: string) {
-    return prisma.deal.findMany({
-      where: { shopId, isActive: true },
-      include: {
-        items: {
-          include: {
-            menuItem: { select: { id: true, name: true, sellingPrice: true, imageUrl: true } },
-            variant: { select: { id: true, sizeName: true, sellingPrice: true } },
-          },
-        },
-      },
-    });
+    const deals = await prisma.deal.findMany({ where: { shopId, isActive: true }, include: dealInclude });
+    return deals.map(describeDeal);
   },
 };

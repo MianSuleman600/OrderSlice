@@ -2,6 +2,9 @@
 //
 // Business logic layer — delegates DB access to the repository.
 
+import { lockMediaTarget, resolveMediaChange, scheduleRelease } from "../../Upload/media.attach.js";
+import { withImage } from "../../Upload/media.view.js";
+import { invalidateCache } from "../../../middleware/responseCache.js";
 import { prisma } from "../../../config/prisma.js";
 import { CategoryRepository } from "./category.repository.js";
 import { AppError } from "../../../utils/AppError.js";
@@ -17,20 +20,24 @@ export async function createCategory(shopId: string, data: CreateCategoryDTO) {
   const existing = await CategoryRepository.findByShopAndName(shopId, data.name);
   if (existing) throw new AppError("This category already exists", 409);
 
-  return prisma.$transaction(async (tx) => {
+  const category = await prisma.$transaction(async (tx) => {
     const currentCount = await tx.category.count({ where: { shopId } });
     await QuotaService.assertWithinQuota(shopId, "categories", currentCount, tx);
 
+    const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["categories"] }, data);
     return tx.category.create({
+      include: { imageAsset: true },
       data: {
         shopId,
         name:        data.name,
         description: data.description ?? null,
-        imageUrl:    data.imageUrl    ?? null,
+        ...media.fields,
         isActive:    data.isActive    ?? true,
       },
     });
   });
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
+  return withImage(category);
 }
 
 // ── Update ─────────────────────────────────────────────────────────────────────
@@ -40,14 +47,22 @@ export async function updateCategory(
   categoryId: string,
   data:       UpdateCategoryDTO,
 ) {
-  const result = await CategoryRepository.updateByShop(shopId, categoryId, {
-    ...(data.name        !== undefined && { name:        data.name        }),
-    ...(data.description !== undefined && { description: data.description }),
-    ...(data.imageUrl    !== undefined && { imageUrl:    data.imageUrl    }),
-    ...(data.isActive    !== undefined && { isActive:    data.isActive    }),
+  const released = await prisma.$transaction(async tx => {
+    if (data.imageAssetId !== undefined || data.imageUrl !== undefined) await lockMediaTarget(tx, `category:${categoryId}`);
+    const current = await CategoryRepository.findById(shopId, categoryId, tx);
+    if (!current) throw new AppError("Category not found", 404);
+    const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["categories"] }, data, current);
+    const result = await CategoryRepository.updateByShop(shopId, categoryId, {
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.description !== undefined && { description: data.description }),
+      ...(data.isActive !== undefined && { isActive: data.isActive }),
+      ...media.fields,
+    }, tx);
+    if (result.count === 0) throw new AppError("Category not found", 404);
+    return media.released;
   });
-
-  if (result.count === 0) throw new AppError("Category not found", 404);
+  await scheduleRelease(released);
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
   return true;
 }
 
@@ -56,7 +71,7 @@ export async function updateCategory(
 export async function getCategory(shopId: string, categoryId: string) {
   const category = await CategoryRepository.findById(shopId, categoryId);
   if (!category) throw new AppError("Category not found", 404);
-  return category;
+  return withImage(category);
 }
 
 // ── Get all (cursor-paginated) ─────────────────────────────────────────────────
@@ -76,7 +91,7 @@ export async function getCategories(
   }
 
   return {
-    items:       categories,
+    items:       categories.map(withImage),
     nextCursor,
     hasNextPage: !!nextCursor,
   };

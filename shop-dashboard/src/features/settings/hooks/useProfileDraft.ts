@@ -5,6 +5,8 @@ export type ProfileDraft = {
   shopName: string;
   logoUrl: string;
   bannerUrl: string;
+  logoAssetId?: string;
+  bannerAssetId?: string;
   description: string;
   supportPhone: string;
   supportEmail: string;

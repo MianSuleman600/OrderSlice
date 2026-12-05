@@ -1,6 +1,6 @@
 'use client';
 
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 import { ChangeEvent, useId, useState } from 'react';
 import { ImageIcon, UploadCloud, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -55,7 +55,7 @@ export function ShopImageUpload({
   };
 
   const previewClass =
-    aspect === 'logo' ? 'h-24 w-24 rounded-full object-cover' : 'h-36 w-full rounded-lg object-cover';
+    aspect === 'logo' ? 'relative h-24 w-24 shrink-0 overflow-hidden rounded-full' : 'relative h-36 w-full overflow-hidden rounded-lg';
 
   return (
     <div className="space-y-2">
@@ -76,13 +76,9 @@ export function ShopImageUpload({
         )}
       >
         {value ? (
-          <Image
-            src={value}
-            alt={label}
-            width={aspect === 'logo' ? 96 : 1200}
-            height={aspect === 'logo' ? 96 : 360}
-            className={previewClass}
-          />
+          <div className={previewClass}>
+            <AppImage image={value} alt={label} fill sizes={aspect === "logo" ? "96px" : "92vw"} fallback="shop" />
+          </div>
         ) : (
           <div
             className={cn(

@@ -3,8 +3,9 @@ import { z } from "zod";
 import { prisma } from "../../config/prisma.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { AppError } from "../../utils/AppError.js";
-import { uploadMiddleware } from "../../utils/multer.js";
-import { uploadImage } from "../../features/Upload/upload.service.js";
+import { uploadSingleImage } from "../../utils/multer.js";
+import { assertUnchangedImageUrl, legacyImageUrlField, mediaAssetIdField } from "../../features/Upload/media.attach.js";
+import { updateCustomerAvatar, updateCustomerProfile } from "./users.service.js";
 
 const router = Router();
 
@@ -103,6 +104,9 @@ router.get(
 const profileSchema = z.object({
   fullName: z.string().min(1).max(100).optional(),
   phone: z.string().min(1).max(20).optional(),
+  imageAssetId: mediaAssetIdField,
+  imageUrl: legacyImageUrlField,
+  avatarUrl: legacyImageUrlField,
 });
 
 router.patch(
@@ -111,14 +115,7 @@ router.patch(
     const userId = req.user!.id;
     const body = profileSchema.parse(req.body);
 
-    const updated = await prisma.profile.update({
-      where: { userId },
-      data: {
-        ...(body.fullName !== undefined && { fullName: body.fullName }),
-        ...(body.phone !== undefined && { phone: body.phone }),
-      },
-      select: { fullName: true, phone: true, avatarUrl: true },
-    });
+    const updated = await updateCustomerProfile(userId, req.user?.customerId, body);
 
     res.json({ success: true, data: updated });
   })
@@ -126,21 +123,22 @@ router.patch(
 
 router.post(
   "/profile/avatar",
-  uploadMiddleware.single("file"),
+  uploadSingleImage,
   asyncHandler(async (req, res) => {
     const userId = req.user!.id;
 
-    if (!req.file) {
-      throw new AppError("No file uploaded", 400);
+    const body = profileSchema.pick({ imageAssetId: true, imageUrl: true, avatarUrl: true }).parse(req.body ?? {});
+    if (req.file) {
+      assertUnchangedImageUrl(body.imageUrl);
+      assertUnchangedImageUrl(body.avatarUrl);
+      if (body.imageAssetId !== undefined) throw new AppError("Provide either a file or an asset ID.", 400);
+    } else if (body.imageAssetId === undefined && body.imageUrl === undefined && body.avatarUrl === undefined) {
+      throw new AppError("No file or asset ID provided", 400);
     }
-
-    const { url } = await uploadImage("general", req.file);
-
-    const updated = await prisma.profile.update({
-      where: { userId },
-      data: { avatarUrl: url },
-      select: { avatarUrl: true },
-    });
+    const customerId = getCustomerId(req);
+    const updated = req.file
+      ? await updateCustomerAvatar(userId, customerId, req.file.buffer)
+      : await updateCustomerProfile(userId, customerId, body);
 
     res.json({ success: true, data: updated });
   })

@@ -17,6 +17,8 @@ import customerLoyaltyRouter from "../features/loyalty/loyalty.route.js";
 import customerReviewsRouter from "../features/reviews/reviews.route.js";
 import customerCommentsRouter from "./comments/comments.route.js";
 
+import { customerMediaReports } from "../features/Upload/mediaReports.route.js";
+
 const router = Router();
 
 // ── PUBLIC routes (no auth) ────────────────────────────────────────────────
@@ -25,6 +27,7 @@ router.use(customerShopRouter);
 // ── AUTHENTICATED routes (customer role + verified email) ──────────────────
 const authMiddleware = [authenticate, requireRole("customer"), requireVerifiedCustomer];
 
+router.use("/media-reports", ...authMiddleware, customerMediaReports);
 router.use("/cart", ...authMiddleware, customerCartRouter);
 router.use("/orders", ...authMiddleware, customerOrderRouter);
 router.use("/payments", ...authMiddleware, customerPaymentRouter);

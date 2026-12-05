@@ -15,8 +15,11 @@ import shopsRouter from "./shops/shops.route.js";
 import supportRouter from "./support/support.route.js";
 import { adminRouter as paymentAdminRouter } from "../features/payments/payment.route.js";
 
+import { adminMediaReports } from "../features/Upload/mediaReports.route.js";
+
 const router = Router();
 
+router.use(adminMediaReports);
 router.use(overviewRouter);
 router.use(alertsRouter);
 router.use(auditRouter);

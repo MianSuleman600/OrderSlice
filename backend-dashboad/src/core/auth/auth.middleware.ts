@@ -2,27 +2,13 @@
 
 
 import type { Request, Response, NextFunction } from "express";
-import { supabaseAdmin }    from "../../config/supabaseClient.js";
 import { prisma }           from "../../config/prisma.js";
 import { AppError }         from "../../utils/AppError.js";
 import { auditLog }         from "./auth.audit.js";
-import { findUserByIdentity } from "./auth.identity.js";
-import type { AuthUser, UserRole } from "./auth.types.js";
+import { ACCESS_COOKIE_BY_ROLE, findCustomerAccess, resolveAccessPrincipal } from "./auth.principal.js";
+import type { UserRole } from "./auth.types.js";
 
-// =============================================================================
-// CONSTANTS & TYPE GUARDS
-// =============================================================================
-
-const VALID_ROLES = new Set<string>(["admin", "owner", "customer"]);
-const ACCESS_COOKIE_BY_ROLE: Record<UserRole, string> = {
-  admin: "admin_access_token",
-  owner: "owner_access_token",
-  customer: "customer_access_token",
-};
-
-function isUserRole(value: unknown): value is UserRole {
-  return typeof value === "string" && VALID_ROLES.has(value);
-}
+const authenticatedRequests = new WeakSet<Request>();
 
 function inferExpectedRoleFromRequest(req: Request): UserRole {
   const url = (req.originalUrl ?? req.url ?? "").toLowerCase();
@@ -77,6 +63,7 @@ export async function authenticate(
 ): Promise<void> {
   try {
     const expectedRole = inferExpectedRoleFromRequest(req);
+    if (authenticatedRequests.has(req) && req.user?.role === expectedRole) return next();
 
     // ── 1. Extract access token from cookie ───────────────────────────────────
     const token = resolveAccessToken(req, expectedRole);
@@ -84,118 +71,13 @@ export async function authenticate(
       return next(new AppError("Unauthorized — please sign in to continue", 401));
     }
 
-    // ── 2. Validate token with Supabase ───────────────────────────────────────
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    if (error || !data.user) {
-      return next(new AppError("Session expired — please sign in again", 401));
-    }
-
-    const { user } = data;
-
-    // ── 3. Validate role from JWT metadata ────────────────────────────────────
-    const metaRole: unknown = user.user_metadata?.role;
-    if (!isUserRole(metaRole)) {
-      console.error(
-        `[AUTH] Invalid role in JWT uid=${user.id} metaRole=${String(metaRole)}`,
-      );
-      return next(new AppError("Account has no valid role assigned — contact support", 401));
-    }
-
-    const userRole: UserRole = metaRole;
-
-    if (userRole !== expectedRole) {
-      return next(new AppError("Session role mismatch â€” please sign in again", 401));
-    }
-
-    // ── 4. Resolve internal User via Identity ─────────────────────────────────
-    // After Identity refactoring, User.id !== supabaseUid. Lookup by identity
-    // first, then fall back to backward-compatible direct find.
-    const supabaseId = user.id;
-    let internalUser = await findUserByIdentity("supabase", supabaseId);
-
-    if (!internalUser) {
-      // Backward compat: old records where User.id === supabaseUid
-      const oldUser = await prisma.user.findUnique({
-        where: { id: supabaseId },
-        select: { id: true, email: true, role: true },
-      });
-      if (oldUser) {
-        internalUser = oldUser;
-        try {
-          await prisma.userIdentity.create({
-            data: {
-              provider: "supabase",
-              providerUserId: supabaseId,
-              userId: oldUser.id,
-              email: oldUser.email,
-            },
-          });
-        } catch {
-          // ignore duplicate key race
-        }
-      }
-    }
-
-    if (!internalUser) {
-      return next(new AppError("User record not found", 401));
-    }
-
-    if (String(internalUser.role) !== userRole) {
-      console.error(
-        `[AUTH] Role mismatch uid=${supabaseId} jwt=${userRole} db=${internalUser.role}`,
-      );
-      auditLog("auth.role.mismatch", {
-        userId:    internalUser.id,
-        ipAddress: req.clientIp,
-        userAgent: req.headers["user-agent"] as string | undefined,
-        metadata:  { jwtRole: userRole, dbRole: String(internalUser.role) },
-      });
-      return next(new AppError("Account integrity error — please contact support", 403));
-    }
-
-    // ── 5. Build AuthUser from internal User + JWT metadata ─────────────────
-    const authUser: AuthUser = {
-      id:            internalUser.id,
-      email:         internalUser.email,
-      role:          internalUser.role as UserRole,
-      fullName:      (user.user_metadata?.fullName as string | undefined) ?? null,
-      emailVerified: !!user.email_confirmed_at,
-    };
-
-    if (userRole === "owner") {
-      let shopId = user.user_metadata?.shopId as string | undefined;
-      let shopName = user.user_metadata?.shopName as string | undefined;
-
-      if (!shopId) {
-        const ownerProfile = await prisma.profile.findUnique({
-          where: { userId: internalUser.id },
-          include: {
-            shops: {
-              where: { status: "active" },
-              select: { id: true, profile: { select: { shopName: true } } },
-            },
-          },
-        });
-
-        if (ownerProfile?.shops) {
-          shopId = ownerProfile.shops.id;
-          shopName = ownerProfile.shops.profile?.shopName ?? shopName;
-        }
-      }
-
-      if (shopId) {
-        authUser.shopId = shopId;
-        req.shopContext = shopId;
-      }
-      if (shopName) authUser.shopName = shopName;
-    }
-
-    if (userRole === "customer") {
-      const customerId = user.user_metadata?.customerId as string | undefined;
-      if (customerId) authUser.customerId = customerId;
-    }
-
-    req.user = authUser;
+    const user = await resolveAccessPrincipal(token, expectedRole, {
+      ipAddress: req.clientIp,
+      userAgent: req.headers["user-agent"],
+    });
+    req.user = user;
+    if (user.shopId) req.shopContext = user.shopId;
+    authenticatedRequests.add(req);
     next();
   } catch (err) {
     next(err);
@@ -241,7 +123,7 @@ export function requireRole(...roles: UserRole[]) {
 // requireShop
 //
 // Sync — zero DB calls.
-// Confirms req.user.shopId is present (set from JWT metadata by authenticate).
+// Confirms the principal resolved an active shop from the owner's database profile.
 // Admins bypass — they operate via explicit :shopId route params.
 //
 // Usage: any owner-scoped route that does NOT need to verify active status.
@@ -400,18 +282,10 @@ export async function requireVerifiedCustomer(
       );
     }
 
-    const userId: string = req.user.id;
-
-    const profile = await prisma.profile.findUnique({
-      where:   { userId },
-      include: { customer: { select: { id: true, status: true } } },
-    });
-
-    if (!profile?.customer) {
+    const customer = await findCustomerAccess(req.user.id);
+    if (!customer) {
       return next(new AppError("Customer record not found", 404));
     }
-
-    const { customer } = profile;
 
     if (customer.status === "banned") {
       return next(

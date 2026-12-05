@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -35,6 +37,7 @@ interface SelectedItem {
   title: string;
   message: string;
   imageUrl: string | null;
+  imageAssetId?: string | null;
   deepLink: string;
 }
 
@@ -100,7 +103,7 @@ export default function SendNotificationPage() {
       const res = await notificationsService.sendToCustomers({
         title: selected.title,
         message: customMessage.trim() || selected.message,
-        imageUrl: selected.imageUrl || undefined,
+        imageAssetId: selected.imageAssetId ?? undefined,
         deepLink: selected.deepLink || undefined,
       });
       setResult(res);
@@ -196,6 +199,7 @@ export default function SendNotificationPage() {
                             title: item.name,
                             message: getDefaultMessage(item),
                             imageUrl: item.imageUrl,
+                            imageAssetId: item.imageAssetId,
                             deepLink: slug ? `/shop/${slug}?item=${item.id}` : `/shop/${shop?.id}?item=${item.id}`,
                           })}
                         />
@@ -231,6 +235,7 @@ export default function SendNotificationPage() {
                       title: deal.title,
                       message: getDefaultMessage(deal),
                       imageUrl: deal.imageUrl,
+                      imageAssetId: deal.imageAssetId,
                       deepLink: slug ? `/shop/${slug}?deal=${deal.id}` : `/shop/${shop?.id}?deal=${deal.id}`,
                     })}
                   />
@@ -263,6 +268,7 @@ export default function SendNotificationPage() {
                       title: banner.title,
                       message: banner.subtitle || `Check out our latest promotion!`,
                       imageUrl: banner.imageUrl,
+                      imageAssetId: banner.imageAssetId,
                       deepLink: slug ? `/shop/${slug}` : `/shop/${shop?.id}`,
                     })}
                   />
@@ -289,12 +295,9 @@ export default function SendNotificationPage() {
                 <CardContent className="space-y-4">
                   <div className="flex items-start gap-3 rounded-xl border bg-muted/20 p-3">
                     {selected.imageUrl ? (
-                      <img
-                        src={selected.imageUrl}
-                        alt=""
-                        className="h-16 w-16 shrink-0 rounded-lg object-cover"
-                        onError={e => { (e.target as HTMLImageElement).src = ''; }}
-                      />
+                      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg">
+                        <AppImage image={selected.imageUrl} alt="" sizes="64px" fill />
+                      </div>
                     ) : (
                       <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-muted">
                         <Package className="h-6 w-6 text-muted-foreground/40" />
@@ -403,8 +406,9 @@ export default function SendNotificationPage() {
             <CardContent className="space-y-4">
               <div className="flex items-start gap-3 rounded-xl border bg-muted/20 p-3">
                 {selected.imageUrl ? (
-                  <img src={selected.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover"
-                    onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                  <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg">
+                    <AppImage image={selected.imageUrl} alt="" sizes="56px" fill />
+                  </div>
                 ) : (
                   <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-muted">
                     <Package className="h-5 w-5 text-muted-foreground/40" />
@@ -484,12 +488,9 @@ function ItemCard({
       )}
     >
       {imageUrl ? (
-        <img
-          src={imageUrl}
-          alt=""
-          className="h-12 w-12 shrink-0 rounded-lg object-cover"
-          onError={e => { (e.target as HTMLImageElement).src = ''; }}
-        />
+        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg">
+          <AppImage image={imageUrl} alt="" sizes="48px" fill />
+        </div>
       ) : (
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted">
           <Package className="h-5 w-5 text-muted-foreground/40" />

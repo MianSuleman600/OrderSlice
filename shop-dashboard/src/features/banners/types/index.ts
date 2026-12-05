@@ -1,3 +1,5 @@
+import type { ImageData } from '@/src/components/media/AppImage';
+
 // src/features/banners/types/index.ts
 
 export interface Banner {
@@ -6,6 +8,8 @@ export interface Banner {
   title: string;
   subtitle?: string;
   imageUrl: string;
+  image?: ImageData;
+  imageAssetId?: string | null;
   
   linkType: BannerLinkType;
   linkId?: string;

@@ -127,7 +127,7 @@ export function setupExpress(app: Express): void {
   // ── Raw body capture for webhook verification ─────────────────────────────
   app.use(
     express.json({
-      limit: "10mb",
+      limit: "1mb",
       verify: (req: any, _res, buf) => {
         if (req.path.startsWith("/api/v1/webhooks")) {
           req.rawBody = buf.toString();

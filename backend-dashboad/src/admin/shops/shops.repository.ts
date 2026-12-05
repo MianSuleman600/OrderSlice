@@ -1,4 +1,6 @@
 import { prisma } from "../../config/prisma.js";
+import type { ShopStatus } from "../../../generated/prisma/client.js";
+import { releaseClosedShopMedia, restoreShopMedia } from "../../features/Upload/media.lifecycle.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 
 const shopWithOwnerInclude = {
@@ -54,11 +56,12 @@ export const AdminShopsRepository = {
     });
   },
 
-  async updateStatus(shopId: string, status: string) {
-    return prisma.shop.update({
-      where:   { id: shopId },
-      data:    { status: status as any },
-      include: shopWithOwnerInclude,
+  async updateStatus(shopId: string, status: ShopStatus) {
+    return prisma.$transaction(async tx => {
+      const shop = await tx.shop.update({ where: { id: shopId }, data: { status }, include: shopWithOwnerInclude });
+      if (status === "closed") await releaseClosedShopMedia(tx, [shopId]);
+      else if (status === "active") await restoreShopMedia(tx, [shopId]);
+      return shop;
     });
   },
 
@@ -73,10 +76,13 @@ export const AdminShopsRepository = {
     });
   },
 
-  async bulkUpdateStatus(shopIds: string[], status: string) {
-    return prisma.shop.updateMany({
-      where: { id: { in: shopIds } },
-      data:  { status: status as any },
+  async bulkUpdateStatus(shopIds: string[], status: ShopStatus) {
+    return prisma.$transaction(async tx => {
+      const shops = await tx.shop.updateManyAndReturn({ where: { id: { in: shopIds } }, data: { status }, select: { id: true } });
+      const affectedIds = shops.map(shop => shop.id);
+      if (status === "closed") await releaseClosedShopMedia(tx, affectedIds);
+      else if (status === "active") await restoreShopMedia(tx, affectedIds);
+      return { count: affectedIds.length };
     });
   },
 

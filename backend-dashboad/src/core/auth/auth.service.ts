@@ -20,11 +20,13 @@
 // └─────────────────────────────────────────────────────────────────────────┘
 
 import { supabase, supabaseAdmin } from "../../config/supabaseClient.js";
+import { describeImage } from "../../features/Upload/media.view.js";
 import { prisma }                   from "../../config/prisma.js";
 import { AppError }                 from "../../utils/AppError.js";
 import { QuotaService }             from "../../services/quota.service.js";
 import { auditLog }                 from "./auth.audit.js";
 import { findUserByIdentity, createIdentity, findOrCreateUser } from "./auth.identity.js";
+import { findSupabaseAccount } from "./auth.principal.js";
 import type { AuthError }           from "@supabase/supabase-js";
 import type {
   UserRole,
@@ -441,107 +443,6 @@ function syncUserMetadata(
     });
 }
 
-/**
- * Recreate a user's Prisma records from Supabase metadata.
- * Handles the case where Prisma DB was reset but Supabase Auth users still exist.
- * Now uses UserIdentity lookup — internal User.id is never the Supabase UID.
- */
-async function syncUserFromSupabase(
-  supabaseUser: { id: string; email?: string | null; user_metadata?: Record<string, unknown> | null },
-  role: UserRole,
-): Promise<{ internalUserId: string }> {
-  const metadata = supabaseUser.user_metadata ?? {};
-  const email = supabaseUser.email ?? "";
-  const fullName = (metadata.fullName as string) ?? null;
-  const shopName = (metadata.shopName as string) ?? null;
-
-  console.info(`[AUTH] Recreating missing Prisma records for uid=${supabaseUser.id} role=${role}`);
-
-  // Find or create internal user via identity
-  const internalUser = await findOrCreateUser("supabase", supabaseUser.id, email, role);
-
-  // Check if profile already exists (e.g. partial recovery)
-  let existingProfile: { id: string; customer?: { id: string } | null; shops?: { id: string } | null } | null = null;
-
-  if (role === "customer") {
-    existingProfile = await prisma.profile.findUnique({
-      where:   { userId: internalUser.id },
-      include: { customer: { select: { id: true } } },
-    });
-  } else if (role === "owner") {
-    existingProfile = await prisma.profile.findUnique({
-      where:   { userId: internalUser.id },
-      include: { shops: { select: { id: true } } },
-    });
-  } else {
-    existingProfile = await prisma.profile.findUnique({
-      where: { userId: internalUser.id },
-    });
-  }
-
-  if (existingProfile) {
-    return { internalUserId: internalUser.id };
-  }
-
-  if (role === "admin") {
-    await prisma.profile.create({
-      data: { userId: internalUser.id, fullName },
-    });
-    return { internalUserId: internalUser.id };
-  }
-
-  if (role === "owner") {
-    const shopSlug = await generateUniqueShopSlug(shopName ?? "restaurant");
-
-    await prisma.$transaction(async (tx) => {
-      const profile = await tx.profile.create({
-        data: { userId: internalUser.id, fullName },
-      });
-
-      const shop = await tx.shop.create({
-        data: { ownerId: profile.id, status: "active" },
-      });
-
-      await tx.subscription.create({
-        data: {
-          shopId:   shop.id,
-          planId: "monthly",
-          status:   "active",
-        },
-      });
-
-      await tx.shopProfile.create({
-        data: {
-          shopId:       shop.id,
-          shopName:     shopName ?? email,
-          slug:         shopSlug,
-          supportEmail: email,
-        },
-      });
-
-      await tx.shopSettings.create({
-        data: { shopId: shop.id, timezone: DEFAULT_OWNER_TIMEZONE },
-      });
-    });
-
-    syncUserMetadata(supabaseUser.id, metadata as Record<string, unknown>, {});
-    return { internalUserId: internalUser.id };
-  }
-
-  if (role === "customer") {
-    await prisma.profile.create({
-      data: {
-        userId: internalUser.id,
-        fullName,
-        customer: { create: { status: "active", verifiedAt: new Date() } },
-      },
-    });
-    return { internalUserId: internalUser.id };
-  }
-
-  return { internalUserId: internalUser.id };
-}
-
 // =============================================================================
 // LOGIN
 //
@@ -614,23 +515,24 @@ export async function login(
 
   const { user } = session;
 
-  // ── Identity-based user resolution ─────────────────────────────────────────
-  const internalUser = await findOrCreateUser("supabase", user.id, user.email ?? data.email, role);
-
-  const metaRole = user.user_metadata?.role as string | undefined;
-  if (metaRole !== role) {
+  let internalUser = await findSupabaseAccount(user.id, role);
+  // Password sign-in may recover a customer. Staff accounts are provisioned separately.
+  if (!internalUser && role === "customer" && user.email_confirmed_at &&
+      user.user_metadata?.role === "customer") {
+    const recovered = await findOrCreateUser("supabase", user.id, user.email ?? data.email, "customer");
+    if (recovered.isNew && recovered.role === "customer") {
+      await prisma.profile.create({
+        data: {
+          userId: recovered.id,
+          fullName: typeof user.user_metadata?.fullName === "string" ? user.user_metadata.fullName : null,
+          customer: { create: { status: "active", verifiedAt: new Date(user.email_confirmed_at) } },
+        },
+      });
+    }
+    internalUser = recovered;
+  }
+  if (!internalUser || internalUser.role !== role) {
     throw new AppError("Invalid credentials", 403);
-  }
-  if (!internalUser.isNew && internalUser.role !== role) {
-    console.error(
-      `[AUTH] login: DB role mismatch uid=${user.id} internalId=${internalUser.id} meta=${String(metaRole)} db=${internalUser.role}`,
-    );
-    throw new AppError("Account integrity error — please contact support", 403);
-  }
-
-  // ── Recovery: ensure full profile tree exists ──────────────────────────────
-  if (internalUser.isNew) {
-    await syncUserFromSupabase(user, role);
   }
 
   const authUser: AuthUser = {
@@ -1476,17 +1378,9 @@ export async function getAuthUser(
   if (error) throw parseSupabaseError(error, "token");
   if (!data.user) throw new AppError("Unauthorized", 401);
 
-  // Resolve internal user via identity (backward compat: direct ID lookup)
-  const internalUser = await findUserByIdentity("supabase", data.user.id)
-    ?? await prisma.user.findUnique({
-      where: { id: data.user.id },
-      select: { id: true, email: true, role: true },
-    });
-
+  const internalUser = await findSupabaseAccount(data.user.id, role);
   if (!internalUser) throw new AppError("User not found", 404);
-
-  const metaRole = data.user.user_metadata?.role as string | undefined;
-  if (metaRole !== role || internalUser.role !== role) {
+  if (internalUser.role !== role) {
     throw new AppError("Account integrity error — please contact support", 403);
   }
 
@@ -1499,24 +1393,9 @@ export async function getAuthUser(
   };
 
   if (role === "owner") {
-    const metaShopId   = data.user.user_metadata?.shopId   as string | undefined;
-    const metaShopName = data.user.user_metadata?.shopName as string | undefined;
-
-    if (metaShopId) {
-      authUser.shopId = metaShopId;
-      if (metaShopName) authUser.shopName = metaShopName;
-    } else {
-      // Cold path: metadata stale — resolve from DB and patch
-      const { shopId, shopName } = await resolveOwnerShop(internalUser.id);
-      authUser.shopId = shopId;
-      if (shopName) authUser.shopName = shopName;
-      syncUserMetadata(data.user.id, data.user.user_metadata ?? {}, {
-        shopId,
-        ...(shopName ? { shopName } : {}),
-      });
-    }
-
-    const shopId = authUser.shopId!;
+    const { shopId, shopName } = await resolveOwnerShop(internalUser.id);
+    authUser.shopId = shopId;
+    if (shopName) authUser.shopName = shopName;
     try {
       const plan = await QuotaService.getEffectivePlan(shopId);
       authUser.planFeatures = {
@@ -1545,10 +1424,12 @@ export async function getAuthUser(
     // Fetch profile data (avatarUrl, phone) from the DB
     const profile = await prisma.profile.findUnique({
       where: { userId: internalUser.id },
-      select: { avatarUrl: true, phone: true },
+      select: { avatarUrl: true, avatarAssetId: true, avatarAsset: true, phone: true },
     });
     if (profile) {
       authUser.avatarUrl = profile.avatarUrl;
+      authUser.avatarAssetId = profile.avatarAssetId;
+      authUser.avatar = describeImage(profile.avatarUrl, profile.avatarAsset);
       authUser.phone = profile.phone;
     }
   }

@@ -1,5 +1,6 @@
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tag, ShoppingCart, ChevronDown, Check } from 'lucide-react';
@@ -55,6 +56,10 @@ export default function DealCard({ deal, shopId }: { deal: DealData; shopId: str
         Save Rs. {savings.toLocaleString()}
       </div>
 
+      {(deal.image?.src || deal.imageUrl) && (
+        <AppImage image={deal.image ?? deal.imageUrl} alt={deal.title} sizes="(min-width: 1024px) 360px, (min-width: 640px) 45vw, 85vw"
+          aspectRatio="4/3" className="mb-3 overflow-hidden rounded-xl" />
+      )}
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
           <h3 className="text-lg font-bold text-foreground">{deal.title}</h3>

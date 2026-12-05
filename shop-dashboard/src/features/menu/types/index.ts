@@ -1,3 +1,5 @@
+import type { ImageData } from '@/src/components/media/AppImage';
+
 import { InventoryUnit } from '@/src/features/inventory/types';
 
 export type MenuInventoryTrackingMode = 'manual' | 'linked_item' | 'recipe';
@@ -26,6 +28,8 @@ export interface Category {
   name: string;
   description?: string | null;
   imageUrl: string | null;
+  image?: ImageData;
+  imageAssetId?: string | null;
   isActive: boolean;
   sortOrder: number;
   itemCount: number;
@@ -82,6 +86,8 @@ export interface MenuItem {
   name: string;
   description?: string | null;
   imageUrl: string | null;
+  image?: ImageData;
+  imageAssetId?: string | null;
   hasVariants: boolean;
   sellingPrice: number;
   originalPrice: number | null;

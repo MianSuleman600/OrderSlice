@@ -28,6 +28,13 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY:         z.string().min(1, "SUPABASE_ANON_KEY is required"),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1, "SUPABASE_SERVICE_ROLE_KEY is required"),
 
+  // ── Media ─
+  MEDIA_PUBLIC_BASE_URL: z.preprocess(
+    value => typeof value === "string" ? value.trim() || undefined : value,
+    z.url({ protocol: /^https?$/ }).refine(value => !/[?#]/.test(value), "Media URLs cannot contain a query or fragment").optional(),
+  ),
+  SHOP_MEDIA_QUOTA_MB: z.coerce.number().int().positive().default(500),
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   JWT_SECRET: z.string().min(1).default("dev-secret-change-me"),
 
@@ -135,6 +142,11 @@ export const env = {
     url:            v.SUPABASE_URL,
     anonKey:        v.SUPABASE_ANON_KEY,
     serviceRoleKey: v.SUPABASE_SERVICE_ROLE_KEY,
+  },
+
+  media: {
+    publicBaseUrl: v.MEDIA_PUBLIC_BASE_URL,
+    shopQuotaBytes: v.SHOP_MEDIA_QUOTA_MB * 1024 * 1024,
   },
 
   auth: {

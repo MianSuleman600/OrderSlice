@@ -4,6 +4,7 @@
 // Business logic layer — delegates DB access to the repository.
 
 import { CustomerShopsRepository } from "./shops.repository.js";
+import { describeImage, withBranding, withImage } from "../../features/Upload/media.view.js";
 import { AppError } from "../../utils/AppError.js";
 
 class CustomerShopService {
@@ -39,7 +40,7 @@ class CustomerShopService {
       take: limit,
     });
 
-    return { shops, pagination: { limit, offset, total } };
+    return { shops: shops.map(shop => ({ ...shop, profile: shop.profile ? withBranding(shop.profile) : null })), pagination: { limit, offset, total } };
   }
 
   /**
@@ -58,6 +59,8 @@ class CustomerShopService {
       slug: profile.slug,
       logoUrl: profile.logoUrl,
       bannerUrl: profile.bannerUrl,
+      logo: describeImage(profile.logoUrl, profile.logoAsset),
+      banner: describeImage(profile.bannerUrl, profile.bannerAsset),
       supportPhone: profile.supportPhone,
       supportEmail: profile.supportEmail,
       city: profile.city,
@@ -86,7 +89,12 @@ class CustomerShopService {
       CustomerShopsRepository.findShopDeals(shopId),
     ]);
 
-    return { categories, deals };
+    return {
+      categories: categories.map(category => withImage({ ...category, menuItems: category.menuItems.map(withImage) })),
+      deals: deals.map(deal => withImage({
+        ...deal, items: deal.items.map(item => ({ ...item, menuItem: withImage(item.menuItem) })),
+      })),
+    };
   }
 
   /**
@@ -99,7 +107,7 @@ class CustomerShopService {
       throw new AppError("Shop not found", 404);
     }
 
-    return CustomerShopsRepository.findShopBanners(shopId, new Date());
+    return (await CustomerShopsRepository.findShopBanners(shopId, new Date())).map(withImage);
   }
 }
 

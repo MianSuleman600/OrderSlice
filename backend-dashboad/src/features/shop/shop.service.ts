@@ -2,6 +2,8 @@
 //
 // Business logic layer — delegates DB access to the repository.
 
+import { lockMediaTarget, resolveMediaChange, scheduleRelease } from "../Upload/media.attach.js";
+import { describeImage } from "../Upload/media.view.js";
 import { prisma } from "../../config/prisma.js";
 import { ShopRepository } from "./shop.repository.js";
 import { AppError } from "../../utils/AppError.js";
@@ -80,6 +82,10 @@ class ShopService {
       ordersPausedAt: shop.ordersPausedAt?.toISOString() ?? null,
       logoUrl: shop.profile?.logoUrl ?? "",
       bannerUrl: shop.profile?.bannerUrl ?? "",
+      logoAssetId: shop.profile?.logoAssetId ?? null,
+      bannerAssetId: shop.profile?.bannerAssetId ?? null,
+      logo: describeImage(shop.profile?.logoUrl, shop.profile?.logoAsset),
+      banner: describeImage(shop.profile?.bannerUrl, shop.profile?.bannerAsset),
       description: shop.profile?.description ?? "",
       addressLine1: shop.profile?.addressLine1 ?? "",
       city: shop.profile?.city ?? "",
@@ -173,14 +179,31 @@ class ShopService {
     const shop = await ShopRepository.findByIdSelect(shopId);
     if (!shop) throw new AppError("Shop not found", 404);
 
-    await ShopRepository.transaction(async (tx) => {
+    const released = await ShopRepository.transaction(async tx => {
+      if (data.logoAssetId !== undefined || data.bannerAssetId !== undefined || data.logoUrl !== undefined || data.bannerUrl !== undefined) {
+        await lockMediaTarget(tx, `shop-branding:${shopId}`);
+      }
+      const owner = { ownerType: "SHOP" as const, ownerId: shopId, allowedFolders: ["shop-branding"] };
+      const current = await tx.shopProfile.findUnique({ where: { shopId } });
+      const logo = await resolveMediaChange(tx, owner, { imageAssetId: data.logoAssetId, imageUrl: data.logoUrl }, {
+        imageAssetId: current?.logoAssetId, imageUrl: current?.logoUrl,
+      });
+      const banner = await resolveMediaChange(tx, owner, { imageAssetId: data.bannerAssetId, imageUrl: data.bannerUrl }, {
+        imageAssetId: current?.bannerAssetId, imageUrl: current?.bannerUrl,
+      });
+      const images = {
+        logoAssetId: logo.fields.imageAssetId,
+        logoUrl: logo.fields.imageUrl,
+        bannerAssetId: banner.fields.imageAssetId,
+        bannerUrl: banner.fields.imageUrl,
+      };
+
       await ShopRepository.upsertProfile(
         tx,
         shopId,
         {
           ...(data.shopName !== undefined ? { shopName: data.shopName } : {}),
-          ...(data.logoUrl !== undefined ? { logoUrl: data.logoUrl ?? null } : {}),
-          ...(data.bannerUrl !== undefined ? { bannerUrl: data.bannerUrl ?? null } : {}),
+          ...images,
           ...(data.description !== undefined ? { description: data.description ?? null } : {}),
           ...(data.addressLine1 !== undefined ? { addressLine1: data.addressLine1 ?? null } : {}),
           ...(data.city !== undefined ? { city: data.city ?? null } : {}),
@@ -189,8 +212,7 @@ class ShopService {
         },
         {
           shopName: data.shopName ?? "My Shop",
-          logoUrl: data.logoUrl ?? null,
-          bannerUrl: data.bannerUrl ?? null,
+          ...images,
           description: data.description ?? null,
           addressLine1: data.addressLine1 ?? null,
           city: data.city ?? null,
@@ -255,7 +277,9 @@ class ShopService {
           closingMinutes: timeToMinutes(data.closingTime, DEFAULT_CLOSING_MINUTES),
         },
       );
+      return new Set([logo.released, banner.released]);
     });
+    for (const assetId of released) await scheduleRelease(assetId);
 
     // Purge cached shop listing + detail so customers see fresh data immediately.
     void invalidateCache(`http-cache:/api/v1/customer/shops*`);

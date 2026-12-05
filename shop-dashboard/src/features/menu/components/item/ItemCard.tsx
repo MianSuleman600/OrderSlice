@@ -3,7 +3,7 @@
 import { MenuItem } from '@/src/features/menu/types';
 import { formatPrice } from '@/src/features/menu/utils/priceCalculations';
 import { Edit2, Trash2, Package, Star, TrendingUp, Sparkles, Clock } from 'lucide-react';
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 import { cn } from '@/lib/utils';
 
 interface ItemCardProps {
@@ -14,6 +14,7 @@ interface ItemCardProps {
 
 export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
   const primaryImage =
+    (item.image?.src ? item.image : null) ||
     item.imageUrl ||
     item.images?.find((img) => img.isPrimary)?.imageUrl ||
     item.images?.[0]?.imageUrl ||
@@ -40,12 +41,9 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
     <div className="group relative w-full overflow-hidden border-none bg-black rounded-xl cursor-pointer shadow-2xl transition-all duration-500 flex flex-col">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-900 shrink-0">
         {primaryImage ? (
-          <Image
-            src={primaryImage}
-            alt={item.name}
-            fill
-            className="object-cover z-0 transition-transform duration-700 ease-out group-hover:scale-110 opacity-70 group-hover:opacity-100"
-          />
+          <AppImage image={primaryImage} alt={item.name} fill
+            sizes="(min-width: 1280px) 260px, (min-width: 768px) 30vw, 45vw"
+            imageClassName="z-0 transition-transform duration-700 ease-out group-hover:scale-110 opacity-70 group-hover:opacity-100" />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
             <Package className="h-10 w-10 text-zinc-800" />

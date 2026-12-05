@@ -2,6 +2,7 @@
 //
 // Data-access layer for categories.
 
+import type { Prisma } from "../../../../generated/prisma/client.js";
 import { prisma } from "../../../config/prisma.js";
 
 export const CategoryRepository = {
@@ -29,22 +30,24 @@ export const CategoryRepository = {
     });
   },
 
-  async updateByShop(shopId: string, categoryId: string, data: Record<string, unknown>) {
-    return prisma.category.updateMany({
+  async updateByShop(shopId: string, categoryId: string, data: Prisma.CategoryUncheckedUpdateManyInput, tx: Prisma.TransactionClient = prisma) {
+    return tx.category.updateMany({
       where: { id: categoryId, shopId },
       data,
     });
   },
 
-  async findById(shopId: string, categoryId: string) {
-    return prisma.category.findFirst({
+  async findById(shopId: string, categoryId: string, tx: Prisma.TransactionClient = prisma) {
+    return tx.category.findFirst({
       where: { id: categoryId, shopId },
+      include: { imageAsset: true },
     });
   },
 
   async findMany(shopId: string, opts: { cursor?: string; take: number }) {
     return prisma.category.findMany({
       where:   { shopId },
+      include: { imageAsset: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take:    opts.take,
       ...(opts.cursor && { cursor: { id: opts.cursor }, skip: 1 }),

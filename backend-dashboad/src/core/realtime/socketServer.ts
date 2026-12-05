@@ -1,7 +1,6 @@
 import { Server as HTTPServer } from 'http';
 import { Server } from 'socket.io';
-import { supabaseAdmin } from '../../config/supabaseClient.js';
-import { prisma } from '../../config/prisma.js';
+import { ACCESS_COOKIE_BY_ROLE, findCustomerAccess, isUserRole, resolveAccessPrincipal } from '../auth/auth.principal.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../lib/logger.js';
 import { getRedisClient } from '../../config/redis.js';
@@ -11,12 +10,18 @@ const log = logger.child({ module: 'socket.io' });
 let io: Server | null = null;
 
 export function initSocketServer(httpServer: HTTPServer) {
+  const allowedOrigins = env.cors.origins.length > 0
+    ? env.cors.origins
+    : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://localhost:3003'];
   io = new Server(httpServer, {
     cors: {
-      origin: env.cors.origins.length > 0
-        ? env.cors.origins
-        : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://localhost:3003'],
+      origin: allowedOrigins,
       credentials: true,
+    },
+    // Browser WebSocket handshakes do not use the CORS preflight.
+    allowRequest: (request, next) => {
+      const origin = request.headers.origin;
+      next(null, !origin || allowedOrigins.includes(origin));
     },
     transports: ['websocket', 'polling'],
   });
@@ -41,76 +46,53 @@ export function initSocketServer(httpServer: HTTPServer) {
 
   io.use(async (socket, next) => {
     try {
-      const token =
-        socket.handshake.auth?.token ||
-        socket.handshake.headers?.cookie?.match(/customer_access_token=([^;]+)/)?.[1] ||
-        socket.handshake.headers?.cookie?.match(/owner_access_token=([^;]+)/)?.[1];
-
+      const cookies = new Map<string, string>();
+      for (const cookie of (socket.handshake.headers.cookie ?? '').split(';')) {
+        const separator = cookie.indexOf('=');
+        if (separator < 1) continue;
+        const name = cookie.slice(0, separator).trim();
+        if (!cookies.has(name)) cookies.set(name, cookie.slice(separator + 1).trim());
+      }
+      const audience: unknown = socket.handshake.auth?.audience;
+      const cookieRoles = (['admin', 'owner', 'customer'] as const)
+        .filter(role => cookies.has(ACCESS_COOKIE_BY_ROLE[role]));
+      // Older clients can reconnect when the cookie identifies a single role.
+      const role = audience === undefined && cookieRoles.length === 1 ? cookieRoles[0] : audience;
+      if (!isUserRole(role)) {
+        return next(new Error('Socket audience required'));
+      }
+      const explicitToken: unknown = socket.handshake.auth?.token;
+      const cookieToken = cookies.get(ACCESS_COOKIE_BY_ROLE[role]);
+      const token = typeof explicitToken === 'string' && explicitToken
+        ? explicitToken
+        : cookieToken && decodeURIComponent(cookieToken);
       if (!token) {
         return next(new Error('Authentication required'));
       }
 
-      const { data, error } = await supabaseAdmin.auth.getUser(token);
-      if (error || !data.user) {
-        return next(new Error('Invalid token'));
-      }
-
-      const user = data.user;
-      const metaRole: unknown = user.user_metadata?.role;
-      const role = typeof metaRole === 'string' && ['admin', 'owner', 'customer'].includes(metaRole) ? metaRole : null;
-
-      const socketUser: any = {
-        id: user.id,
-        email: user.email,
-        role,
-        shopId: user.user_metadata?.shopId as string | undefined,
-        shopName: user.user_metadata?.shopName as string | undefined,
-        customerId: user.user_metadata?.customerId as string | undefined,
-      };
-
-      // Owners: look up shopId from DB if not in metadata
-      if (role === 'owner' && !socketUser.shopId) {
-        try {
-          const shop = await prisma.shop.findFirst({
-            where: { owner: { userId: user.id }, status: 'active' },
-            select: { id: true },
-          });
-          if (shop) {
-            socketUser.shopId = shop.id;
-          }
-        } catch {
-          // DB lookup failed — proceed without shopId (some features may degrade)
+      const user = await resolveAccessPrincipal(token, role);
+      if (role === 'admin') {
+        socket.data.authorizedRoom = 'admin';
+      } else if (role === 'owner' && user.shopId) {
+        socket.data.authorizedRoom = `shop:${user.shopId}`;
+      } else if (role === 'customer' && user.emailVerified) {
+        const customer = await findCustomerAccess(user.id);
+        if (customer?.status === 'active') {
+          socket.data.authorizedRoom = `customer:${customer.id}`;
         }
       }
 
-      (socket as any).user = socketUser;
-
+      if (!socket.data.authorizedRoom) {
+        return next(new Error('Socket access denied'));
+      }
       next();
-    } catch (err) {
+    } catch {
       next(new Error('Authentication failed'));
     }
   });
 
-  io.on('connection', (socket) => {
-    const user = (socket as any).user;
-
-    if (user.role === 'admin') {
-      socket.join('admin');
-    }
-
-    if (user.shopId) {
-      socket.join(`shop:${user.shopId}`);
-    }
-
-    if (user.customerId) {
-      socket.join(`customer:${user.customerId}`);
-    } else if (user.id && user.role === 'customer') {
-      socket.join(`customer:${user.id}`);
-    }
-
-    socket.on('disconnect', () => {
-      // cleanup
-    });
+  io.on('connection', socket => {
+    void socket.join(socket.data.authorizedRoom);
   });
 
   log.info('Socket.io server initialized');

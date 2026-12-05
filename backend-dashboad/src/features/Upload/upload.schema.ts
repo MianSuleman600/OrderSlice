@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { ALLOWED_FOLDERS } from "./media.config.js";
+
+export const mediaFolderSchema = z.enum(ALLOWED_FOLDERS);
 
 export const uploadQuerySchema = z.object({
-  folder: z
-    .enum(["categories", "menu-items", "banners", "general", "shop-branding"])
-    .default("general"),
+  folder: mediaFolderSchema.default("general"),
 });
 
 export const deleteImageSchema = z.object({

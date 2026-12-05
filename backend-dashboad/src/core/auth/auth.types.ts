@@ -1,5 +1,7 @@
 // src/core/auth/auth.types.ts
 
+import type { describeImage } from "../../features/Upload/media.view.js";
+
 export type UserRole = "admin" | "owner" | "customer";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -25,6 +27,8 @@ export interface AuthUser {
   // Customer-only
   customerId?: string;
   avatarUrl?:  string | null;
+  avatarAssetId?: string | null;
+  avatar?: ReturnType<typeof describeImage>;
   phone?:      string | null;
 }
 

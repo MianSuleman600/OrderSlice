@@ -27,6 +27,7 @@ export const NotificationsRepository = {
         ? [{ readAt: "asc" }, { createdAt: "desc" }]
         : [{ createdAt: "desc" }],
       take: limit,
+      include: { imageAsset: true },
     });
   },
 

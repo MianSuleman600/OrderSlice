@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage, type ImageData } from '@/src/components/media/AppImage';
+
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -27,7 +29,7 @@ type SavedShopView = {
   slug: string;
   name: string;
   cuisine: string;
-  image: string;
+  image?: ImageData | string | null;
   minPrice: number;
   rating: number;
   prepTime: number;
@@ -177,22 +179,9 @@ function ShopCard({
     >
       <Link href={`/shop/${shop.slug}`} className="block">
         <div className="relative h-44 w-full overflow-hidden bg-muted/30">
-          {shop.image ? (
-            <img
-              src={shop.image}
-              alt={shop.name}
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-          ) : (
-            <div
-              className="absolute inset-0"
-              style={{
-                background: `radial-gradient(circle at 30% 50%, hsl(15 90% 64% / 0.35), transparent 55%),
-                             radial-gradient(circle at 80% 20%, hsl(45 90% 65% / 0.25), transparent 45%),
-                             linear-gradient(135deg, hsl(15 90% 96%), hsl(35 80% 92%))`,
-              }}
-            />
-          )}
+          <AppImage image={shop.image} alt={shop.name} fill fallback="shop"
+            sizes="(min-width: 1024px) 30vw, (min-width: 640px) 45vw, 92vw"
+            imageClassName="transition-transform duration-500 group-hover:scale-105" />
 
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
 
@@ -305,7 +294,7 @@ function StashContent() {
       slug: s.shop.slug || s.shopId,
       name: s.shop.name,
       cuisine: s.shop.cuisineType || 'Restaurant',
-      image: s.shop.bannerUrl || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=600&q=80',
+      image: s.shop.banner ?? s.shop.bannerUrl,
       minPrice: s.shop.minOrderAmount || 0,
       rating: s.shop.avgRating || 0,
       prepTime: s.shop.avgPrepTimeMins || 25,

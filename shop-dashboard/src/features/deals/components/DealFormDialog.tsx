@@ -1,5 +1,10 @@
 'use client';
 
+import type { MenuItem } from '@/src/features/menu/types';
+import apiClient from '@/lib/apiClient';
+import { ImageUploader } from '@/src/lib/media/ImageUploader';
+import { requireImageAssetId } from '@/src/lib/media/asset';
+import { isImageUploadBusy, postImage, uploadLabel, useImageUpload, type UploadResult } from '@/src/lib/media/useImageUpload';
 import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -9,14 +14,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Plus, X, GripVertical, Lock, Unlock } from 'lucide-react';
-import type { Deal, CreateDealData, UpdateDealData, DealItemInput, MenuItemRef } from '@/src/features/deals/types';
+import type { Deal, CreateDealData, UpdateDealData, DealItemInput } from '@/src/features/deals/types';
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (data: CreateDealData | UpdateDealData) => void;
   deal?: Deal | null;
-  menuItems: any[];
+  menuItems: MenuItem[];
   isPending: boolean;
 };
 
@@ -26,8 +31,26 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
   const [dealPrice, setDealPrice] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [items, setItems] = useState<DealItemInput[]>([]);
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageAssetId, setImageAssetId] = useState<string | null | undefined>();
+  const imageUpload = useImageUpload({
+    folder: 'deals',
+    send: async (file, transfer) => {
+      const response = await postImage<{ data: UploadResult }>(apiClient, '/upload/image', file, transfer, { params: { folder: 'deals' } });
+      return response.data;
+    },
+    onSuccess: ({ url, assetId }) => {
+      setImageAssetId(requireImageAssetId(assetId));
+      setImageUrl(url);
+    },
+  });
+  const { reset: resetUpload } = imageUpload;
+  const uploadingImage = isImageUploadBusy(imageUpload.status);
 
   useEffect(() => {
+    resetUpload();
+    setImageUrl(deal?.imageUrl ?? '');
+    setImageAssetId(undefined);
     if (deal) {
       setTitle(deal.title);
       setDescription(deal.description ?? '');
@@ -41,7 +64,7 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
       setIsActive(true);
       setItems([]);
     }
-  }, [deal, open]);
+  }, [deal, open, resetUpload]);
 
   const addItem = (menuItemId: string) => {
     if (items.some((i) => i.menuItemId === menuItemId)) return;
@@ -57,21 +80,22 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
   };
 
   const handleSubmit = () => {
-    if (!title.trim() || !dealPrice || items.length === 0) return;
+    if (!title.trim() || !dealPrice || items.length === 0 || isPending || uploadingImage) return;
     onSubmit({
       title: title.trim(),
       description: description.trim() || null,
       dealPrice: Number(dealPrice),
+      imageAssetId,
       isActive,
       items,
     });
   };
 
   const retailTotal = items.reduce((sum, item) => {
-    const menuItem = menuItems.find((m: any) => m.id === item.menuItemId);
+    const menuItem = menuItems.find((m) => m.id === item.menuItemId);
     if (!menuItem) return sum;
     if (item.variantId) {
-      const variant = menuItem.variants?.find((v: any) => v.id === item.variantId);
+      const variant = menuItem.variants?.find((v) => v.id === item.variantId);
       return sum + (variant ? Number(variant.sellingPrice) : 0) * item.quantity;
     }
     return sum + Number(menuItem.sellingPrice) * item.quantity;
@@ -79,7 +103,7 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
 
   const savings = retailTotal - (Number(dealPrice) || 0);
 
-  const availableItems = menuItems.filter((m: any) => !items.some((i) => i.menuItemId === m.id));
+  const availableItems = menuItems.filter((m) => !items.some((i) => i.menuItemId === m.id));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -111,6 +135,14 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
             <Label htmlFor="active">Active</Label>
           </div>
 
+          <div className="space-y-2">
+            <Label>Deal photo (optional)</Label>
+            <ImageUploader state={imageUpload} value={imageUrl} disabled={isPending} onRemove={() => {
+              setImageUrl('');
+              setImageAssetId(null);
+            }} />
+          </div>
+
           {/* Deal Items */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -128,7 +160,8 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
             )}
 
             {items.map((item, index) => {
-              const menuItem = menuItems.find((m: any) => m.id === item.menuItemId);
+              const menuItem = menuItems.find((m) => m.id === item.menuItemId);
+              const variants = menuItem?.variants ?? [];
               return (
                 <div key={item.menuItemId} className="flex items-center gap-2 rounded-lg border p-2.5">
                   <GripVertical className="w-4 h-4 text-muted-foreground/40 shrink-0" />
@@ -141,14 +174,14 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
                     </div>
                     <div className="flex items-center gap-2 mt-1">
                       <Input type="number" min="1" value={item.quantity} onChange={(e) => updateItem(index, { quantity: Math.max(1, Number(e.target.value)) })} className="h-7 w-16 text-xs" />
-                      {menuItem?.hasVariants && menuItem.variants?.length > 0 && (
+                      {menuItem?.hasVariants && variants.length > 0 && (
                         <select
                           value={item.variantId ?? ''}
                           onChange={(e) => updateItem(index, { variantId: e.target.value || null })}
                           className="h-7 text-xs rounded border border-input bg-background px-2"
                         >
                           <option value="">Any variant</option>
-                          {menuItem.variants.map((v: any) => (
+                          {variants.map((v) => (
                             <option key={v.id} value={v.id}>{v.sizeName} (Rs. {Number(v.sellingPrice).toLocaleString()})</option>
                           ))}
                         </select>
@@ -170,7 +203,7 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
                 className="w-full h-9 text-sm rounded-lg border border-input bg-background px-3"
               >
                 <option value="">+ Add menu item...</option>
-                {availableItems.map((m: any) => (
+                {availableItems.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name} — Rs. {Number(m.sellingPrice).toLocaleString()}
                     {m.hasVariants ? ' (has variants)' : ''}
@@ -183,9 +216,9 @@ export default function DealFormDialog({ open, onOpenChange, onSubmit, deal, men
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={!title.trim() || !dealPrice || items.length === 0 || isPending}>
+          <Button onClick={handleSubmit} disabled={!title.trim() || !dealPrice || items.length === 0 || isPending || uploadingImage}>
             {isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
-            {deal ? 'Update Deal' : 'Create Deal'}
+            {uploadingImage ? uploadLabel(imageUpload.progress) : deal ? 'Update Deal' : 'Create Deal'}
           </Button>
         </DialogFooter>
       </DialogContent>

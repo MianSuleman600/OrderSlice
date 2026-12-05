@@ -1,11 +1,16 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { AppImage, type ImageData } from '@/src/components/media/AppImage';
+
+import { useEffect, useState, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import Link from 'next/link';
 import {
   User, MapPin, Plus, Pencil, Trash2, X, Mail, Award, Receipt, AlertTriangle, Camera, Phone, Save,
 } from 'lucide-react';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
+import type { AuthUser } from '@/features/auth/types';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import {
   useAddresses, useCreateAddress, useUpdateAddress, useDeleteAddress,
@@ -17,6 +22,9 @@ import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import RequireAuth from '@/src/components/RequireAuth';
 import NotificationPreferencesCard from '@/features/notifications/components/NotificationPreferencesCard';
 import { cn } from '@/lib/utils';
+import apiClient from '@/lib/apiClient';
+import { UploadFeedback, takePhoto } from '@/src/lib/media/ImageUploader';
+import { IMAGE_ACCEPT, isImageUploadBusy, postImage, uploadLabel, useImageUpload, type ImageUploadState, type UploadResult } from '@/src/lib/media/useImageUpload';
 
 type AddressFormData = {
   label: string; addressLine1: string; addressLine2: string; city: string; isDefault: boolean;
@@ -105,36 +113,34 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
 
 // ─── Avatar Upload ─────────────────────────────────────────────────────────────
 
-function AvatarUpload({ currentUrl, fullName, onUpload }: {
-  currentUrl: string | null | undefined; fullName: string | null | undefined; onUpload: (file: File) => void;
+function AvatarUpload({ currentImage, currentUrl, fullName, state, disabled }: {
+  currentImage?: ImageData;
+  currentUrl: string | null | undefined;
+  fullName: string | null | undefined;
+  state: ImageUploadState;
+  disabled: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setPreview(URL.createObjectURL(file));
-    onUpload(file);
-  };
-
-  const src = preview || currentUrl;
+  const src = state.previewUrl ?? (currentImage?.src ? currentImage : currentUrl);
   const initial = fullName?.charAt(0)?.toUpperCase() ?? '?';
 
   return (
     <div className="relative">
       <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-orange-50 text-3xl font-bold text-orange-500">
         {src ? (
-          <img src={src} alt={fullName ?? ''} className="h-full w-full object-cover" />
+          <AppImage image={src} alt={fullName ?? ''} sizes="80px" aspectRatio="1/1" fallback="avatar" />
         ) : (
           initial
         )}
       </div>
-      <button onClick={() => inputRef.current?.click()}
+      <button type="button" disabled={disabled} aria-label="Upload profile photo" onClick={() => inputRef.current?.click()}
         className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-white shadow-sm transition hover:bg-neutral-50">
         <Camera className="h-4 w-4 text-neutral-500" />
       </button>
-      <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+      <input ref={inputRef} type="file" accept={IMAGE_ACCEPT} className="hidden" disabled={disabled} onChange={event => {
+        const file = takePhoto(event);
+        if (file) void state.upload(file);
+      }} />
     </div>
   );
 }
@@ -143,6 +149,7 @@ function AvatarUpload({ currentUrl, fullName, onUpload }: {
 
 function ProfileContent() {
   const { user, isLoading: authLoading, refetch } = useCustomer();
+  const queryClient = useQueryClient();
   const { data: addresses, isLoading: addrLoading } = useAddresses();
   const createAddress = useCreateAddress();
   const updateAddress = useUpdateAddress();
@@ -165,20 +172,43 @@ function ProfileContent() {
     setEditing(true);
   };
 
+  const avatarUpload = useImageUpload({
+    folder: 'avatar',
+    send: async (file, transfer) => {
+      const endpoint = new URL('/api/v1/customer/users/profile/avatar', window.location.origin).href;
+      const body = await postImage<{ data?: Partial<UploadResult> & { avatarUrl?: string } }>(apiClient, endpoint, file, transfer);
+      const url = body.data?.avatarUrl;
+      if (!url) throw new Error('The server did not return an image URL.');
+      // Older backends returned only the public URL for a fixed 256 × 256 crop.
+      const pathname = new URL(url, window.location.origin).pathname;
+      return {
+        url,
+        assetId: body.data?.assetId,
+        key: body.data?.key ?? pathname.replace(/^\/storage\/v1\/object\/public\/shop-images\//, ''),
+        width: body.data?.width ?? 256,
+        height: body.data?.height ?? 256,
+      };
+    },
+    onSuccess: ({ url }) => {
+      void queryClient.cancelQueries({ queryKey: ['auth-user'], exact: true });
+      queryClient.setQueryData<AuthUser | null>(['auth-user'], current =>
+        current && current.id === user?.id ? { ...current, avatarUrl: url, avatar: undefined } : current,
+      );
+      void refetch();
+    },
+    onError: () => toast.error('Photo upload failed, please try again'),
+  });
+  const { reset: resetAvatar } = avatarUpload;
+  useEffect(() => resetAvatar(), [resetAvatar, user?.id]);
+  const uploadingAvatar = isImageUploadBusy(avatarUpload.status);
+
   const saveProfile = () => {
+    if (uploadingAvatar || isUpdating) return;
     updateProfile.mutate({ fullName: editName.trim(), phone: editPhone.trim() || undefined }, {
       onSuccess: () => { setEditing(false); refetch(); },
     });
   };
 
-  const handleAvatarUpload = (file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    fetch('/api/v1/customer/users/profile/avatar', { method: 'POST', body: formData })
-      .then((r) => r.json())
-      .then(() => refetch())
-      .catch(() => {});
-  };
 
   function openAddForm() { setEditId(null); setForm(EMPTY_FORM); setShowForm(true); }
   function openEditForm(addr: NonNullable<typeof addresses>[number]) {
@@ -213,7 +243,7 @@ function ProfileContent() {
             {/* Profile Card with Avatar + Edit */}
             <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
               <div className="flex items-start gap-5">
-                <AvatarUpload currentUrl={user?.avatarUrl} fullName={user?.fullName} onUpload={handleAvatarUpload} />
+                <AvatarUpload key={user?.id} currentImage={user?.avatar} currentUrl={user?.avatarUrl} fullName={user?.fullName} state={avatarUpload} disabled={isUpdating} />
                 <div className="min-w-0 flex-1">
                   {editing ? (
                     <div className="space-y-3">
@@ -228,9 +258,9 @@ function ProfileContent() {
                           className="mt-1 h-10 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm outline-none focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={saveProfile} disabled={isUpdating}
+                        <button onClick={saveProfile} disabled={isUpdating || uploadingAvatar}
                           className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600 disabled:opacity-50">
-                          <Save className="h-3.5 w-3.5" /> {isUpdating ? 'Saving…' : 'Save'}
+                          <Save className="h-3.5 w-3.5" /> {uploadingAvatar ? uploadLabel(avatarUpload.progress) : isUpdating ? 'Saving…' : 'Save'}
                         </button>
                         <button onClick={() => setEditing(false)} className="rounded-xl border border-neutral-200 px-4 py-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-50">Cancel</button>
                       </div>
@@ -278,6 +308,8 @@ function ProfileContent() {
                 <p className="mt-1 text-xl font-bold text-orange-600">{('loyalty' in (user ?? {}) ? ((user as Record<string, unknown>).loyalty as Record<string, unknown> | null)?.pointsBalance : 0) as number ?? 0} pts</p>
               </div>
             </div>
+
+            <UploadFeedback state={avatarUpload} disabled={isUpdating} />
 
             {/* Addresses */}
             <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">

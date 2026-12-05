@@ -48,12 +48,17 @@ model Profile {
   fullName  String?
   phone     String?
   avatarUrl String?
+  bannerUrl String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   userId    String    @unique
   customer  Customer?
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   shops     Shop?
+  avatarAssetId String?
+  avatarAsset MediaAsset? @relation(fields: [avatarAssetId], references: [id], onDelete: SetNull)
+
+  @@index([avatarAssetId])
 }
 
 /// Customer-specific data. Linked 1-1 to Profile (role = customer only).
@@ -262,6 +267,13 @@ model ShopProfile {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  logoAssetId String?
+  logoAsset MediaAsset? @relation("ShopLogo", fields: [logoAssetId], references: [id], onDelete: SetNull)
+  bannerAssetId String?
+  bannerAsset MediaAsset? @relation("ShopBanner", fields: [bannerAssetId], references: [id], onDelete: SetNull)
+
+  @@index([logoAssetId])
+  @@index([bannerAssetId])
 }
 
 model ShopSettings {
@@ -306,10 +318,13 @@ model Category {
   sortOrder   Int        @default(0)
   shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
   menuItems   MenuItem[]
+  imageAssetId String?
+  imageAsset MediaAsset? @relation(fields: [imageAssetId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, name])
   @@index([shopId])
   @@index([shopId, isActive])
+  @@index([imageAssetId])
 }
 
 model MenuItem {
@@ -336,12 +351,15 @@ model MenuItem {
   dealItems       DealItem[]
   modifierGroups  ModifierGroup[]
   deletedAt       DateTime?
+  imageAssetId String?
+  imageAsset MediaAsset? @relation(fields: [imageAssetId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, categoryId, name])
   @@index([shopId])
   @@index([shopId, categoryId])
   @@index([shopId, isActive])
   @@index([deletedAt])
+  @@index([imageAssetId])
 }
 
 /// Customer-facing customization groups: "Size", "Crust", "Toppings", "Sauce", etc.
@@ -583,7 +601,8 @@ model Order {
   taxAmount           Decimal              @default(0) @db.Decimal(12, 2)
   deliveryFee         Decimal              @default(0) @db.Decimal(12, 2)
   platformFee         Decimal              @default(0) @db.Decimal(12, 2)
-  idempotencyKey      String?              @unique
+  idempotencyKey      String?
+  idempotencyFingerprint String?
   /// Reason provided by the shop owner when rejecting an order.
   rejectionReason     String?
   /// Soft-delete: set instead of hard-deleting to comply with FBR 5-year retention.
@@ -593,6 +612,7 @@ model Order {
   reviews             Review[]
   comments            OrderComment[]
 
+  @@unique([customerId, idempotencyKey])
   @@index([shopId])
   @@index([customerId])
   @@index([shopId, status])
@@ -632,6 +652,7 @@ model OrderItem {
   variantId     String?
   name          String   @default("Unknown Item")
   sizeName      String?
+  imageKey      String?
   unitPrice     Decimal  @db.Decimal(12, 2)
   subtotal      Decimal  @db.Decimal(12, 2)
   baseUnitPrice Decimal  @db.Decimal(12, 2)
@@ -641,6 +662,7 @@ model OrderItem {
   order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
+  @@index([imageKey])
 }
 
 model Notification {
@@ -661,11 +683,14 @@ model Notification {
   // not tied to any single shop.
   shop     Shop?     @relation(fields: [shopId], references: [id], onDelete: Cascade)
   customer Customer? @relation(fields: [customerId], references: [id])
+  imageAssetId String?
+  imageAsset MediaAsset? @relation(fields: [imageAssetId], references: [id], onDelete: SetNull)
 
   @@index([shopId])
   @@index([shopId, readAt])
   @@index([customerId])
   @@index([customerId, readAt])
+  @@index([imageAssetId])
 }
 
 /// FCM / Web Push device tokens for push notification delivery
@@ -721,11 +746,14 @@ model Banner {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   shop               Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  imageAssetId String?
+  imageAsset MediaAsset? @relation(fields: [imageAssetId], references: [id], onDelete: SetNull)
 
   @@index([shopId])
   @@index([shopId, isActive])
   @@index([shopId, priority])
   @@index([shopId, linkType])
+  @@index([imageAssetId])
 }
 
 /// A shop-level deal/combo — references existing MenuItems as atomic line items.
@@ -741,9 +769,12 @@ model Deal {
   updatedAt   DateTime   @updatedAt
   items       DealItem[]
   shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  imageAssetId String?
+  imageAsset MediaAsset? @relation(fields: [imageAssetId], references: [id], onDelete: SetNull)
 
   @@index([shopId])
   @@index([shopId, isActive])
+  @@index([imageAssetId])
 }
 
 /// Individual item inside a deal. `locked` means the customer cannot swap it.
@@ -1391,4 +1422,56 @@ enum PlanChangeReason {
   correction
 }
 
+enum MediaStatus {
+  PENDING
+  ATTACHED
+  DELETED
+}
 
+enum MediaOwnerType {
+  SHOP
+  CUSTOMER
+  ADMIN
+}
+
+model MediaReport {
+  id String @id @default(cuid())
+  assetId String
+  reporterId String
+  reason String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([assetId])
+}
+
+model MediaAsset {
+  id              String         @id @default(cuid())
+  ownerType       MediaOwnerType
+  ownerId         String
+  folder          String
+  baseKey         String         @unique
+  widths          Int[]
+  width           Int
+  height          Int
+  bytes           Int
+  blurhash        String?
+  hasJpegFallback Boolean        @default(false)
+  status          MediaStatus    @default(PENDING)
+  attachedAt      DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime       @default(now())
+
+  menuItems       MenuItem[]
+  categories      Category[]
+  shopLogos       ShopProfile[] @relation("ShopLogo")
+  shopBanners     ShopProfile[] @relation("ShopBanner")
+  banners         Banner[]
+  deals           Deal[]
+  avatars         Profile[]
+  notifications   Notification[]
+
+  @@index([ownerType, ownerId, status])
+  @@index([status, createdAt])
+  @@index([status, deletedAt])
+}

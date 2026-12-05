@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { useState, useMemo } from 'react';
 import { useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal } from '@/src/features/deals/hooks/useDeals';
 import { useShop } from '@/src/features/auth/hooks/useShop';
@@ -183,6 +185,10 @@ export default function DealsPage() {
             return (
               <Card key={deal.id} className={`relative group ${!deal.isActive ? 'opacity-60' : ''}`}>
                 <CardContent className="pt-4 pb-4">
+                  {(deal.image?.src || deal.imageUrl) && (
+                    <AppImage image={deal.image ?? deal.imageUrl} alt={deal.title} aspectRatio="16/9"
+                      sizes="(min-width: 1024px) 30vw, (min-width: 768px) 45vw, 92vw" className="mb-3 overflow-hidden rounded-lg" />
+                  )}
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">

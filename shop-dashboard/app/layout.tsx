@@ -19,7 +19,7 @@ export const metadata: Metadata = {
       { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: 'any' },
       { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: '192x192' },
     ],
-    apple: [{ url: '/icons/icon-512.svg', sizes: '512x512', type: 'image/svg+xml' }],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   appleWebApp: {
     capable: true,

@@ -4,6 +4,8 @@
 
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { useQueryClient } from '@tanstack/react-query';
@@ -95,11 +97,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             className="flex items-start gap-3 rounded-xl border bg-card p-4 shadow-lg backdrop-blur-xl transition-all hover:bg-accent"
           >
             {payload.imageUrl && (
-              <img
-                src={payload.imageUrl}
-                alt=""
-                className="h-12 w-12 rounded-lg object-cover"
-              />
+              <div className="w-12 shrink-0 overflow-hidden rounded-lg">
+                <AppImage image={payload.imageUrl} alt="" sizes="48px" aspectRatio="1/1" />
+              </div>
             )}
             <div className="flex-1 text-left">
               <p className="text-sm font-semibold">{payload.title}</p>

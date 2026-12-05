@@ -3,17 +3,19 @@
 // Business logic layer — delegates DB access to the repository.
 
 import { NotificationsRepository } from "./notifications.repository.js";
+import { withImage } from "../Upload/media.view.js";
 import { AppError } from "../../utils/AppError.js";
 import type { GetNotificationsQueryDTO } from "./notifications.schema.js";
 
 class NotificationsService {
   async getNotifications(shopId: string, query: GetNotificationsQueryDTO) {
-    return NotificationsRepository.findMany({
+    const notifications = await NotificationsRepository.findMany({
       shopId,
       unreadOnly:  query.unreadOnly  ?? false,
       unreadFirst: query.unreadFirst ?? false,
       limit:       query.limit,
     });
+    return notifications.map(withImage);
   }
 
   async markAsRead(shopId: string, notificationId: string) {

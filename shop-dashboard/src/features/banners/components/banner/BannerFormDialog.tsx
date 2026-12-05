@@ -22,6 +22,9 @@ import { Info, Target, CalendarDays, Sparkles } from 'lucide-react';
 import { BasicInfoTab } from './BasicInfoTab';
 import { TargetingTab } from './TargetingTab';
 import { SchedulingTab } from './SchedulingTab';
+import { requireImageAssetId } from '@/src/lib/media/asset';
+import { useImageUpload, isImageUploadBusy, uploadLabel } from '@/src/lib/media/useImageUpload';
+import { bannerService } from '../../services/bannerService';
 import { ButtonLoadingContent } from '@/components/ui/loading';
 
 export const DEFAULT_BANNER_FORM_VALUES: BannerFormData = {
@@ -42,9 +45,7 @@ interface BannerFormDialogProps {
   banner?: Banner | null;
   existingBanners: Banner[];
   onSubmit: (data: Partial<BannerFormData>) => void;
-  onUploadImage: (file: File) => Promise<{ url: string; key: string }>;
   isSubmitting: boolean;
-  isUploadingImage: boolean;
 }
 
 const pickDirtyValues = (
@@ -67,17 +68,30 @@ export function BannerFormDialog({
   banner,
   existingBanners,
   onSubmit,
-  onUploadImage,
   isSubmitting,
-  isUploadingImage,
 }: BannerFormDialogProps) {
   const isEditing = !!banner;
-  const isBusy = isSubmitting || isUploadingImage;
 
   const form = useForm<BannerFormData>({
     resolver: zodResolver(bannerSchema),
     defaultValues: DEFAULT_BANNER_FORM_VALUES,
   });
+  const imageUpload = useImageUpload({
+    folder: 'banners',
+    send: bannerService.uploadImage,
+    onSuccess: ({ url, assetId }) => {
+      form.setValue('imageAssetId', requireImageAssetId(assetId), { shouldDirty: true });
+      form.setValue('imageUrl', url, { shouldDirty: true, shouldValidate: true });
+    },
+  });
+  const isUploadingImage = isImageUploadBusy(imageUpload.status);
+  const { reset: resetUpload } = imageUpload;
+
+  useEffect(() => {
+    if (!open) resetUpload();
+  }, [open, resetUpload]);
+
+  const isBusy = isSubmitting || isUploadingImage;
   const { reset } = form;
   const initializedForRef = useRef<string | null>(null);
 
@@ -140,6 +154,7 @@ export function BannerFormDialog({
   };
 
   const handleValidSubmit = (data: BannerFormData) => {
+    if (isBusy) return;
     if (isEditing) {
       const dirtyPayload = pickDirtyValues(data, form.formState.dirtyFields);
       if (Object.keys(dirtyPayload).length === 0) {
@@ -205,8 +220,8 @@ export function BannerFormDialog({
                   <TabsContent value="basic" className="mt-0 outline-none">
                     <BasicInfoTab
                       form={form}
-                      onUploadImage={onUploadImage}
-                      isUploadingImage={isUploadingImage}
+                      imageUpload={imageUpload}
+                      disabled={isSubmitting}
                       isLimitReached={isLimitReached}
                     />
                   </TabsContent>
@@ -234,7 +249,7 @@ export function BannerFormDialog({
                 disabled={isBusy}
                 className="flex-1 h-11 rounded-2xl bg-primary text-xs font-black uppercase tracking-widest text-primary-foreground shadow-lg shadow-primary/20 transition-all active:scale-95 hover:opacity-90 disabled:opacity-50 sm:min-w-40"
               >
-                {isSubmitting ? (
+                {isUploadingImage ? uploadLabel(imageUpload.progress) : isSubmitting ? (
                   <ButtonLoadingContent label={isEditing ? 'Updating...' : 'Publishing...'} />
                 ) : (
                   isEditing ? 'Update Campaign' : 'Publish Now'

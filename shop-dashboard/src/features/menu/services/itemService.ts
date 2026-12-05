@@ -4,7 +4,7 @@ import type {
   MenuInventoryTrackingMode,
   MenuItem,
 } from "../types";
-import { validateImageFile } from "@/utils/imageValidation";
+import { postImage, type UploadResult, type UploadTransfer } from "@/src/lib/media/useImageUpload";
 
 type VariantInput = {
   sizeName: string;
@@ -31,13 +31,11 @@ type MenuItemInput = {
   inventoryItemId?: string;
   stockQuantity?: number;
   imageUrl?: string | null;
+  imageAssetId?: string | null;
   variants?: VariantInput[];
 };
 
-export type UploadImageResponse = {
-  url: string;
-  key: string;
-};
+export type UploadImageResponse = UploadResult;
 
 function toBackendPayload(data: MenuItemInput): Record<string, unknown> {
   let itemBadge: string | null = null;
@@ -57,7 +55,7 @@ function toBackendPayload(data: MenuItemInput): Record<string, unknown> {
     isActive: data.isActive ?? true,
     hasVariants: data.hasVariants ?? false,
     trackInventory: data.trackInventory ?? false,
-    imageUrl: data.imageUrl || null,
+    imageAssetId: data.imageAssetId,
     variants: data.hasVariants
       ? (data.variants ?? []).map((v: VariantInput) => ({
           sizeName: v.sizeName,
@@ -103,6 +101,8 @@ const normalizeMenuItem = (item: Partial<MenuItem> & { id: string; shopId: strin
     name: item.name,
     description: item.description ?? null,
     imageUrl: item.imageUrl ?? item.images?.find((image) => image.isPrimary)?.imageUrl ?? null,
+    imageAssetId: item.imageAssetId ?? null,
+    image: item.image,
     hasVariants: item.hasVariants ?? false,
     sellingPrice,
     originalPrice: item.originalPrice != null ? toNumber(item.originalPrice) : item.basePrice != null ? toNumber(item.basePrice) : null,
@@ -214,18 +214,10 @@ export const itemService = {
     await apiClient.delete(`/menu-items/${menuItemId}/variants/${variantId}`);
   },
 
-  uploadImage: async (file: File): Promise<UploadImageResponse> => {
-    const check = validateImageFile(file);
-    if (!check.valid) throw new Error(check.error);
-
-    const form = new FormData();
-    form.append("file", file);
-    const res = await apiClient.post<unknown>(
-      "/upload/image?folder=menu-items",
-      form,
-      { headers: { "Content-Type": "multipart/form-data" } },
-    );
-    const body = res.data as { data?: UploadImageResponse } | UploadImageResponse;
-    return (body as { data?: UploadImageResponse }).data ?? (body as UploadImageResponse);
+  uploadImage: async (file: File, transfer?: UploadTransfer): Promise<UploadImageResponse> => {
+    const body = await postImage<{ data: UploadImageResponse } | UploadImageResponse>(apiClient, "/upload/image", file, transfer, {
+      params: { folder: "menu-items" },
+    });
+    return 'data' in body ? body.data : body;
   },
 };

@@ -12,7 +12,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Clock, ShoppingCart, Info } from 'lucide-react';
 import { formatCountdown } from '@/src/features/banners/utils/dateHelpers';
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 
 interface BannerPreviewProps {
   open: boolean;
@@ -50,13 +50,8 @@ export function BannerPreview({ open, onOpenChange, banner }: BannerPreviewProps
 
         {/* ── Main Banner Mockup ────────────────────────────────────────── */}
         <div className="relative w-full aspect-[21/9] md:aspect-[21/7] min-h-[220px] overflow-hidden bg-muted shadow-inner group">
-          <Image
-            src={banner.imageUrl}
-            alt={banner.title}
-            fill
-            className="object-cover"
-            priority
-          />
+          <AppImage image={banner.image ?? banner.imageUrl} alt={banner.title} fill fallback="shop"
+            sizes="(min-width: 1024px) 900px, 92vw" priority />
           
           {/* Industry Standard Gradient Overlay (Darker on the left for text legibility) */}
           <div className="absolute inset-0 bg-linear-to-r from-black/80 via-black/40 to-transparent" />

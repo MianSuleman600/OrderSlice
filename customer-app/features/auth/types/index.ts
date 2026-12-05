@@ -1,4 +1,5 @@
 // features/auth/types/index.ts
+import type { ImageData } from "@/src/components/media/AppImage";
 
 export type LoyaltySummary = {
   pointsBalance: number;
@@ -16,6 +17,7 @@ export type AuthUser = {
   customerId?: string;
   phone?: string | null;
   avatarUrl?: string | null;
+  avatar?: ImageData;
   loyalty?: LoyaltySummary | null;
 
   // Backward-compatible optional aliases if backend uses flat keys.

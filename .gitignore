@@ -39,6 +39,8 @@ turbo/
 # ── Prisma (generated client lives in node_modules) ─────────────
 generated/
 
+backend-dashboad/migration-report.json
+
 # ── Uploads / Temp ───────────────────────────────────────────────
 uploads/
 tmp/

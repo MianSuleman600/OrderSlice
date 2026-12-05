@@ -1,6 +1,8 @@
 // src/features/menu/components/item/ImagesTab.tsx
 'use client';
 
+import type { ImageUploadState } from '@/src/lib/media/useImageUpload';
+
 import { UseFormReturn, useWatch } from 'react-hook-form';
 import {
   FormControl,
@@ -16,11 +18,11 @@ import { ImageUpload } from '../shared/ImageUpload';
 
 interface ImagesTabProps {
   form: UseFormReturn<MenuItemFormData>;
-  onUploadImage: (file: File) => Promise<{ url: string; key: string }>;
-  isUploadingImage: boolean;
+  imageUpload: ImageUploadState;
+  disabled?: boolean;
 }
 
-export function ImagesTab({ form, onUploadImage, isUploadingImage }: ImagesTabProps) {
+export function ImagesTab({ form, imageUpload, disabled }: ImagesTabProps) {
   // Use the typed alt text for the preview; fall back to the item name so the
   // image is never rendered with an empty alt attribute.
   const imageAlt = useWatch({ control: form.control, name: 'imageAlt' });
@@ -45,9 +47,12 @@ export function ImagesTab({ form, onUploadImage, isUploadingImage }: ImagesTabPr
             <FormControl>
               <ImageUpload
                 value={field.value ?? undefined}
-                onChange={field.onChange}
-                onUpload={onUploadImage}
-                isUploading={isUploadingImage}
+                onChange={url => {
+                  form.setValue('imageAssetId', null, { shouldDirty: true });
+                  field.onChange(url);
+                }}
+                state={imageUpload}
+                disabled={disabled}
                 alt={previewAlt}
               />
             </FormControl>

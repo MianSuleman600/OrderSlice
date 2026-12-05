@@ -21,7 +21,8 @@ const optionalUrl = z
 export const bannerSchema = z.object({
   title: z.string().trim().min(2, 'Title required').max(100),
   subtitle: z.string().trim().max(200).optional().or(z.literal('').transform(() => undefined)),
-  imageUrl: z.string().url('Must be a valid image URL'),
+  imageUrl: z.string().min(1, 'Banner image is required'),
+  imageAssetId: z.cuid().nullable().optional(),
   linkType: z.enum(LINK_TYPE_VALUES),
   linkId: z.string().trim().optional().or(z.literal('').transform(() => undefined)),
   externalUrl: optionalUrl,

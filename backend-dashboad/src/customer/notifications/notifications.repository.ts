@@ -10,10 +10,11 @@ export const CustomerNotificationsRepository = {
       take: limit,
       skip: offset,
       include: {
+        imageAsset: true,
         shop: {
           select: {
             profile: {
-              select: { shopName: true, logoUrl: true },
+              select: { shopName: true, logoUrl: true, logoAsset: true },
             },
           },
         },

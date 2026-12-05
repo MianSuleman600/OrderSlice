@@ -1,0 +1,95 @@
+import { prisma } from "../../config/prisma.js";
+import { supabaseAdmin } from "../../config/supabaseClient.js";
+import { AppError } from "../../utils/AppError.js";
+import { auditLog } from "./auth.audit.js";
+import { findUserByIdentity } from "./auth.identity.js";
+import type { AuthUser, UserRole } from "./auth.types.js";
+
+export const ACCESS_COOKIE_BY_ROLE: Record<UserRole, string> = {
+  admin: "admin_access_token",
+  owner: "owner_access_token",
+  customer: "customer_access_token",
+};
+
+export function isUserRole(value: unknown): value is UserRole {
+  return value === "admin" || value === "owner" || value === "customer";
+}
+
+export async function findCustomerAccess(userId: string) {
+  const profile = await prisma.profile.findUnique({
+    where: { userId },
+    select: { customer: { select: { id: true, status: true } } },
+  });
+  return profile?.customer ?? null;
+}
+
+export async function findSupabaseAccount(supabaseId: string, expectedRole: UserRole) {
+  // Older accounts used the Supabase subject as the internal user ID.
+  const account = await findUserByIdentity("supabase", supabaseId)
+    ?? await prisma.user.findUnique({
+      where: { id: supabaseId },
+      select: { id: true, email: true, role: true },
+    });
+  if (expectedRole === "admin" && account?.role === "admin") {
+    // Older sign-in recovery could leave a role row before provisioning a profile.
+    const profile = await prisma.profile.findUnique({
+      where: { userId: account.id },
+      select: { id: true },
+    });
+    if (!profile) return null;
+  }
+  return account;
+}
+
+export async function resolveAccessPrincipal(
+  token: string,
+  expectedRole: UserRole,
+  context?: { ipAddress?: string | undefined; userAgent?: string | undefined },
+): Promise<AuthUser> {
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data.user) {
+    throw new AppError("Session expired — please sign in again", 401);
+  }
+
+  const { user } = data;
+  const internalUser = await findSupabaseAccount(user.id, expectedRole);
+  if (!internalUser) {
+    throw new AppError("User record not found", 401);
+  }
+  if (internalUser.role !== expectedRole) {
+    auditLog("auth.role.mismatch", {
+      userId: internalUser.id,
+      ...context,
+      metadata: { expectedRole, dbRole: internalUser.role },
+    });
+    throw new AppError("Account integrity error — please contact support", 403);
+  }
+
+  const fullName: unknown = user.user_metadata?.fullName;
+  const principal: AuthUser = {
+    id: internalUser.id,
+    email: internalUser.email,
+    role: expectedRole,
+    fullName: typeof fullName === "string" ? fullName : null,
+    emailVerified: Boolean(user.email_confirmed_at),
+  };
+
+  if (expectedRole === "owner") {
+    const profile = await prisma.profile.findUnique({
+      where: { userId: internalUser.id },
+      select: {
+        shops: {
+          where: { status: "active" },
+          select: { id: true, profile: { select: { shopName: true } } },
+        },
+      },
+    });
+    if (profile?.shops) {
+      principal.shopId = profile.shops.id;
+      const shopName = profile.shops.profile?.shopName;
+      if (shopName) principal.shopName = shopName;
+    }
+  }
+
+  return principal;
+}

@@ -4,7 +4,6 @@
 import { getMessaging, getToken, onMessage } from 'firebase/messaging';
 import { app } from './firebase';
 import apiClient from './apiClient';
-import type { Toast } from 'react-hot-toast';
 
 const VAPID_KEY = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
 
@@ -62,9 +61,9 @@ export function listenForForegroundMessages(
   const unsubscribe = onMessage(messaging, (payload) => {
     const notif = payload.notification as Record<string, string> | undefined;
     onMessageReceived({
-      title: notif?.title ?? '',
-      body: notif?.body ?? '',
-      imageUrl: notif?.imageUrl,
+      title: payload.data?.title ?? notif?.title ?? '',
+      body: payload.data?.body ?? notif?.body ?? '',
+      imageUrl: payload.data?.imageUrl ?? notif?.imageUrl,
       deepLink: payload.data?.deepLink,
     });
   });

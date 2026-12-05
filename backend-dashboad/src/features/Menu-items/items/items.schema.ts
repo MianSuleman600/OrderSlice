@@ -1,6 +1,7 @@
 // backend/src/features/Menu-items/MenuItem/items.schema.ts
 
 import { z } from "zod";
+import { legacyImageUrlField, mediaAssetIdField } from "../../Upload/media.attach.js";
 
 export const ItemBadgeEnum = z.enum(["featured", "bestseller", "new"]);
 
@@ -14,22 +15,13 @@ export const variantSchema = z.object({
 
 export const variantUpdateSchema = variantSchema.partial();
 
-// ── Shared imageUrl field ──────────────────────────────────────────────────────
-// Allows "" (no image selected) OR a valid URL.
-// z.string().url() alone rejects "" → imageUrl gets stripped → saves as null even
-// when a valid URL was previously stored.
-const imageUrlField = z
-  .union([z.string().url("Invalid image URL"), z.literal("")])
-  .optional()
-  .nullable()
-  .transform((val) => (val === "" ? null : (val ?? null)));
-
 // ── Create ─────────────────────────────────────────────────────────────────────
 export const menuItemCreateSchema = z.object({
   categoryId:      z.string().uuid(),
   name:            z.string().min(1).max(120),
   description:     z.string().max(1000).optional().nullable(),
-  imageUrl:        imageUrlField,
+  imageUrl:        legacyImageUrlField,
+  imageAssetId:    mediaAssetIdField,
   displayPrepTime: z.number().int().min(0).default(20),
   displayPriority: z.number().int().min(0).default(0),
   itemBadge:       ItemBadgeEnum.optional().nullable(),
@@ -64,7 +56,8 @@ export const menuItemUpdateSchema = z.object({
   categoryId:      z.string().uuid().optional(),
   name:            z.string().min(1).max(120).optional(),
   description:     z.string().max(1000).optional().nullable(),
-  imageUrl:        imageUrlField,
+  imageUrl:        legacyImageUrlField,
+  imageAssetId:    mediaAssetIdField,
   displayPrepTime: z.number().int().min(0).optional(),
   displayPriority: z.number().int().min(0).optional(),
   itemBadge:       ItemBadgeEnum.nullable().optional(),

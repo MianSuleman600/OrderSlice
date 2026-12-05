@@ -13,22 +13,8 @@ export const categorySchema = z.object({
     .max(500, 'Description must be less than 500 characters')
     .optional(),
 
-  // ─── ROOT CAUSE BUG #1 ────────────────────────────────────────────────────
-  // defaultValues sets imageUrl = "" (empty string).
-  // z.string().url() REJECTS "" — so when no image is selected, Zod fails
-  // validation silently (no toast shown, form just doesn't submit).
-  // This means the form only works when a valid URL is present, which is
-  // never the case on first load because the field starts as "".
-  //
-  // Fix: allow "" (no image) OR a valid https:// URL (image uploaded).
-  // ─────────────────────────────────────────────────────────────────────────
-  imageUrl: z
-    .union([
-      z.string().url('Must be a valid URL'),
-      z.literal(''),  // no image selected → empty string is valid
-    ])
-    .optional()
-    .nullable(),      // allow null when backend returns null for existing records
+  imageUrl: z.string().optional().nullable().transform(value => value || null),
+  imageAssetId: z.cuid().nullable().optional(),
 
   isActive: z.boolean().default(true),
 });

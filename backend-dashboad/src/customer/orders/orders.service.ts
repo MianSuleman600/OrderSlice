@@ -1,8 +1,10 @@
 // src/customer/orders/orders.service.ts
+import { captureOrderImages, describeOrderItems, orderImageSelect } from "../../features/Upload/media.order.js";
 //
 // Business logic layer — delegates DB access to the repository.
 // Enforces shop settings (service window, payment methods, geofence, etc.)
 
+import { createHash } from "node:crypto";
 import { Prisma } from "../../../generated/prisma/client.js";
 import { CustomerOrdersRepository } from "./orders.repository.js";
 import { AppError } from "../../utils/AppError.js";
@@ -58,22 +60,43 @@ class CustomerOrderService {
       redeemPoints?: number;
     }
   ) {
-    // ── Idempotency check (fast-path) ─────────────────────────────────────
-    // This is a best-effort pre-check; the authoritative guard is the DB unique
-    // constraint on idempotencyKey, enforced inside the transaction below (P2002).
-    if (data.idempotencyKey) {
-      const existing = await prisma.order.findUnique({
-        where: { idempotencyKey: data.idempotencyKey },
+    const { idempotencyKey } = data;
+    const fingerprint = idempotencyKey
+      ? createHash("sha256").update(JSON.stringify([
+          data.orderType, data.addressId, data.paymentType, data.tableNumber,
+          data.notes, data.returnUrl, data.customerMobile, data.redeemPoints,
+        ])).digest("hex")
+      : null;
+
+    const replayOrder = async () => {
+      if (!idempotencyKey) return null;
+      const existing = await prisma.order.findFirst({
+        where: { customerId, idempotencyKey },
+        omit: { idempotencyFingerprint: false },
       });
-      if (existing) {
-        return { order: existing, payment: null };
+      if (!existing) return null;
+      const { idempotencyFingerprint, ...order } = existing;
+      // Legacy orders have no fingerprint but remain replayable by their customer.
+      if (idempotencyFingerprint != null && idempotencyFingerprint !== fingerprint) {
+        throw new AppError(
+          "This checkout key was already used with different order details",
+          409,
+          "IDEMPOTENCY_CONFLICT",
+        );
       }
-    }
+      return { order, payment: null };
+    };
+
+    const previousOrder = await replayOrder();
+    if (previousOrder) return previousOrder;
 
     // 1. Get the cart with items + full settings
     const cart = await CustomerOrdersRepository.findCartWithItems(customerId);
 
     if (!cart || cart.items.length === 0) {
+      // A concurrent checkout may have committed between the lookup and cart read.
+      const completedOrder = await replayOrder();
+      if (completedOrder) return completedOrder;
       throw new AppError("Cart is empty - add items before placing an order", 400);
     }
 
@@ -163,7 +186,7 @@ class CustomerOrderService {
       dealIds.length > 0
         ? prisma.deal.findMany({
             where:  { id: { in: dealIds }, shopId: cart.shopId, isActive: true },
-            select: { id: true, title: true, dealPrice: true },
+            select: { id: true, title: true, dealPrice: true, ...orderImageSelect },
           })
         : Promise.resolve([]),
     ]);
@@ -319,10 +342,7 @@ class CustomerOrderService {
     await QuotaService.assertOrderAllowed(cart.shopId);
 
     // 5. Create order + items + notification in one transaction.
-    //    Idempotency is enforced authoritatively by the DB unique constraint on
-    //    idempotencyKey: if two concurrent requests race past the fast-path check
-    //    above, the second insert raises Prisma P2002. We catch it and return the
-    //    already-created order instead of surfacing a raw DB error.
+    //    The customer-scoped unique constraint is the authoritative replay guard.
     let order: Awaited<ReturnType<typeof CustomerOrdersRepository.createOrderInTx>>;
     try {
       order = await CustomerOrdersRepository.transaction(async (tx) => {
@@ -338,7 +358,7 @@ class CustomerOrderService {
         taxAmount,
         deliveryFee,
         platformFee,
-        ...(data.idempotencyKey != null ? { idempotencyKey: data.idempotencyKey } : {}),
+        ...(idempotencyKey ? { idempotencyKey, idempotencyFingerprint: fingerprint } : {}),
         paymentType: (data.paymentType ?? null) as any,
         tableNumber: data.tableNumber ?? null,
         notes: data.notes ?? null,
@@ -364,11 +384,13 @@ class CustomerOrderService {
         (newOrder as any).tableId = tableId;
       }
 
+      const imageKey = await captureOrderImages(tx, [...menuItems, ...deals]);
       // Snapshot cart items into order items (incl. selectedModifiers JSON)
       await CustomerOrdersRepository.createOrderItemsInTx(
         tx,
-        orderItemsWithCommission.map((item) => ({
+        orderItemsWithCommission.map((item, index) => ({
           ...item,
+          imageKey: imageKey(dealById.get(cart.items[index]!.dealId ?? "")) ?? imageKey(menuItemById.get(item.menuItemId)),
           orderId: newOrder.id,
         })),
       );
@@ -488,19 +510,9 @@ class CustomerOrderService {
       return newOrder;
       });
     } catch (err) {
-      // P2002 = unique constraint violation. The only unique constraint we can
-      // race on here is idempotencyKey → return the existing order.
-      if (
-        data.idempotencyKey &&
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === "P2002"
-      ) {
-        const existing = await prisma.order.findUnique({
-          where: { idempotencyKey: data.idempotencyKey },
-        });
-        if (existing) {
-          return { order: existing, payment: null };
-        }
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const completedOrder = await replayOrder();
+        if (completedOrder) return completedOrder;
       }
       throw err;
     }
@@ -608,7 +620,7 @@ class CustomerOrderService {
     const order = await CustomerOrdersRepository.findOrderById(customerId, orderId);
 
     if (!order) throw new AppError("Order not found", 404);
-    return order;
+    return { ...order, items: await describeOrderItems(order.items) };
   }
 
   /**

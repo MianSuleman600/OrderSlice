@@ -8,6 +8,8 @@
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "postinstall": "prisma generate",
+    "media:gc": "tsx src/jobs/mediaGc.ts",
+    "media:migrate-legacy": "tsx scripts/migrate-legacy-media.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
@@ -23,6 +25,7 @@
     "@socket.io/redis-adapter": "^8.3.0",
     "@supabase/supabase-js": "^2.97.0",
     "@types/socket.io": "^3.0.1",
+    "blurhash": "2.0.5",
     "bullmq": "^5.77.6",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",

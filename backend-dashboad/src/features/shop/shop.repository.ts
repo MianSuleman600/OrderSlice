@@ -10,7 +10,7 @@ export const ShopRepository = {
     return prisma.shop.findUnique({
       where: { id: shopId },
       include: {
-        profile: true,
+        profile: { include: { logoAsset: true, bannerAsset: true } },
         settings: true,
         lead: true,
       },
@@ -37,13 +37,13 @@ export const ShopRepository = {
   async upsertProfile(
     tx: Prisma.TransactionClient,
     shopId: string,
-    update: Record<string, unknown>,
-    create: Record<string, unknown> & { shopName: string },
+    update: Prisma.ShopProfileUncheckedUpdateInput,
+    create: Omit<Prisma.ShopProfileUncheckedCreateInput, "shopId">,
   ) {
     return tx.shopProfile.upsert({
       where: { shopId },
       update,
-      create: { shopId, ...create } as any,
+      create: { shopId, ...create },
     });
   },
 

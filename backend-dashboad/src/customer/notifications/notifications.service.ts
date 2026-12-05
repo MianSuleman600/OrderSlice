@@ -2,11 +2,29 @@
 
 import { CustomerNotificationsRepository } from "./notifications.repository.js";
 import { AppError } from "../../utils/AppError.js";
-import { sendPushNotification } from "../../services/firebase-admin.js";
+import { sendPushNotification, type PushPayload } from "../../services/firebase-admin.js";
+import { attachAsset, getUsableAsset } from "../../features/Upload/media.attach.js";
+import { describeImage } from "../../features/Upload/media.view.js";
+import { ALLOWED_FOLDERS } from "../../features/Upload/media.config.js";
+import { mediaUrl } from "../../features/Upload/media.url.js";
 import { prisma } from "../../config/prisma.js";
 import { emitNewNotification } from "../../core/realtime/notificationEmitter.js";
 import { ShopDeviceTokensRepository } from "../../features/notifications/shop-device-tokens.repository.js";
 import type { ListNotificationsQueryDTO } from "./notifications.schema.js";
+
+async function sendCustomerPush(tokens: { token: string; platform: string }[], payload: PushPayload) {
+  const web = tokens.filter(row => row.platform === "web").map(row => row.token);
+  const native = tokens.filter(row => row.platform !== "web").map(row => row.token);
+  const results = await Promise.all([
+    ...(web.length ? [sendPushNotification(web, payload, { customerWeb: true })] : []),
+    ...(native.length ? [sendPushNotification(native, payload)] : []),
+  ]);
+  return {
+    success: results.reduce((sum, result) => sum + result.success, 0),
+    failure: results.reduce((sum, result) => sum + result.failure, 0),
+    invalidTokens: results.flatMap(result => result.invalidTokens),
+  };
+}
 
 class CustomerNotificationsService {
   async getNotifications(customerId: string, query: ListNotificationsQueryDTO) {
@@ -23,11 +41,14 @@ class CustomerNotificationsService {
         message: n.message,
         type: n.type,
         imageUrl: n.imageUrl,
+        imageAssetId: n.imageAssetId,
+        image: describeImage(n.imageUrl, n.imageAsset),
         deepLink: n.deepLink,
         readAt: n.readAt?.toISOString() ?? null,
         createdAt: n.createdAt.toISOString(),
         shopName: n.shop?.profile?.shopName ?? null,
         shopLogoUrl: n.shop?.profile?.logoUrl ?? null,
+        shopLogo: describeImage(n.shop?.profile?.logoUrl, n.shop?.profile?.logoAsset),
       })),
       total,
       unreadCount,
@@ -138,8 +159,8 @@ class CustomerNotificationsService {
 
       const tokens = await CustomerNotificationsRepository.findTokensByCustomerIds([customerId]);
       if (tokens.length > 0) {
-        const result = await sendPushNotification(
-          tokens.map((t) => t.token),
+        const result = await sendCustomerPush(
+          tokens,
           {
             title: notificationTitle,
             body: notificationMessage,
@@ -162,7 +183,7 @@ class CustomerNotificationsService {
     shopId: string,
     title: string,
     message: string,
-    imageUrl?: string,
+    imageAssetId?: string,
     deepLink?: string,
   ) {
     // Get all customers who have saved this shop
@@ -174,20 +195,24 @@ class CustomerNotificationsService {
     const savedCustomerIds = [...new Set(savedShops.map((s) => s.customerId))];
     // Promotions respect the customer's opt-out preference.
     const customerIds = await CustomerNotificationsRepository.filterPromoOptIn(savedCustomerIds);
-    if (customerIds.length === 0) return { sent: 0, totalCustomers: 0 };
+    const owner = imageAssetId ? {
+      assetId: imageAssetId, ownerType: "SHOP" as const, ownerId: shopId,
+      allowedFolders: ALLOWED_FOLDERS,
+    } : null;
+    if (customerIds.length === 0) {
+      if (owner) await prisma.$transaction(tx => getUsableAsset(tx, owner));
+      return { sent: 0, totalCustomers: 0 };
+    }
 
-    // Create notification in DB for each customer
-    const notificationData = customerIds.map((customerId) => ({
-      shopId,
-      customerId,
-      title,
-      message,
-      type: "info" as const,
-      imageUrl: imageUrl ?? null,
-      deepLink: deepLink ?? null,
-    }));
-
-    await prisma.notification.createMany({ data: notificationData });
+    const image = await prisma.$transaction(async tx => {
+      const asset = owner ? await attachAsset(tx, owner) : null;
+      const url = asset ? mediaUrl(asset.baseKey, asset.width) : null;
+      await tx.notification.createMany({ data: customerIds.map(customerId => ({
+        shopId, customerId, title, message, type: "info", imageAssetId: asset?.id,
+        imageUrl: url, deepLink: deepLink ?? null,
+      })) });
+      return { imageAssetId: asset?.id, imageUrl: url, image: describeImage(url, asset) };
+    });
 
     // Emit socket event to each customer who is currently online
     const socketPayload = {
@@ -195,6 +220,7 @@ class CustomerNotificationsService {
       title,
       message,
       type: "info" as const,
+      ...image,
       referenceId: shopId,
       referenceType: "promotional",
       deepLink: deepLink ?? null,
@@ -207,9 +233,9 @@ class CustomerNotificationsService {
 
     // Send push notifications to all device tokens
     const tokens = await CustomerNotificationsRepository.findTokensByCustomerIds(customerIds);
-    const result = await sendPushNotification(
-      tokens.map((t) => t.token),
-      { title, body: message, imageUrl, data: { type: "promotional", deepLink: deepLink ?? "" } },
+    const result = await sendCustomerPush(
+      tokens,
+      { title, body: message, imageUrl: image.imageUrl ?? undefined, data: { type: "promotional", deepLink: deepLink ?? "" } },
     );
 
     if (result.invalidTokens.length > 0) {
@@ -272,8 +298,8 @@ class CustomerNotificationsService {
 
     // Send push to all device tokens
     const tokens = await CustomerNotificationsRepository.findTokensByCustomerIds(customerIds);
-    const result = await sendPushNotification(
-      tokens.map((t) => t.token),
+    const result = await sendCustomerPush(
+      tokens,
       { title, body: message, imageUrl, data: { type: "broadcast", deepLink: deepLink ?? "" } },
     );
 

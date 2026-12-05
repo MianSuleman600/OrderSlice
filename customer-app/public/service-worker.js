@@ -1,10 +1,21 @@
-const CACHE_NAME = 'orderslice-v2';
-const STATIC_ASSETS = [
-  '/',
-  '/cart',
-  '/orders',
-  '/profile',
-];
+
+importScripts('/pwa-config.js');
+
+const config = self.ORDER_SLICE_PWA;
+const STATIC_CACHE = 'static-v' + config.buildId;
+const PUBLIC_CACHE = 'public-v' + config.buildId;
+const MEDIA_CACHE = 'media-v1';
+const MEDIA_LIMIT = 300;
+const MEDIA_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const CACHED_AT = 'x-orderslice-cached-at';
+const OFFLINE_SHELLS = new Set(['/', '/cart', '/orders', '/profile']);
+const cachesToKeep = new Set([STATIC_CACHE, PUBLIC_CACHE, MEDIA_CACHE]);
+let mediaBase;
+try {
+  mediaBase = new URL(config.mediaBase);
+} catch {
+  // An unconfigured media origin leaves ordinary image fetching in place.
+}
 
 // ─── Shared offline queue (IndexedDB) ───────────────────────────────────────
 // localStorage does NOT exist in service-worker scope, so the queue lives in
@@ -46,109 +57,186 @@ async function notifyClientsQueued() {
     client.postMessage({ type: 'offline-queued' });
   }
 }
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    })
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-      );
-    })
-  );
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-
-  // Only intercept same-origin requests — let cross-origin API calls (direct
-  // backend URL in dev) pass through without SW involvement.
-  if (url.origin !== self.location.origin) return;
-
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(networkFirstWithQueue(request));
-  } else if (request.mode === 'navigate') {
-    event.respondWith(networkFirstWithFallback(request));
-  } else {
-    event.respondWith(cacheFirst(request));
-  }
-});
-
-async function networkFirstWithQueue(request) {
-  try {
-    const response = await fetch(request.clone());
-    if (request.method === 'GET') {
-      const cache = await caches.open(CACHE_NAME);
-      cache.put(request, response.clone());
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await openCache(PUBLIC_CACHE);
+    if (cache) {
+      await Promise.allSettled([...OFFLINE_SHELLS].map(async path => {
+        const request = new Request(new URL(path, self.location.origin), { credentials: 'omit' });
+        const response = await fetch(request);
+        if (cacheable(response) && response.headers.get('content-type')?.startsWith('text/html')) {
+          await cache.put(request, response);
+        }
+      }));
     }
-    return response;
-  } catch {
-    const cached = request.method === 'GET' ? await caches.match(request) : null;
-    if (cached) return cached;
-    // Only queue order placement; other offline POSTs are handled by the app's
-    // own optimistic queue (lib/offlineSync.ts).
-    if (request.method === 'POST' && url.pathname.endsWith('/orders')) {
-      try {
-        const clone = request.clone();
-        const body = await clone.json();
-        const idempotencyKey = body.idempotencyKey || crypto.randomUUID();
-        const payload = { ...body, idempotencyKey };
-        await addToQueue({
-          id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-          action: { type: 'placeOrder', payload, idempotencyKey },
-          createdAt: new Date().toISOString(),
-          retries: 0,
-        });
-        await notifyClientsQueued();
-        return new Response(JSON.stringify({ success: true, data: { queued: true } }), {
-          status: 202,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      } catch (err) {
-        return new Response(
-          JSON.stringify({ success: false, error: { message: 'Failed to queue offline order' } }),
-          { status: 503, headers: { 'Content-Type': 'application/json' } },
-        );
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => !cachesToKeep.has(name) &&
+      (name.startsWith('static-v') || name.startsWith('public-v') || /^orderslice-v\d+$/.test(name))
+    ).map(name => caches.delete(name)));
+    const media = await openCache(MEDIA_CACHE);
+    if (media) {
+      for (const key of await media.keys()) {
+        if (!freshMedia(await media.match(key))) await media.delete(key);
       }
     }
-    return new Response(
-      JSON.stringify({ success: false, error: { message: 'Offline' } }),
-      { status: 503, headers: { 'Content-Type': 'application/json' } },
-    );
+    await self.clients.claim();
+  })());
+});
+
+function isMedia(request, url) {
+  if (request.destination !== 'image' || !mediaBase || url.origin !== mediaBase.origin) return false;
+  return url.pathname.startsWith(mediaBase.pathname.replace(/\/+$/, '') + '/');
+}
+
+function isPublicPage(path) {
+  return OFFLINE_SHELLS.has(path) || /^\/shop\/[^/]+(?:\/item\/[^/]+)?\/?$/.test(path);
+}
+
+function isPublicShopApi(path) {
+  return /^\/api\/v1\/customer\/shops(?:\/[^/]+(?:\/(?:menu|banners))?)?\/?$/.test(path);
+}
+
+function isStatic(request, path) {
+  if (path.startsWith('/_next/static/')) return true;
+  return ['image', 'font', 'style', 'script'].includes(request.destination) &&
+    /\.(?:avif|webp|png|svg|jpe?g|gif|ico|woff2?|css|js)$/.test(path);
+}
+
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method === 'GET' && !request.headers.has('range') && isMedia(request, url)) {
+    event.respondWith(mediaCacheFirst(event));
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+
+  if (request.method === 'POST' && url.pathname === '/api/v1/customer/orders') {
+    event.respondWith(placeOrderWithQueue(request));
+  } else if (request.method === 'GET') {
+    if (url.pathname.startsWith('/api/')) {
+      if (isPublicShopApi(url.pathname) && !request.headers.has('authorization')) event.respondWith(publicNetworkFirst(event));
+    } else if (request.mode === 'navigate') {
+      if (isPublicPage(url.pathname)) event.respondWith(publicNetworkFirst(event));
+    } else if (!request.headers.has('range') && isStatic(request, url.pathname)) {
+      event.respondWith(staticCacheFirst(event));
+    }
+  }
+});
+
+async function openCache(name) {
+  try {
+    return await caches.open(name);
+  } catch {
+    return null;
   }
 }
 
-async function networkFirstWithFallback(request) {
+function cacheable(response) {
+  return response.status === 200 && response.type !== 'opaque' && !response.redirected;
+}
+
+function cacheInBackground(event, cache, response) {
+  if (cacheable(response) && cache) {
+    event.waitUntil(cache.put(event.request, response.clone()).catch(() => {}));
+  }
+}
+
+async function publicNetworkFirst(event) {
+  const cache = await openCache(PUBLIC_CACHE);
   try {
-    const response = await fetch(request);
-    const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
+    const response = await fetch(event.request);
+    const type = response.headers.get('content-type') || '';
+    if (event.request.mode === 'navigate' ? type.startsWith('text/html') : type.includes('application/json')) {
+      cacheInBackground(event, cache, response);
+    }
     return response;
   } catch {
-    const cached = await caches.match(request);
-    return cached || new Response('Offline', { status: 503 });
+    return await cache?.match(event.request) || new Response('Offline', { status: 503 });
   }
 }
 
-async function cacheFirst(request) {
-  const cached = await caches.match(request);
+async function staticCacheFirst(event) {
+  const cache = await openCache(STATIC_CACHE);
+  const cached = await cache?.match(event.request);
   if (cached) return cached;
+  const response = await fetch(event.request);
+  if (!response.headers.get('content-type')?.startsWith('text/html')) {
+    cacheInBackground(event, cache, response);
+  }
+  return response;
+}
+
+function freshMedia(response) {
+  const savedAt = Number(response?.headers.get(CACHED_AT));
+  return !!response && cacheable(response) && savedAt > 0 && Date.now() - savedAt < MEDIA_MAX_AGE;
+}
+
+let mediaWrites = Promise.resolve();
+
+async function cacheMedia(request, response) {
   try {
-    const response = await fetch(request);
-    const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
-    return response;
+    const cache = await caches.open(MEDIA_CACHE);
+    if (freshMedia(await cache.match(request))) {
+      void response.body?.cancel().catch(() => {});
+      return;
+    }
+    const headers = new Headers(response.headers);
+    headers.set(CACHED_AT, String(Date.now()));
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    await cache.delete(request);
+    await cache.put(request, new Response(response.body, { headers }));
+    const keys = await cache.keys();
+    await Promise.all(keys.slice(0, Math.max(0, keys.length - MEDIA_LIMIT)).map(key => cache.delete(key)));
+  } catch (error) {
+    if (error?.name === 'QuotaExceededError') await caches.delete(MEDIA_CACHE);
+    else console.warn('Media cache write failed', error?.name);
+  }
+}
+
+async function mediaCacheFirst(event) {
+  const { request } = event;
+  const cache = await openCache(MEDIA_CACHE);
+  const cached = await cache?.match(request);
+  if (freshMedia(cached)) return cached;
+  if (cached) await cache.delete(request);
+  const response = await fetch(request);
+  if (cacheable(response) && response.headers.get('content-type')?.startsWith('image/')) {
+    const copy = response.clone();
+    mediaWrites = mediaWrites.catch(() => {}).then(() => cacheMedia(request, copy));
+    event.waitUntil(mediaWrites);
+  }
+  return response;
+}
+
+function jsonResponse(payload, status) {
+  return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+async function placeOrderWithQueue(request) {
+  try {
+    return await fetch(request.clone());
   } catch {
-    return new Response('', { status: 204 });
+    try {
+      const body = await request.json();
+      const idempotencyKey = body.idempotencyKey || crypto.randomUUID();
+      await addToQueue({
+        id: crypto.randomUUID(),
+        action: { type: 'placeOrder', payload: { ...body, idempotencyKey }, idempotencyKey },
+        createdAt: new Date().toISOString(),
+        retries: 0,
+      });
+      await notifyClientsQueued();
+      return jsonResponse({ success: true, data: { queued: true } }, 202);
+    } catch {
+      return jsonResponse({ success: false, error: { message: 'Failed to queue offline order' } }, 503);
+    }
   }
 }

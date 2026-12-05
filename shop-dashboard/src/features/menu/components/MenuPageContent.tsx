@@ -22,11 +22,9 @@ export default function MenuPage() {
     createCategory,
     updateCategory,
     deleteCategory,
-    uploadImage,
     isCreating,
     isUpdating,
     isDeleting,
-    isUploadingImage,
   } = useCategories();
 
   const [formDialogOpen, setFormDialogOpen] = useState(false);
@@ -159,9 +157,7 @@ return (
             });
           }
         }}
-        onUploadImage={uploadImage}
         isSubmitting={isCreating || isUpdating}
-        isUploadingImage={isUploadingImage}
       />
 
       <DeleteCategoryDialog

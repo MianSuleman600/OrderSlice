@@ -8,6 +8,8 @@
 
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { useState } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -55,7 +57,7 @@ function NotificationRow({ item }: { item: NotificationItem }) {
       {/* Icon */}
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted">
         {item.shopLogoUrl ? (
-          <img src={item.shopLogoUrl} alt="" className="h-8 w-8 rounded-lg object-cover" />
+          <div className="w-8 overflow-hidden rounded-lg"><AppImage image={item.shopLogoUrl} alt="" sizes="32px" aspectRatio="1/1" fallback="shop" /></div>
         ) : (
           <Store className="h-5 w-5 text-muted-foreground" />
         )}

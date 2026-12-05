@@ -1,4 +1,5 @@
 // src/features/orders/orders.service.ts
+import { captureOrderImages, orderImageSelect } from "../Upload/media.order.js";
 import { Prisma }   from "../../../generated/prisma/client.js";
 import { prisma }   from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
@@ -225,6 +226,7 @@ class OrdersService {
             id:           true,
             name:         true,
             hasVariants:  true,
+            ...orderImageSelect,
             isActive:     true,
             sellingPrice: true,
           },
@@ -245,6 +247,8 @@ class OrdersService {
 
       const menuItemById     = new Map(menuItems.map((m) => [m.id, m]));
       const variantById      = new Map(variants.map((v) => [v.id, v]));
+
+      const imageKey = await captureOrderImages(tx, menuItems);
 
       // ── Build price-snapshot items ─────────────────────────────────────────
       const itemSnapshots = await Promise.all(
@@ -286,6 +290,7 @@ class OrdersService {
             menuItemId:           item.menuItemId,
             variantId:            item.variantId ?? null,
             name:                 menuItem.name,
+            imageKey:             imageKey(menuItem),
             sizeName,
             baseUnitPrice,
             unitPrice:            baseUnitPrice,

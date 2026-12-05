@@ -111,7 +111,7 @@ export const notificationsService = {
   async sendToCustomers(data: {
     title: string;
     message: string;
-    imageUrl?: string;
+    imageAssetId?: string;
     deepLink?: string;
   }): Promise<{ sent: number; totalCustomers: number; failed: number }> {
     try {

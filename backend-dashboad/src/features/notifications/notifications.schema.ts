@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { legacyImageUrlField } from "../Upload/media.attach.js";
 
 export const registerShopTokenSchema = z.object({
   token:    z.string().min(10),
@@ -31,7 +32,8 @@ export const markNotificationReadSchema = z.object({
 export const sendToCustomersSchema = z.object({
   title: z.string().min(1).max(200),
   message: z.string().min(1).max(2000),
-  imageUrl: z.string().url("Invalid image URL").optional().or(z.literal("")),
+  imageUrl: legacyImageUrlField,
+  imageAssetId: z.cuid().optional(),
   deepLink: z.string().optional(),
 });
 

@@ -4,7 +4,7 @@ import { Category } from '@/src/features/menu/types';
 import { Card } from '@/components/ui/card';
 import { Edit2, Trash2, Package, ChevronRight } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 
 interface CategoryCardProps {
   category: Category;
@@ -26,14 +26,10 @@ export function CategoryCard({ category, onEdit, onDelete }: CategoryCardProps) 
     >
       {/* IMAGE SECTION - 82% Height */}
       <div className="relative h-[82%] w-full overflow-hidden bg-zinc-900">
-        {category.imageUrl ? (
-          <Image
-            src={category.imageUrl}
-            alt={category.name}
-            fill
-            priority
-            className="object-cover z-0 transition-transform duration-700 ease-out group-hover:scale-110 opacity-80 group-hover:opacity-100"
-          />
+        {(category.image?.src || category.imageUrl) ? (
+          <AppImage image={category.image ?? category.imageUrl} alt={category.name} fill
+            sizes="(min-width: 1280px) 260px, (min-width: 768px) 30vw, 45vw"
+            imageClassName="z-0 transition-transform duration-700 ease-out group-hover:scale-110 opacity-80 group-hover:opacity-100" />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
             <Package className="h-12 w-12 text-zinc-800" />

@@ -1,0 +1,12 @@
+BEGIN;
+DROP POLICY IF EXISTS media_no_insert ON storage.objects;
+CREATE POLICY media_no_insert ON storage.objects AS RESTRICTIVE FOR INSERT TO anon, authenticated WITH CHECK (bucket_id NOT IN ('shop-images','private-docs'));
+DROP POLICY IF EXISTS media_no_update ON storage.objects;
+CREATE POLICY media_no_update ON storage.objects AS RESTRICTIVE FOR UPDATE TO anon, authenticated USING (bucket_id NOT IN ('shop-images','private-docs')) WITH CHECK (bucket_id NOT IN ('shop-images','private-docs'));
+DROP POLICY IF EXISTS media_no_delete ON storage.objects;
+CREATE POLICY media_no_delete ON storage.objects AS RESTRICTIVE FOR DELETE TO anon, authenticated USING (bucket_id NOT IN ('shop-images','private-docs'));
+DROP POLICY IF EXISTS private_docs_no_read ON storage.objects;
+CREATE POLICY private_docs_no_read ON storage.objects AS RESTRICTIVE FOR SELECT TO anon, authenticated USING (bucket_id <> 'private-docs');
+DROP POLICY IF EXISTS public_media_read ON storage.objects;
+CREATE POLICY public_media_read ON storage.objects FOR SELECT TO anon, authenticated USING (bucket_id='shop-images');
+COMMIT;

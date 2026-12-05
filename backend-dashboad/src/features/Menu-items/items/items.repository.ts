@@ -6,6 +6,7 @@ import type { Prisma } from "../../../../generated/prisma/client.js";
 import { prisma } from "../../../config/prisma.js";
 
 const menuItemInclude = {
+  imageAsset: true,
   variants:  { orderBy: { sizeName: "asc" as const } },
   category:  { select: { id: true, name: true } },
 } satisfies Prisma.MenuItemInclude;
@@ -50,7 +51,7 @@ export const MenuItemsRepository = {
     });
   },
 
-  async createInTx(tx: Prisma.TransactionClient, data: Prisma.MenuItemCreateInput) {
+  async createInTx(tx: Prisma.TransactionClient, data: Prisma.MenuItemUncheckedCreateInput) {
     return tx.menuItem.create({ data });
   },
 
@@ -67,7 +68,7 @@ export const MenuItemsRepository = {
     });
   },
 
-  async updateInTx(tx: Prisma.TransactionClient, menuItemId: string, data: Prisma.MenuItemUpdateInput) {
+  async updateInTx(tx: Prisma.TransactionClient, menuItemId: string, data: Prisma.MenuItemUncheckedUpdateInput) {
     return tx.menuItem.update({
       where: { id: menuItemId },
       data,
@@ -99,8 +100,8 @@ export const MenuItemsRepository = {
     return prisma.menuItem.delete({ where: { id: menuItemId } });
   },
 
-  async softDeleteById(menuItemId: string) {
-    return prisma.menuItem.update({
+  async softDeleteById(menuItemId: string, tx: Prisma.TransactionClient = prisma) {
+    return tx.menuItem.update({
       where: { id: menuItemId },
       data:  { deletedAt: new Date(), isActive: false },
     });
@@ -114,10 +115,11 @@ export const MenuItemsRepository = {
     });
   },
 
-  async restoreById(shopId: string, menuItemId: string) {
-    return prisma.menuItem.update({
+  async restoreById(shopId: string, menuItemId: string, tx: Prisma.TransactionClient = prisma) {
+    return tx.menuItem.update({
       where: { id: menuItemId, shopId },
       data:  { deletedAt: null, isActive: true },
+      include: menuItemInclude,
     });
   },
 

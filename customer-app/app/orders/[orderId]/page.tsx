@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { use, useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -325,6 +327,11 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
               <div className="space-y-2.5">
                 {order.items.map((item) => (
                   <div key={item.id} className="flex items-center justify-between rounded-xl border border-border bg-muted/50 px-4 py-3">
+                    {item.image?.src && (
+                      <div className="mr-3 w-12 shrink-0 overflow-hidden rounded-lg">
+                        <AppImage image={item.image} alt="" sizes="48px" aspectRatio="1/1" />
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-foreground">{item.name}</p>
                       {item.sizeName && (

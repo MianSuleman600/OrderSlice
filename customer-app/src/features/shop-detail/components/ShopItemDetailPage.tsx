@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
+import { ReportImage } from '@/src/components/media/ReportImage';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -13,14 +14,12 @@ import {
   ChevronUp,
   Clock,
   Flame,
-  ImageOff,
   Leaf,
   Minus,
   Plus,
   RefreshCw,
   ShoppingCart,
   Star,
-  UtensilsCrossed,
   Zap,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -45,15 +44,6 @@ function getItemPrice(item: MenuItemData): number {
   const variantPrices = item.variants.map((v) => Number(v.sellingPrice));
   const base = Number(item.sellingPrice ?? 0);
   return variantPrices.length > 0 ? Math.min(...variantPrices) : base;
-}
-
-function ImagePlaceholder() {
-  return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-muted/40 to-muted/10">
-      <ImageOff className="h-12 w-12 text-muted-foreground/20" />
-      <span className="text-xs font-medium text-muted-foreground/40">No image available</span>
-    </div>
-  );
 }
 
 // Modifier group picker — renders a radio (maxSelect=1) or checkbox (maxSelect>1) section.
@@ -468,7 +458,6 @@ export default function ShopItemDetailPage({
     );
   }
 
-  const heroImage = detailContent.imageUrl || item.imageUrl || shop.bannerUrl;
   const benefits = detailContent.benefits;
 
   return (
@@ -503,19 +492,12 @@ export default function ShopItemDetailPage({
 
             {/* Hero Image */}
             <div className="relative w-full aspect-[4/3] md:aspect-[16/9] rounded-2xl overflow-hidden bg-muted/20 shadow-lg group">
-              {heroImage ? (
-                <Image
-                  src={heroImage}
-                  alt={item.name}
-                  fill
-                  className="object-cover group-hover:scale-105 transition-transform duration-700"
-                  priority
-                />
-              ) : (
-                <ImagePlaceholder />
-              )}
+              <AppImage image={detailContent.imageUrl} alternate={item.image ?? item.imageUrl} alt={item.name}
+                fill sizes="(min-width: 1280px) 780px, (min-width: 1024px) 55vw, (min-width: 768px) calc(100vw - 80px), calc(100vw - 32px)"
+                imageClassName="group-hover:scale-105 transition-transform duration-700" priority fallbackLabel={item.name} />
               <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
 
+              <div className="absolute right-3 top-3"><ReportImage assetId={item.image?.assetId} /></div>
               {/* Badges */}
               <div className="absolute top-4 left-4 flex flex-wrap gap-2">
                 {item.itemBadge === 'bestseller' && (
@@ -810,13 +792,8 @@ export default function ShopItemDetailPage({
                     className="flex gap-4 bg-card rounded-xl border border-border/40 hover:border-primary/30 hover:shadow-md transition-all duration-200 p-3 group"
                   >
                     <div className="relative w-24 h-24 rounded-lg overflow-hidden shrink-0 bg-muted/20">
-                      {rel.imageUrl ? (
-                        <Image src={rel.imageUrl} alt={rel.name} fill className="object-cover group-hover:scale-110 transition-transform duration-300" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center">
-                          <UtensilsCrossed className="h-6 w-6 text-muted-foreground/20" />
-                        </div>
-                      )}
+                      <AppImage image={rel.image ?? rel.imageUrl} alt={rel.name} fill sizes="96px"
+                        imageClassName="group-hover:scale-110 transition-transform duration-300" />
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                       <div>

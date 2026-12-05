@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
+import { AppImage, type ImageData } from '@/src/components/media/AppImage';
 import { Star, Timer, Heart } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,6 +20,7 @@ export type ShopCardData = {
     slug: string | null;
     logoUrl: string | null;
     bannerUrl: string | null;
+    banner?: ImageData;
     description: string | null;
     cuisineType: string | null;
     city: string | null;
@@ -119,25 +120,9 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
       <Link href={`/shop/${slug}`} className="block">
         {/* ── Banner ── */}
         <div className="relative h-48 w-full overflow-hidden bg-muted/30">
-          {profile.bannerUrl ? (
-            <Image
-              src={profile.bannerUrl}
-              alt={profile.shopName}
-              fill
-              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-              className="object-cover transition-transform duration-500 group-hover:scale-105"
-              loading="lazy"
-            />
-          ) : (
-             <div
-              className="absolute inset-0 transition-transform duration-700 ease-out group-hover:scale-105"
-              style={{
-                background: `radial-gradient(circle at 30% 50%, hsl(15 90% 64% / 0.35), transparent 55%),
-                             radial-gradient(circle at 80% 20%, hsl(45 90% 65% / 0.25), transparent 45%),
-                             linear-gradient(135deg, hsl(15 90% 96%), hsl(35 80% 92%))`,
-              }}
-            />
-          )}
+          <AppImage image={profile.banner ?? profile.bannerUrl} alt={profile.shopName} fill
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" fallback="shop"
+            imageClassName="transition-transform duration-500 group-hover:scale-105" />
 
           {/* Featured Badge */}
           {isFeatured && (

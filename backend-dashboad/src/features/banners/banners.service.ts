@@ -2,6 +2,10 @@
 //
 // Business logic layer — delegates DB access to the repository.
 
+import type { Prisma } from "../../../generated/prisma/client.js";
+import { lockMediaTarget, resolveMediaChange, scheduleRelease } from "../Upload/media.attach.js";
+import { withImage } from "../Upload/media.view.js";
+import { invalidateCache } from "../../middleware/responseCache.js";
 import { BannersRepository } from "./banners.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import {
@@ -18,7 +22,6 @@ function buildBannerData(data: CreateBannerDTO) {
     shopId: data.shopId,
     title: data.title,
     subtitle: data.subtitle ?? null,
-    imageUrl: data.imageUrl,
     linkType: data.linkType,
     linkId:
       data.linkType === "menu_item" || data.linkType === "category"
@@ -40,17 +43,18 @@ function buildBannerData(data: CreateBannerDTO) {
 async function assertLinkTargetExists(
   shopId: string,
   linkType: BannerLinkType,
-  linkId?: string | null
+  linkId?: string | null,
+  tx?: Prisma.TransactionClient,
 ) {
   if (!linkId || linkType === "external" || linkType === "none") return;
 
   if (linkType === "menu_item") {
-    const item = await BannersRepository.findMenuItemById(shopId, linkId);
+    const item = await BannersRepository.findMenuItemById(shopId, linkId, tx);
     if (!item) throw new AppError("Linked menu item not found", 404);
   }
 
   if (linkType === "category") {
-    const category = await BannersRepository.findCategoryById(shopId, linkId);
+    const category = await BannersRepository.findCategoryById(shopId, linkId, tx);
     if (!category) throw new AppError("Linked category not found", 404);
   }
 }
@@ -65,7 +69,7 @@ class BannersService {
   async createBanner(data: CreateBannerDTO) {
     await assertLinkTargetExists(data.shopId, data.linkType, data.linkId);
 
-    return prisma.$transaction(async (tx) => {
+    const banner = await prisma.$transaction(async (tx) => {
       const currentCount = await tx.banner.count({ where: { shopId: data.shopId } });
       await QuotaService.assertWithinQuota(data.shopId, "banners", currentCount, tx);
 
@@ -82,14 +86,21 @@ class BannersService {
         }
       }
 
-      return tx.banner.create({ data: buildBannerData(data) as any });
+      const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: data.shopId, allowedFolders: ["banners"] }, data);
+      if (!media.fields.imageUrl) throw new AppError("Choose an uploaded banner image.", 422, "ASSET_REQUIRED");
+      return tx.banner.create({
+        data: { ...buildBannerData(data), ...media.fields, imageUrl: media.fields.imageUrl },
+        include: { imageAsset: true },
+      });
     });
+    void invalidateCache(`http-cache:/api/v1/customer/shops/${data.shopId}*`);
+    return withImage(banner);
   }
 
   async getBanners(shopId: string, query: GetBannersQueryDTO) {
     const { search, isActive, linkType, sortBy, sortOrder } = query;
 
-    const where: Record<string, unknown> = {
+    const where: Prisma.BannerWhereInput = {
       shopId,
       ...(isActive !== undefined ? { isActive } : {}),
       ...(linkType ? { linkType } : {}),
@@ -103,65 +114,81 @@ class BannersService {
         : {}),
     };
 
-    const orderBy =
+    const orderBy: Prisma.BannerOrderByWithRelationInput[] =
       sortBy === "priority"
         ? [{ priority: sortOrder }, { updatedAt: "desc" }]
         : [{ [sortBy]: sortOrder }, { updatedAt: "desc" }];
 
-    return BannersRepository.findMany(where as any, orderBy as any);
+    return (await BannersRepository.findMany(where, orderBy)).map(withImage);
   }
 
   async getBannerById(shopId: string, bannerId: string) {
     const banner = await BannersRepository.findById(shopId, bannerId);
     if (!banner) throw new AppError("Banner not found", 404);
-    return banner;
+    return withImage(banner);
   }
 
   async updateBanner(shopId: string, bannerId: string, data: UpdateBannerDTO) {
-    const existing = await BannersRepository.findById(shopId, bannerId);
-    if (!existing) throw new AppError("Banner not found", 404);
+    const result = await prisma.$transaction(async tx => {
+      if (data.imageAssetId !== undefined || data.imageUrl !== undefined) await lockMediaTarget(tx, `banner:${bannerId}`);
+      const existing = await tx.banner.findFirst({ where: { id: bannerId, shopId } });
+      if (!existing) throw new AppError("Banner not found", 404);
 
-    const parsed = createBannerSchema.parse({
-      shopId,
-      title: data.title ?? existing.title,
-      subtitle: data.subtitle ?? existing.subtitle ?? undefined,
-      imageUrl: data.imageUrl ?? existing.imageUrl,
-      linkType: data.linkType ?? existing.linkType,
-      linkId: data.linkId ?? existing.linkId ?? undefined,
-      externalUrl: data.externalUrl ?? existing.externalUrl ?? undefined,
-      isActive: data.isActive ?? existing.isActive,
-      priority: data.priority ?? existing.priority,
-      targetDays: data.targetDays ?? existing.targetDays,
-      targetWeather: data.targetWeather ?? existing.targetWeather,
-      targetCustomerType: data.targetCustomerType ?? existing.targetCustomerType,
-      startDate: data.startDate ?? existing.startDate ?? undefined,
-      endDate: data.endDate ?? existing.endDate ?? undefined,
-      hasCountdown: data.hasCountdown ?? existing.hasCountdown,
-      countdownEnd: data.countdownEnd ?? existing.countdownEnd ?? undefined,
-    });
-
-    await assertLinkTargetExists(parsed.shopId, parsed.linkType, parsed.linkId);
-
-    // Enforce the active-banner cap when activating a previously-inactive banner.
-    if (parsed.isActive && !existing.isActive) {
-      const activeCount = await prisma.banner.count({
-        where: { shopId, isActive: true, id: { not: bannerId } },
+      const parsed = createBannerSchema.parse({
+        shopId,
+        title: data.title ?? existing.title,
+        subtitle: data.subtitle ?? existing.subtitle ?? undefined,
+        linkType: data.linkType ?? existing.linkType,
+        linkId: data.linkId ?? existing.linkId ?? undefined,
+        externalUrl: data.externalUrl ?? existing.externalUrl ?? undefined,
+        isActive: data.isActive ?? existing.isActive,
+        priority: data.priority ?? existing.priority,
+        targetDays: data.targetDays ?? existing.targetDays,
+        targetWeather: data.targetWeather ?? existing.targetWeather,
+        targetCustomerType: data.targetCustomerType ?? existing.targetCustomerType,
+        startDate: data.startDate ?? existing.startDate ?? undefined,
+        endDate: data.endDate ?? existing.endDate ?? undefined,
+        hasCountdown: data.hasCountdown ?? existing.hasCountdown,
+        countdownEnd: data.countdownEnd ?? existing.countdownEnd ?? undefined,
       });
-      if (activeCount >= MAX_ACTIVE_BANNERS) {
-        throw new AppError(
-          `You can have at most ${MAX_ACTIVE_BANNERS} active banners. Deactivate one first.`,
-          400,
-          "ACTIVE_BANNER_LIMIT",
-        );
-      }
-    }
 
-    return BannersRepository.update(bannerId, buildBannerData(parsed) as any);
+      await assertLinkTargetExists(parsed.shopId, parsed.linkType, parsed.linkId, tx);
+
+      // Enforce the active-banner cap when activating a previously-inactive banner.
+      if (parsed.isActive && !existing.isActive) {
+        const activeCount = await tx.banner.count({
+          where: { shopId, isActive: true, id: { not: bannerId } },
+        });
+        if (activeCount >= MAX_ACTIVE_BANNERS) {
+          throw new AppError(
+            `You can have at most ${MAX_ACTIVE_BANNERS} active banners. Deactivate one first.`,
+            400,
+            "ACTIVE_BANNER_LIMIT",
+          );
+        }
+      }
+
+      const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["banners"] }, data, existing);
+      if (media.fields.imageUrl === null) throw new AppError("A banner must have an image.", 422, "ASSET_REQUIRED");
+      const banner = await tx.banner.update({
+        where: { id: bannerId, shopId },
+        data: { ...buildBannerData(parsed), ...media.fields, imageUrl: media.fields.imageUrl ?? existing.imageUrl },
+        include: { imageAsset: true },
+      });
+      return { banner: withImage(banner), released: media.released };
+    });
+    await scheduleRelease(result.released);
+    void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
+    return result.banner;
   }
 
   async deleteBanner(shopId: string, bannerId: string) {
-    const result = await BannersRepository.deleteByShop(shopId, bannerId);
-    if (result.count === 0) throw new AppError("Banner not found", 404);
+    const banner = await BannersRepository.deleteByShop(shopId, bannerId).catch(error => {
+      if (error?.code === "P2025") throw new AppError("Banner not found", 404);
+      throw error;
+    });
+    await scheduleRelease(banner.imageAssetId);
+    void invalidateCache("http-cache:/api/v1/customer/shops/" + shopId + "*");
     return true;
   }
 }

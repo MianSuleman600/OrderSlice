@@ -1,10 +1,11 @@
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/prisma.js";
 
-const dealInclude = {
+export const dealInclude = {
+  imageAsset: true,
   items: {
     include: {
-      menuItem: { select: { id: true, name: true, sellingPrice: true, imageUrl: true } },
+      menuItem: { select: { id: true, name: true, sellingPrice: true, imageUrl: true, imageAsset: true } },
       variant: { select: { id: true, sizeName: true, sellingPrice: true } },
     },
   },
@@ -26,16 +27,16 @@ export const DealsRepository = {
     });
   },
 
-  async findByIdAndShop(dealId: string, shopId: string) {
-    return prisma.deal.findFirst({
+  async findByIdAndShop(dealId: string, shopId: string, tx: Prisma.TransactionClient = prisma) {
+    return tx.deal.findFirst({
       where: { id: dealId, shopId },
       include: dealInclude,
     });
   },
 
-  async create(shopId: string, data: Omit<Prisma.DealCreateInput, 'shop'>) {
-    return prisma.deal.create({
-      data: { ...data, shop: { connect: { id: shopId } } },
+  async create(shopId: string, data: Omit<Prisma.DealUncheckedCreateInput, 'shopId'>, tx: Prisma.TransactionClient = prisma) {
+    return tx.deal.create({
+      data: { ...data, shopId },
       include: dealInclude,
     });
   },
@@ -48,8 +49,8 @@ export const DealsRepository = {
     });
   },
 
-  async delete(dealId: string) {
-    return prisma.deal.delete({ where: { id: dealId } });
+  async delete(dealId: string, shopId: string) {
+    return prisma.deal.delete({ where: { id: dealId, shopId } });
   },
 
   async deleteItemsByDeal(dealId: string) {

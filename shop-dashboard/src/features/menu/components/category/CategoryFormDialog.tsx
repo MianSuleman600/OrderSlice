@@ -37,6 +37,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { ImageUpload } from '../shared/ImageUpload';
+import { requireImageAssetId } from '@/src/lib/media/asset';
+import { useImageUpload, isImageUploadBusy, uploadLabel } from '@/src/lib/media/useImageUpload';
+import { categoryService } from '../../services/categoryService';
 import { ButtonLoadingContent } from '@/components/ui/loading';
 
 interface CategoryFormDialogProps {
@@ -44,9 +47,7 @@ interface CategoryFormDialogProps {
   onOpenChange: (open: boolean) => void;
   category?: Category | null;
   onSubmit: (data: CategoryFormData) => void;
-  onUploadImage: (file: File) => Promise<{ url: string; key: string }>;
   isSubmitting: boolean;
-  isUploadingImage: boolean;
 }
 
 export function CategoryFormDialog({
@@ -54,9 +55,7 @@ export function CategoryFormDialog({
   onOpenChange,
   category,
   onSubmit,
-  onUploadImage,
   isSubmitting,
-  isUploadingImage,
 }: CategoryFormDialogProps) {
   const isEditing = !!category;
 
@@ -69,6 +68,20 @@ export function CategoryFormDialog({
       isActive: true,
     },
   });
+  const imageUpload = useImageUpload({
+    folder: 'categories',
+    send: categoryService.uploadImage,
+    onSuccess: ({ url, assetId }) => {
+      form.setValue('imageAssetId', requireImageAssetId(assetId), { shouldDirty: true });
+      form.setValue('imageUrl', url, { shouldDirty: true, shouldValidate: true });
+    },
+  });
+  const isUploadingImage = isImageUploadBusy(imageUpload.status);
+  const { reset: resetUpload } = imageUpload;
+
+  useEffect(() => {
+    if (!open) resetUpload();
+  }, [open, resetUpload]);
 
   useEffect(() => {
     if (!open) return;
@@ -86,6 +99,7 @@ export function CategoryFormDialog({
   }, [open, category, form]);
 
   const handleSubmit: SubmitHandler<CategoryFormData> = (data) => {
+    if (isUploadingImage || isSubmitting) return;
     onSubmit(data);
     if (!isEditing) form.reset();
   };
@@ -128,9 +142,12 @@ export function CategoryFormDialog({
                     <FormControl>
                       <ImageUpload
                         value={field.value || ''}
-                        onChange={field.onChange}
-                        onUpload={onUploadImage}
-                        isUploading={isUploadingImage}
+                        onChange={url => {
+                  form.setValue('imageAssetId', null, { shouldDirty: true });
+                  field.onChange(url);
+                }}
+                        state={imageUpload}
+                        disabled={isSubmitting}
                       />
                     </FormControl>
                     <FormMessage />
@@ -226,7 +243,7 @@ export function CategoryFormDialog({
             className="px-8 font-black text-xs uppercase tracking-widest"
             disabled={isSubmitting || isUploadingImage}
           >
-            {isSubmitting ? (
+            {isUploadingImage ? uploadLabel(imageUpload.progress) : isSubmitting ? (
               <ButtonLoadingContent
                 label={isEditing ? 'Saving changes...' : 'Creating category...'}
               />

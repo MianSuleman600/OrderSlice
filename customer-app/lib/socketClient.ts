@@ -8,6 +8,7 @@ export function getSocket(): Socket {
   if (!socket) {
     socket = io(process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1/customer', '') || 'http://localhost:4000', {
       withCredentials: true,
+      auth: { audience: 'customer' },
       transports: ['websocket', 'polling'],
       autoConnect: false,
     });
@@ -19,9 +20,7 @@ export function connectSocket(token?: string) {
   const s = getSocket();
   if (s.connected) return s;
 
-  if (token) {
-    s.auth = { token };
-  }
+  s.auth = { audience: 'customer', ...(token ? { token } : {}) };
 
   s.connect();
   return s;

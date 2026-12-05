@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { useState } from 'react';
 import { Trash2, RotateCcw, UtensilsCrossed, ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -65,11 +67,9 @@ export function RecycleBinSection() {
                 return (
                   <li key={item.id} className="flex items-center gap-4 px-6 py-4 hover:bg-muted/20 transition-colors">
                     {item.imageUrl ? (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.name}
-                        className="w-10 h-10 rounded-xl object-cover shrink-0 opacity-60"
-                      />
+                      <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl opacity-60">
+                        <AppImage image={item.image ?? item.imageUrl} alt={item.name} sizes="40px" fill />
+                      </div>
                     ) : (
                       <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center shrink-0">
                         <UtensilsCrossed className="w-4 h-4 text-muted-foreground/40" />

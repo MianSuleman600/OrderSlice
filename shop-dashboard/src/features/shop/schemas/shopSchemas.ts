@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { ImageData } from "@/src/components/media/AppImage";
+
 const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 // Default values for shop configuration
@@ -30,6 +32,8 @@ const shopProfileBaseSchema = z.object({
   shopName: z.string().min(2, 'Shop name is required').max(120),
   logoUrl: z.string().url('Logo must be a valid URL').optional().or(z.literal('')),
   bannerUrl: z.string().url('Banner must be a valid URL').optional().or(z.literal('')),
+  logoAssetId: z.cuid().nullable().optional(),
+  bannerAssetId: z.cuid().nullable().optional(),
   description: z.string().max(500).optional().or(z.literal('')),
   addressLine1: z.string().max(180).optional().or(z.literal('')),
   city: z.string().max(80).optional().or(z.literal('')),
@@ -90,7 +94,7 @@ export const getShopProfileQuerySchema = z.object({
   shopId: z.string().min(1, 'shopId is required'),
 });
 
-export type ShopProfilePayload = z.infer<typeof shopProfileSchema>;
+export type ShopProfilePayload = z.infer<typeof shopProfileSchema> & { logo?: ImageData; banner?: ImageData };
 export type UpdateShopProfilePayload = z.infer<typeof updateShopProfileSchema>;
 export type TaxDeliveryPayload = {
   taxRate: number;

@@ -31,6 +31,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/orders', label: 'Orders', icon: ShoppingBag },
   { href: '/finance', label: 'Finance', icon: ReceiptText },
   { href: '/payments', label: 'Payments', icon: Wallet },
+  { href: '/media-reports', label: 'Image reports', icon: ScrollText },
   { href: '/reports', label: 'Reports', icon: BarChart3 },
   { href: '/leads', label: 'Leads', icon: Users },
   { href: '/invitations', label: 'Invitations', icon: Mail },

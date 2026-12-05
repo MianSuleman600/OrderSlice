@@ -34,7 +34,7 @@ export const metadata = {
       { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: 'any' },
       { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: '192x192' },
     ],
-    apple: [{ url: '/icons/icon-512.svg', sizes: '512x512', type: 'image/svg+xml' }],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   appleWebApp: {
     capable: true,
@@ -59,17 +59,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           dangerouslySetInnerHTML={{
             __html: `
               if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/service-worker.js').then(function(reg) {
-                    console.log('SW registered', reg.scope);
-                  }, function(err) {
-                    console.log('SW reg failed', err);
-                  });
-                  navigator.serviceWorker.register('/firebase-messaging-sw.js').then(function(reg) {
-                    console.log('FCM SW registered', reg.scope);
-                  }, function(err) {
-                    console.log('FCM SW reg failed', err);
-                  });
+                navigator.serviceWorker.register('/service-worker.js').then(function(reg) {
+                  console.log('SW registered', reg.scope);
+                }, function(err) {
+                  console.log('SW reg failed', err);
                 });
               }
             `,

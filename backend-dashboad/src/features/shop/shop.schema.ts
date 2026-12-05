@@ -1,15 +1,17 @@
 import { z } from "zod";
+import { legacyImageUrlField, mediaAssetIdField } from "../Upload/media.attach.js";
 
 const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-const optionalUrl = z.string().url().optional().or(z.literal("").transform(() => undefined));
 const optionalString = z.string().trim().optional().or(z.literal("").transform(() => undefined));
 
 export const updateShopProfileSchema = z.object({
   shopId: z.string().uuid().optional(),
   shopName: z.string().trim().min(2).max(120).optional(),
-  logoUrl: optionalUrl,
-  bannerUrl: optionalUrl,
+  logoUrl: legacyImageUrlField,
+  bannerUrl: legacyImageUrlField,
+  logoAssetId: mediaAssetIdField,
+  bannerAssetId: mediaAssetIdField,
   description: z.string().max(500).optional().or(z.literal("").transform(() => undefined)),
   addressLine1: z.string().max(180).optional().or(z.literal("").transform(() => undefined)),
   city: z.string().max(80).optional().or(z.literal("").transform(() => undefined)),

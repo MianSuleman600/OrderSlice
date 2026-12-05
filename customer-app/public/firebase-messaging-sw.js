@@ -1,55 +1,57 @@
-// public/firebase-messaging-sw.js
-// Service worker for handling background push notifications via FCM.
-// ⚠ Replace the config below with your Firebase project's web app config.
 
-importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
-
-firebase.initializeApp({
-  apiKey:                 'AIzaSyBAAc_Ci8lVWs4G75nwuDYeT2l_LAhCSOw',
-  authDomain:             'orderslice-28b5b.firebaseapp.com',
-  projectId:              'orderslice-28b5b',
-  storageBucket:          'orderslice-28b5b.firebasestorage.app',
-  messagingSenderId:      '33184033481',
-  appId:                  '1:33184033481:web:91623a71a4a3e9b930fb18',
-});
-
-const messaging = firebase.messaging();
-
-messaging.onBackgroundMessage((payload) => {
-  const notification = payload.notification || {};
-  const data = payload.data || {};
-  const title = notification.title;
-  const body = notification.body;
-  const imageUrl = notification.imageUrl;
-
-  if (!title) return;
-
-  self.registration.showNotification(title, {
-    body: body || '',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
-    image: imageUrl,
-    data: { deepLink: data.deepLink || '/' },
-    vibrate: [200, 100, 200],
-    requireInteraction: true,
-  });
-});
-
-self.addEventListener('notificationclick', (event) => {
+// Register the custom click handler before Firebase installs its own listener.
+self.addEventListener('notificationclick', event => {
+  const data = event.notification.data;
+  if (!data?.orderSlice) return;
   event.notification.close();
-  const deepLink = event.notification.data?.deepLink || '/';
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url === deepLink && 'focus' in client) {
-          return client.focus();
-        }
-      }
-      if (clients.openWindow) {
-        return clients.openWindow(deepLink);
-      }
-    }),
-  );
+  let target = new URL('/', self.location.origin);
+  try {
+    const requested = new URL(data.deepLink || '/', target);
+    if (requested.origin === target.origin) target = requested;
+  } catch {
+    // Malformed links open the storefront.
+  }
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find(client => client.url === target.href);
+    if (open) return open.focus();
+    return self.clients.openWindow(target.href);
+  })());
 });
+
+importScripts('/pwa-config.js');
+const config = self.ORDER_SLICE_PWA;
+
+function notificationImage(value) {
+  if (!value || !config.mediaBase) return;
+  try {
+    const image = new URL(value);
+    const base = new URL(config.mediaBase);
+    if (image.protocol === 'https:' && image.origin === base.origin && !image.username && !image.password &&
+        image.pathname.startsWith(base.pathname.replace(/\/+$/, '') + '/')) return image.href;
+  } catch {
+    // The notification still works without an image.
+  }
+}
+
+if (config.firebase.apiKey && config.firebase.projectId && config.firebase.messagingSenderId && config.firebase.appId) {
+  importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
+  importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
+  firebase.initializeApp(config.firebase);
+
+  firebase.messaging().onBackgroundMessage(payload => {
+    // Firebase displays notification payloads itself. Customer web pushes use data payloads.
+    const data = payload.data || {};
+    if (payload.notification || !data.title) return;
+    const image = notificationImage(data.imageUrl);
+    return self.registration.showNotification(data.title, {
+      body: data.body || '',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/badge-96.png',
+      ...(image ? { image } : {}),
+      data: { orderSlice: true, deepLink: data.deepLink || '/' },
+      vibrate: [200, 100, 200],
+      requireInteraction: true,
+    });
+  });
+}

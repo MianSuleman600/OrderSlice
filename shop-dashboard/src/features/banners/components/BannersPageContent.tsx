@@ -59,11 +59,9 @@ export default function BannersPage() {
     createBanner,
     updateBanner,
     deleteBanner,
-    uploadImage,
     isCreating,
     isUpdating,
     isDeleting,
-    isUploadingImage,
   } = useBanners();
 
   const [formDialogOpen, setFormDialogOpen] = useState(false);
@@ -165,9 +163,7 @@ return (
             onSuccess: () => { setFormDialogOpen(false); setSelectedBanner(null); }
           });
         }}
-        onUploadImage={uploadImage}
         isSubmitting={isCreating || isUpdating}
-        isUploadingImage={isUploadingImage}
       />
 
       <DeleteBannerDialog

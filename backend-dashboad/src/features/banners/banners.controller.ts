@@ -11,8 +11,8 @@ export const createBanner = async (req: Request, res: Response) => {
   if (!req.shopId) throw new AppError("Missing shop context", 400);
 
   const parsed = createBannerSchema.parse({
-    shopId: req.shopId,
     ...req.body,
+    shopId: req.shopId,
   });
 
   const banner = await BannersService.createBanner(parsed);

@@ -1,4 +1,5 @@
 // src/customer/orders/orders.repository.ts
+import { orderImageSelect } from "../../features/Upload/media.order.js";
 //
 // Data-access layer for customer order placement and history.
 
@@ -61,7 +62,7 @@ export const CustomerOrdersRepository = {
     if (menuItemIds.length === 0) return [];
     return tx.menuItem.findMany({
       where:  { shopId, id: { in: menuItemIds } },
-      select: { id: true, name: true, hasVariants: true, isActive: true, sellingPrice: true },
+      select: { ...orderImageSelect, id: true, name: true, hasVariants: true, isActive: true, sellingPrice: true },
     });
   },
 

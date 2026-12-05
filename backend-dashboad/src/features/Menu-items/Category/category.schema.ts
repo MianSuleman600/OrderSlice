@@ -1,6 +1,7 @@
 // backend/src/features/Menu-items/Category/category.schema.ts
 
 import { z } from "zod";
+import { legacyImageUrlField, mediaAssetIdField } from "../../Upload/media.attach.js";
 
 // ── Create ─────────────────────────────────────────────────────────────────────
 export const createCategorySchema = z.object({
@@ -18,19 +19,8 @@ export const createCategorySchema = z.object({
     .optional()
     .nullable(),
 
-  // ─── ROOT CAUSE BUG #2 ──────────────────────────────────────────────────
-  // Same empty-string problem on the backend.
-  // Also: null must be allowed to clear an existing image.
-  // .transform() converts "" → null so DB never stores an empty string.
-  // ─────────────────────────────────────────────────────────────────────────
-  imageUrl: z
-    .union([
-      z.string().url("Invalid image URL"),
-      z.literal(""),
-    ])
-    .optional()
-    .nullable()
-    .transform((val) => (val === "" ? null : (val ?? null))),
+  imageUrl: legacyImageUrlField,
+  imageAssetId: mediaAssetIdField,
 
   isActive: z.boolean().default(true),
 
@@ -54,15 +44,8 @@ export const updateCategorySchema = z.object({
     .optional()
     .nullable(),
 
-  // Same fix — clearing an image sends "" or null, both must pass
-  imageUrl: z
-    .union([
-      z.string().url("Invalid image URL"),
-      z.literal(""),
-    ])
-    .optional()
-    .nullable()
-    .transform((val) => (val === "" ? null : (val ?? null))),
+  imageUrl: legacyImageUrlField,
+  imageAssetId: mediaAssetIdField,
 
   isActive: z.boolean().optional(),
 });

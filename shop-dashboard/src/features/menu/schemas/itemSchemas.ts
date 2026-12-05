@@ -64,10 +64,8 @@ export const menuItemSchema = z
     stockQuantity: z.number().int().min(0).optional(),
 
     // ✅ Image is now REQUIRED — must be a valid URL
-    imageUrl: z
-      .string()
-      .min(1, 'Item image is required')
-      .url('Please upload an item image'),
+    imageUrl: z.string().min(1, 'Item image is required'),
+    imageAssetId: z.cuid().nullable().optional(),
 
     // Optional human-readable alt/caption text for the item image (accessibility).
     // NOTE: the backend `menu-items` payload has no alt column yet, so this is

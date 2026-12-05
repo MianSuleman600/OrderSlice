@@ -1,5 +1,7 @@
 'use client';
 
+import { AppImage } from '@/src/components/media/AppImage';
+
 import { TriangleAlert } from 'lucide-react';
 import { ButtonLoadingContent } from '@/components/ui/loading';
 import { Banner } from '@/src/features/banners/types';
@@ -53,12 +55,9 @@ export function DeleteBannerDialog({
               </p>
 
               <div className="flex items-center gap-3 rounded-lg bg-muted p-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={banner.imageUrl}
-                  alt={banner.title}
-                  className="h-10 w-16 shrink-0 rounded object-cover"
-                />
+                <div className="relative h-10 w-16 shrink-0 overflow-hidden rounded">
+                  <AppImage image={banner.image ?? banner.imageUrl} alt={banner.title} sizes="64px" fallback="shop" fill />
+                </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-foreground">
                     {banner.title}

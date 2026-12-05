@@ -29,6 +29,7 @@ export const prisma: PrismaClient =
   global.__prisma ??
   new PrismaClient({
     adapter,
+    omit: { order: { idempotencyFingerprint: true } },
     log: env.isDev ? ["query", "warn", "error"] : ["error"],
     transactionOptions: {
       maxWait: 10000,

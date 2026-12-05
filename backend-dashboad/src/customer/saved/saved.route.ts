@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../config/prisma.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import { describeImage } from "../../features/Upload/media.view.js";
 import { AppError } from "../../utils/AppError.js";
 
 const router = Router();
@@ -48,6 +49,7 @@ router.get(
                 cuisineType: true,
                 description: true,
                 bannerUrl: true,
+                bannerAsset: true,
                 avgRating: true,
                 totalReviews: true,
               },
@@ -94,6 +96,7 @@ router.get(
           cuisineType: s.shop.profile?.cuisineType,
           description: s.shop.profile?.description,
           bannerUrl: s.shop.profile?.bannerUrl,
+          banner: describeImage(s.shop.profile?.bannerUrl, s.shop.profile?.bannerAsset),
           avgRating: s.shop.profile?.avgRating ?? 0,
           totalReviews: s.shop.profile?.totalReviews ?? 0,
           isAcceptingOrders: s.shop.isAcceptingOrders,

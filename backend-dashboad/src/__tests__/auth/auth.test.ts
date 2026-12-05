@@ -16,6 +16,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockSignInWithPassword = vi.fn();
 const mockRefreshSession     = vi.fn();
+const { socketMiddleware, socketConnected } = vi.hoisted(() => ({
+  socketMiddleware: vi.fn(),
+  socketConnected: vi.fn(),
+}));
+
+vi.mock("socket.io", () => ({
+  Server: class {
+    use(handler: unknown) { socketMiddleware(handler); }
+    on(event: string, handler: unknown) { if (event === "connection") socketConnected(handler); }
+  },
+}));
+vi.mock("../../config/redis.js", () => ({ getRedisClient: () => null }));
 
 vi.mock("../../config/supabaseClient.js", () => ({
   supabase: {
@@ -157,6 +169,23 @@ describe("login — role mismatch / account state", () => {
       .rejects.toMatchObject({ statusCode: 403 });
   });
 
+  it("requires a separately provisioned account for admin sign-in", async () => {
+    mockSignInWithPassword.mockResolvedValue(supabaseSuccess("admin"));
+
+    await expect(loginFn({ email: "a@a.com", password: "pass" }, "admin"))
+      .rejects.toMatchObject({ statusCode: 403 });
+    expect(findOrCreateUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects a legacy admin role row with no provisioned profile", async () => {
+    mockSignInWithPassword.mockResolvedValue(supabaseSuccess("admin"));
+    mockPrisma.user.findUnique.mockResolvedValue({ id: "admin", email: "a@a.com", role: "admin" });
+    mockPrisma.profile.findUnique.mockResolvedValue(null);
+
+    await expect(loginFn({ email: "a@a.com", password: "pass" }, "admin"))
+      .rejects.toMatchObject({ statusCode: 403 });
+  });
+
   it("blocks banned customer even when Supabase auth succeeds", async () => {
     mockSignInWithPassword.mockResolvedValue({
       data: { user: null, session: null },
@@ -242,6 +271,43 @@ describe("refreshSession", () => {
 // authenticate middleware by checking which cookie it reads.
 
 describe("auth middleware — URL-based role inference", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ["owner-a", "shop-a"],
+    ["owner-b", "shop-b"],
+  ])("uses the active database shop for %s", async (id, shopId) => {
+    const { authenticate, requireShop } = await import("../../core/auth/auth.middleware.js");
+    const { supabaseAdmin } = await import("../../config/supabaseClient.js");
+    const { findUserByIdentity } = await import("../../core/auth/auth.identity.js");
+
+    vi.mocked(supabaseAdmin.auth.getUser).mockResolvedValue({
+      data: { user: supabaseSuccess("owner").data.user },
+      error: null,
+    } as Awaited<ReturnType<typeof supabaseAdmin.auth.getUser>>);
+    vi.mocked(findUserByIdentity).mockResolvedValue({ id, email: "test@example.com", role: "owner" });
+    mockPrisma.profile.findUnique.mockResolvedValue({ shops: { id: shopId, profile: null } });
+    const req = {
+      originalUrl: "/api/v1/inventory",
+      cookies: { owner_access_token: "owner-tok" },
+      headers: {},
+    } as Parameters<typeof authenticate>[0];
+    const res = {} as Parameters<typeof authenticate>[1];
+    const next = vi.fn();
+
+    await authenticate(req, res, next);
+    requireShop(req, res, next);
+    await authenticate(req, res, next);
+
+    expect(mockPrisma.profile.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: id },
+      select: { shops: expect.objectContaining({ where: { status: "active" } }) },
+    }));
+    expect(req.shopId).toBe(shopId);
+    expect(supabaseAdmin.auth.getUser).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls).toEqual([[], [], []]);
+  });
+
   it("/api/v1/customer/* routes expect customer cookie", async () => {
     const { authenticate } = await import("../../core/auth/auth.middleware.js");
     const { supabaseAdmin } = await import("../../config/supabaseClient.js");
@@ -299,5 +365,63 @@ describe("auth middleware — URL-based role inference", () => {
 
     await authenticate(req, res, next);
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+  });
+});
+
+describe("socket authorization", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  async function connect(audience: string) {
+    const { initSocketServer } = await import("../../core/realtime/socketServer.js");
+    initSocketServer({} as Parameters<typeof initSocketServer>[0]);
+    const socket = {
+      handshake: {
+        auth: { audience },
+        headers: {
+          cookie: "customer_access_token=customer-tok; owner_access_token=owner-tok; admin_access_token=admin-tok",
+        },
+      },
+      data: {},
+      join: vi.fn(),
+    };
+    const next = vi.fn();
+    await socketMiddleware.mock.lastCall![0](socket, next);
+    if (next.mock.calls.length === 1 && next.mock.calls[0]!.length === 0) {
+      socketConnected.mock.lastCall![0](socket);
+    }
+    return { socket, next };
+  }
+
+  it("selects the admin session when all three dashboard cookies are present", async () => {
+    const { supabaseAdmin } = await import("../../config/supabaseClient.js");
+    const { findUserByIdentity } = await import("../../core/auth/auth.identity.js");
+    vi.mocked(supabaseAdmin.auth.getUser).mockResolvedValue({
+      data: { user: supabaseSuccess("admin").data.user },
+      error: null,
+    } as Awaited<ReturnType<typeof supabaseAdmin.auth.getUser>>);
+    vi.mocked(findUserByIdentity).mockResolvedValue({ id: "admin", email: "admin@test.example", role: "admin" });
+    mockPrisma.profile.findUnique.mockResolvedValue({ id: "admin-profile" });
+
+    const { socket } = await connect("admin");
+    expect(supabaseAdmin.auth.getUser).toHaveBeenCalledWith("admin-tok");
+    expect(socket.join.mock.calls).toEqual([["admin"]]);
+  });
+
+  it("requires an active shop before a shop session can join a room", async () => {
+    const { supabaseAdmin } = await import("../../config/supabaseClient.js");
+    const { findUserByIdentity } = await import("../../core/auth/auth.identity.js");
+    vi.mocked(supabaseAdmin.auth.getUser).mockResolvedValue({
+      data: { user: supabaseSuccess("owner").data.user },
+      error: null,
+    } as Awaited<ReturnType<typeof supabaseAdmin.auth.getUser>>);
+    vi.mocked(findUserByIdentity).mockResolvedValue({ id: "owner-b", email: "b@test.example", role: "owner" });
+    mockPrisma.profile.findUnique.mockResolvedValueOnce({ shops: { id: "shop-b", profile: null } })
+      .mockResolvedValueOnce({ shops: null });
+
+    const allowed = await connect("owner");
+    expect(allowed.socket.join.mock.calls).toEqual([["shop:shop-b"]]);
+    const denied = await connect("owner");
+    expect(denied.next).toHaveBeenCalledWith(expect.any(Error));
+    expect(denied.socket.join).not.toHaveBeenCalled();
   });
 });

@@ -3,4 +3,5 @@ export interface ProfileData {
   email: string;
   phone: string;
   avatarUrl?: string;
+  bannerUrl?: string;
 }

@@ -25,6 +25,9 @@ import { ImagesTab } from './ImagesTab';
 import { PricingVariantsTab } from './PricingVariantsTab';
 import { ModifiersTab } from './ModifiersTab';
 import { cn } from '@/lib/utils';
+import { requireImageAssetId } from '@/src/lib/media/asset';
+import { useImageUpload, isImageUploadBusy, uploadLabel } from '@/src/lib/media/useImageUpload';
+import { itemService } from '../../services/itemService';
 import { ButtonLoadingContent } from '@/components/ui/loading';
 
 interface ItemFormDialogProps {
@@ -34,9 +37,7 @@ interface ItemFormDialogProps {
   categories: Category[];
   item?: MenuItem | null;
   onSubmit: (data: MenuItemFormData) => void;
-  onUploadImage: (file: File) => Promise<{ url: string; key: string }>;
   isSubmitting: boolean;
-  isUploadingImage: boolean;
 }
 
 type TabKey = 'basic' | 'pricing' | 'images' | 'modifiers';
@@ -62,9 +63,7 @@ export function ItemFormDialog({
   categories,
   item,
   onSubmit,
-  onUploadImage,
   isSubmitting,
-  isUploadingImage,
 }: ItemFormDialogProps) {
   const isEditing = !!item;
   const [activeTab, setActiveTab] = useState<TabKey>('basic');
@@ -99,6 +98,20 @@ export function ItemFormDialog({
     defaultValues,
     mode: 'onChange', // ✅ Real-time validation so button disables/enables live
   });
+  const imageUpload = useImageUpload({
+    folder: 'menu-items',
+    send: itemService.uploadImage,
+    onSuccess: ({ url, assetId }) => {
+      form.setValue('imageAssetId', requireImageAssetId(assetId), { shouldDirty: true });
+      form.setValue('imageUrl', url, { shouldDirty: true, shouldValidate: true });
+    },
+  });
+  const isUploadingImage = isImageUploadBusy(imageUpload.status);
+  const { reset: resetUpload } = imageUpload;
+
+  useEffect(() => {
+    if (!open) resetUpload();
+  }, [open, resetUpload]);
 
   const watchedCategoryId = useWatch({ control: form.control, name: 'categoryId' });
   const selectedCategory = categories.find((c) => c.id === (watchedCategoryId || categoryId));
@@ -169,7 +182,9 @@ export function ItemFormDialog({
   const tabHasError = (tabKey: TabKey) =>
     TAB_FIELDS[tabKey].some((field) => !!formErrors[field]);
 
-  const handleSubmit: SubmitHandler<MenuItemFormData> = (data) => onSubmit(data);
+  const handleSubmit: SubmitHandler<MenuItemFormData> = (data) => {
+    if (!isUploadingImage && !isSubmitting) onSubmit(data);
+  };
 
   // Unsaved-changes guard: if the form is dirty, confirm before closing
   // (covers Cancel button, overlay click and Escape via Dialog's onOpenChange).
@@ -253,7 +268,7 @@ export function ItemFormDialog({
               {activeTab === 'basic'     && <BasicInfoTab form={form} categories={categories} />}
               {activeTab === 'pricing'   && <PricingVariantsTab form={form} categoryName={categoryName} />}
               {activeTab === 'images'    && (
-                <ImagesTab form={form} onUploadImage={onUploadImage} isUploadingImage={isUploadingImage} />
+                <ImagesTab form={form} imageUpload={imageUpload} disabled={isSubmitting} />
               )}
               {activeTab === 'modifiers' && <ModifiersTab menuItemId={item?.id ?? null} />}
             </div>
@@ -285,7 +300,7 @@ export function ItemFormDialog({
                   disabled={isButtonDisabled}
                   className="bg-primary text-primary-foreground hover:opacity-90 min-w-[110px]"
                 >
-                  {isSubmitting ? (
+                  {isUploadingImage ? uploadLabel(imageUpload.progress) : isSubmitting ? (
                     <ButtonLoadingContent label="Saving..." />
                   ) : isEditing ? (
                     'Update Item'

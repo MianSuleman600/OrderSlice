@@ -1,7 +1,7 @@
 'use client';
 
-import { ChangeEvent, useRef, useState } from 'react';
-import Image from 'next/image';
+import { useEffect, useRef } from 'react';
+import { AppImage } from '@/src/components/media/AppImage';
 import { toast } from 'sonner';
 import { Camera, Store, Save, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,36 +11,51 @@ import { useShop } from '@/src/features/auth/hooks/useShop';
 import { useShopProfile } from '@/src/features/shop/hooks/useShopProfile';
 import { shopService } from '@/src/features/shop/services/shopService';
 import { useProfileDraft } from '@/src/features/settings/hooks/useProfileDraft';
+import { UploadFeedback, takePhoto } from '@/src/lib/media/ImageUploader';
+import { requireImageAssetId } from '@/src/lib/media/asset';
+import { IMAGE_ACCEPT, isImageUploadBusy, uploadLabel, useImageUpload } from '@/src/lib/media/useImageUpload';
 import { ButtonLoadingContent, LoadingSpinner } from '@/components/ui/loading';
 
 export default function ShopProfilePage() {
   const { shop } = useShop();
   const { profile, isLoading, isSaving, saveProfile } = useShopProfile(shop?.id);
   const { model, update, reset } = useProfileDraft(profile);
-  const [uploadingField, setUploadingField] = useState<'logo' | 'banner' | null>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  const uploadBrandingImage = async (field: 'logo' | 'banner', file: File) => {
-    setUploadingField(field);
-    try {
-      const target = field === 'logo' ? 'shop-logo' : 'shop-banner';
-      const uploaded = await shopService.uploadBrandingImage(file, target);
-      update(field === 'logo' ? 'logoUrl' : 'bannerUrl', uploaded.url);
-      toast.success(`${field === 'logo' ? 'Logo' : 'Banner'} uploaded`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Image upload failed');
-    } finally {
-      setUploadingField(null);
-    }
-  };
+  const logoUpload = useImageUpload({
+    folder: 'shop-branding',
+    send: (file, transfer) => shopService.uploadBrandingImage(file, 'shop-logo', transfer, true),
+    onSuccess: ({ url, assetId }) => {
+      update('logoAssetId', requireImageAssetId(assetId));
+      update('logoUrl', url);
+      toast.success('Logo uploaded');
+    },
+  });
+  const bannerUpload = useImageUpload({
+    folder: 'shop-branding',
+    send: (file, transfer) => shopService.uploadBrandingImage(file, 'shop-banner', transfer, true),
+    onSuccess: ({ url, assetId }) => {
+      update('bannerAssetId', requireImageAssetId(assetId));
+      update('bannerUrl', url);
+      toast.success('Banner uploaded');
+    },
+  });
+  const { reset: resetLogo } = logoUpload;
+  const { reset: resetBanner } = bannerUpload;
+  useEffect(() => {
+    resetLogo();
+    resetBanner();
+  }, [shop?.id, resetLogo, resetBanner]);
 
-  const handleFileChange = (field: 'logo' | 'banner') => async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    await uploadBrandingImage(field, file);
-    event.target.value = '';
-  };
+  const uploadingLogo = isImageUploadBusy(logoUpload.status);
+  const uploadingBanner = isImageUploadBusy(bannerUpload.status);
+  const uploading = uploadingLogo || uploadingBanner;
+  const progress = uploadingLogo ? logoUpload.progress : bannerUpload.progress;
+  const logoUrl = logoUpload.previewUrl ?? model.logoUrl;
+  const bannerUrl = bannerUpload.previewUrl ?? model.bannerUrl;
+  const savedLogo = logoUrl === profile?.logoUrl ? profile?.logo : undefined;
+  const savedBanner = bannerUrl === profile?.bannerUrl ? profile?.banner : undefined;
 
   if (!shop) {
     return (
@@ -55,8 +70,8 @@ export default function ShopProfilePage() {
     <div className="space-y-6 pb-20">
       {/* Branding Section */}
       <section className="relative rounded-2xl sm:rounded-3xl border border-border bg-card overflow-hidden shadow-sm">
-        <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange('banner')} />
-        <input ref={logoInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange('logo')} />
+        <input ref={bannerInputRef} type="file" accept={IMAGE_ACCEPT} className="hidden" disabled={isSaving} onChange={event => { const file = takePhoto(event); if (file) void bannerUpload.upload(file); }} />
+        <input ref={logoInputRef} type="file" accept={IMAGE_ACCEPT} className="hidden" disabled={isSaving} onChange={event => { const file = takePhoto(event); if (file) void logoUpload.upload(file); }} />
 
         {/* Banner Area */}
         <div
@@ -65,8 +80,8 @@ export default function ShopProfilePage() {
           className="relative h-32 sm:h-40 md:h-56 cursor-pointer group bg-muted/50"
           onClick={() => bannerInputRef.current?.click()}
         >
-          {model.bannerUrl ? (
-            <Image src={model.bannerUrl} alt="Shop cover" fill unoptimized className="object-cover" />
+          {bannerUrl ? (
+            <AppImage image={savedBanner ?? bannerUrl} alt="Shop cover" fill fallback="shop" priority sizes="(min-width: 1280px) 1050px, 92vw" />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-muted-foreground/40 font-bold uppercase tracking-widest text-xs">
               Upload banner
@@ -74,7 +89,7 @@ export default function ShopProfilePage() {
           )}
           <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
           <div className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4 h-9 w-9 sm:h-10 sm:w-10 rounded-full bg-background/90 border border-border shadow-lg flex items-center justify-center backdrop-blur-md">
-            {uploadingField === 'banner' ? <LoadingSpinner size="sm" className="h-4 w-4" /> : <Camera className="h-4 w-4 text-foreground" />}
+            {uploadingBanner ? <LoadingSpinner size="sm" className="h-4 w-4" /> : <Camera className="h-4 w-4 text-foreground" />}
           </div>
         </div>
 
@@ -84,15 +99,15 @@ export default function ShopProfilePage() {
             className="absolute -top-12 left-1/2 -translate-x-1/2 sm:left-8 sm:translate-x-0 h-28 w-28 sm:h-32 sm:w-32 rounded-3xl border-4 border-card bg-muted shadow-xl overflow-hidden cursor-pointer group transition-transform hover:scale-105"
             onClick={() => logoInputRef.current?.click()}
           >
-            {model.logoUrl ? (
-              <Image src={model.logoUrl} alt="Shop profile" fill unoptimized className="object-cover" />
+            {logoUrl ? (
+              <AppImage image={savedLogo ?? logoUrl} alt="Shop profile" fill fallback="avatar" sizes="128px" />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-primary/10">
                 <Store className="h-8 w-8 text-primary" />
               </div>
             )}
             <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
-              {uploadingField === 'logo' ? <LoadingSpinner size="md" className="h-6 w-6 text-white" /> : <Camera className="h-6 w-6 text-white opacity-0 group-hover:opacity-100 transition-opacity" />}
+              {uploadingLogo ? <LoadingSpinner size="md" className="h-6 w-6 text-white" /> : <Camera className="h-6 w-6 text-white opacity-0 group-hover:opacity-100 transition-opacity" />}
             </div>
           </div>
           
@@ -102,6 +117,9 @@ export default function ShopProfilePage() {
           </div>
         </div>
       </section>
+
+      <UploadFeedback state={bannerUpload} disabled={isSaving} />
+      <UploadFeedback state={logoUpload} disabled={isSaving} />
 
       {/* Details Form */}
       <section className="rounded-3xl border border-border bg-card p-6 sm:p-8 space-y-8 shadow-sm">
@@ -156,14 +174,15 @@ export default function ShopProfilePage() {
             variant="outline"
             className="h-12 px-6 rounded-xl font-bold text-muted-foreground border-border hover:bg-muted"
             onClick={reset}
-            disabled={isLoading || isSaving}
+            disabled={isLoading || isSaving || uploading}
           >
             <RotateCcw className="mr-2 h-4 w-4" /> Reset Changes
           </Button>
           <Button
             className="h-12 px-8 rounded-xl font-bold bg-primary text-primary-foreground shadow-lg shadow-primary/20 hover:scale-[1.02] transition-transform"
-            disabled={isLoading || isSaving || uploadingField !== null}
+            disabled={isLoading || isSaving || uploading}
             onClick={async () => {
+              if (uploading || isSaving) return;
               try {
                 await saveProfile(model);
                 reset();
@@ -173,7 +192,7 @@ export default function ShopProfilePage() {
               }
             }}
           >
-            {isSaving ? (
+            {uploading ? uploadLabel(progress) : isSaving ? (
               <ButtonLoadingContent label="Saving..." />
             ) : (
               <>

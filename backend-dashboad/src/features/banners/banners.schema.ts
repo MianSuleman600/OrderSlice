@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { legacyImageUrlField, mediaAssetIdField } from "../Upload/media.attach.js";
 
 export const bannerLinkTypeValues = [
   "menu_item",
@@ -48,7 +49,8 @@ const bannerSchemaBase = z.object({
   shopId: z.string().uuid(),
   title: z.string().trim().min(2).max(100),
   subtitle: z.string().trim().max(200).optional().or(z.literal("").transform(() => undefined)),
-  imageUrl: z.string().url(),
+  imageUrl: legacyImageUrlField,
+  imageAssetId: mediaAssetIdField,
   linkType: z.enum(bannerLinkTypeValues),
   linkId: optionalTrimmedString,
   externalUrl: optionalUrl,

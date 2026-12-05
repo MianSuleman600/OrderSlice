@@ -1,6 +1,7 @@
 // features/shops/api/shopApi.ts
 // API service for customer-facing shop endpoints (public, no auth)
 
+import type { ImageData } from '@/src/components/media/AppImage';
 import apiClient from '@/lib/apiClient';
 
 // ─── Response shapes from backend controllers ───────────────────────────────
@@ -14,6 +15,8 @@ export type ShopProfile = {
   slug: string | null;
   logoUrl: string | null;
   bannerUrl: string | null;
+  banner?: ImageData;
+  logo?: ImageData;
   city: string | null;
   description: string | null;
   cuisineType: string | null;
@@ -42,6 +45,8 @@ export type ShopDetail = {
   slug: string | null;
   logoUrl: string | null;
   bannerUrl: string | null;
+  banner?: ImageData;
+  logo?: ImageData;
   supportPhone: string | null;
   supportEmail: string | null;
   city: string | null;
@@ -94,6 +99,7 @@ export type MenuItemData = {
   name: string;
   description: string | null;
   imageUrl: string | null;
+  image?: ImageData;
   displayPrepTime: number;
   displayPriority: number;
   itemBadge: 'featured' | 'bestseller' | 'new' | null;
@@ -111,6 +117,7 @@ export type MenuCategory = {
   name: string;
   description: string | null;
   imageUrl: string | null;
+  image?: ImageData;
   sortOrder: number;
   menuItems: MenuItemData[];
 };
@@ -119,7 +126,8 @@ export type Banner = {
   id: string;
   title: string;
   subtitle: string | null;
-  imageUrl: string;
+  imageUrl: string | null;
+  image?: ImageData;
   linkType: 'menu_item' | 'category' | 'external' | 'none';
   linkId: string | null;
   externalUrl: string | null;
@@ -139,6 +147,7 @@ export type DealItemData = {
     name: string;
     sellingPrice: string;
     imageUrl: string | null;
+    image?: ImageData;
   };
   variant: {
     id: string;
@@ -152,6 +161,7 @@ export type DealData = {
   title: string;
   description: string | null;
   imageUrl: string | null;
+  image?: ImageData;
   dealPrice: string;
   items: DealItemData[];
 };
@@ -231,6 +241,7 @@ export type SavedShop = {
     cuisineType: string | null;
     description: string | null;
     bannerUrl: string | null;
+    banner?: ImageData;
     avgRating: number;
     totalReviews: number;
     isAcceptingOrders: boolean;

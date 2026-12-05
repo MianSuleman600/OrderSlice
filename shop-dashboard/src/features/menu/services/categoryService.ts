@@ -1,6 +1,7 @@
 ﻿import apiClient from "@/lib/apiClient";
+import { withoutImageUrl } from "@/src/lib/media/asset";
 import { CategoryFormData } from "../schemas/categorySchema";
-import { validateImageFile } from "@/utils/imageValidation";
+import { postImage, type UploadResult, type UploadTransfer } from "@/src/lib/media/useImageUpload";
 
 export type Category = {
   id: string;
@@ -8,6 +9,7 @@ export type Category = {
   name: string;
   description: string | null;
   imageUrl: string | null;
+  imageAssetId?: string | null;
   sortOrder: number;
   isActive: boolean;
   itemCount: number;
@@ -15,10 +17,7 @@ export type Category = {
   updatedAt: string;
 };
 
-export type UploadImageResponse = {
-  url: string;
-  key: string;
-};
+export type UploadImageResponse = UploadResult;
 
 export const categoryService = {
   getCategories: async (shopId: string): Promise<Category[]> => {
@@ -38,7 +37,7 @@ export const categoryService = {
   },
 
   createCategory: async (shopId: string, data: CategoryFormData): Promise<Category> => {
-    const res = await apiClient.post("/categories", { ...data, shopId });
+    const res = await apiClient.post("/categories", { ...withoutImageUrl(data), shopId });
     return res.data?.data ?? res.data;
   },
 
@@ -46,7 +45,7 @@ export const categoryService = {
     categoryId: string,
     data: Partial<CategoryFormData>,
   ): Promise<Category> => {
-    const res = await apiClient.patch(`/categories/${categoryId}`, data);
+    const res = await apiClient.patch(`/categories/${categoryId}`, withoutImageUrl(data));
     return res.data?.data ?? res.data;
   },
 
@@ -54,17 +53,10 @@ export const categoryService = {
     await apiClient.delete(`/categories/${categoryId}`);
   },
 
-  uploadImage: async (file: File): Promise<UploadImageResponse> => {
-    const check = validateImageFile(file);
-    if (!check.valid) throw new Error(check.error);
-
-    const form = new FormData();
-    form.append("file", file);
-    const res = await apiClient.post(
-      "/upload/image?folder=categories",
-      form,
-      { headers: { "Content-Type": "multipart/form-data" } },
-    );
-    return res.data?.data ?? res.data;
+  uploadImage: async (file: File, transfer?: UploadTransfer): Promise<UploadImageResponse> => {
+    const body = await postImage<{ data: UploadImageResponse } | UploadImageResponse>(apiClient, "/upload/image", file, transfer, {
+      params: { folder: "categories" },
+    });
+    return 'data' in body ? body.data : body;
   },
 };

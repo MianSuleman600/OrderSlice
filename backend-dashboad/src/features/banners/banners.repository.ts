@@ -11,12 +11,13 @@ export const BannersRepository = {
   },
 
   async findMany(where: Prisma.BannerWhereInput, orderBy: Prisma.BannerOrderByWithRelationInput[]) {
-    return prisma.banner.findMany({ where, orderBy });
+    return prisma.banner.findMany({ where, orderBy, include: { imageAsset: true } });
   },
 
   async findById(shopId: string, bannerId: string) {
     return prisma.banner.findFirst({
       where: { id: bannerId, shopId },
+      include: { imageAsset: true },
     });
   },
 
@@ -28,22 +29,22 @@ export const BannersRepository = {
   },
 
   async deleteByShop(shopId: string, bannerId: string) {
-    return prisma.banner.deleteMany({
+    return prisma.banner.delete({
       where: { id: bannerId, shopId },
     });
   },
 
   /** Check if a menu item link target exists. */
-  async findMenuItemById(shopId: string, linkId: string) {
-    return prisma.menuItem.findFirst({
+  async findMenuItemById(shopId: string, linkId: string, tx: Prisma.TransactionClient = prisma) {
+    return tx.menuItem.findFirst({
       where: { id: linkId, shopId },
       select: { id: true },
     });
   },
 
   /** Check if a category link target exists. */
-  async findCategoryById(shopId: string, linkId: string) {
-    return prisma.category.findFirst({
+  async findCategoryById(shopId: string, linkId: string, tx: Prisma.TransactionClient = prisma) {
+    return tx.category.findFirst({
       where: { id: linkId, shopId },
       select: { id: true },
     });

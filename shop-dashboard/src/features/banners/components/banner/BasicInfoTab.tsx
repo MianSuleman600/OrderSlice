@@ -1,5 +1,7 @@
 'use client';
 
+import type { ImageUploadState } from '@/src/lib/media/useImageUpload';
+
 import { UseFormReturn, useWatch } from 'react-hook-form';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -18,12 +20,12 @@ import { Star, MousePointer2 } from 'lucide-react';
 
 interface BasicInfoTabProps {
   form: UseFormReturn<BannerFormData>;
-  onUploadImage: (file: File) => Promise<{ url: string; key: string }>;
-  isUploadingImage: boolean;
+  imageUpload: ImageUploadState;
+  disabled?: boolean;
   isLimitReached: boolean;
 }
 
-export function BasicInfoTab({ form, onUploadImage, isUploadingImage, isLimitReached }: BasicInfoTabProps) {
+export function BasicInfoTab({ form, imageUpload, disabled, isLimitReached }: BasicInfoTabProps) {
   const { items } = useMenuItems();
   const { categories } = useCategories();
   const linkType = useWatch({ control: form.control, name: 'linkType' }) ?? 'none';
@@ -43,9 +45,12 @@ export function BasicInfoTab({ form, onUploadImage, isUploadingImage, isLimitRea
               <div className="rounded-3xl overflow-hidden border-2 border-dashed border-border bg-muted/30 hover:border-primary/50 transition-colors">
                 <BannerImageUpload
                   value={field.value}
-                  onChange={field.onChange}
-                  onUpload={onUploadImage}
-                  isUploading={isUploadingImage}
+                  onChange={url => {
+                  form.setValue('imageAssetId', null, { shouldDirty: true });
+                  field.onChange(url);
+                }}
+                  state={imageUpload}
+                disabled={disabled}
                 />
               </div>
             </FormControl>

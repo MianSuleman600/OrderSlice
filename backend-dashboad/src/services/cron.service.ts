@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { runMediaGc } from "../jobs/mediaGc.js";
 import { syncInventoryAlertNotifications } from "../features/inventory/inventory.service.js";
 import { emitOrderStatus } from "../core/realtime/orderEmitter.js";
 import { emitNewNotification } from "../core/realtime/notificationEmitter.js";
@@ -732,9 +733,10 @@ async function autoCompleteDispatchedOrders(): Promise<void> {
   }
 }
 
-type CronTask = { name: string; schedule: string; handler: () => Promise<void> };
+type CronTask = { name: string; schedule: string; timezone?: string; handler: () => Promise<unknown> };
 
 const tasks: CronTask[] = [
+  { name: "media-gc", schedule: "0 3 * * *", timezone: "Asia/Karachi", handler: runMediaGc },
   { name: "purge-notifications",            schedule: "0 3 * * *",    handler: purgeOldNotifications },
   { name: "clean-stale-reservations",       schedule: "0 4 * * *",    handler: cleanStaleReservations },
   { name: "expire-old-invites",             schedule: "30 3 * * *",   handler: expireOldInvites },
@@ -758,7 +760,7 @@ const tasks: CronTask[] = [
 
 interface CronModule {
   validate(expression: string): boolean;
-  schedule(expression: string, func: () => void): unknown;
+  schedule(expression: string, func: () => void, options?: { timezone: string }): unknown;
 }
 
 export const CronService = {
@@ -783,7 +785,7 @@ export const CronService = {
           task.handler().catch((err: unknown) => {
             log.error({ err, task: task.name }, "Cron task failed");
           });
-        });
+        }, task.timezone ? { timezone: task.timezone } : undefined);
       }
 
       log.info({ count: tasks.length }, "Cron jobs registered");

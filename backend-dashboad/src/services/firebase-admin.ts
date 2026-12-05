@@ -4,6 +4,7 @@
 
 import admin from "firebase-admin";
 import { env } from "../config/env.js";
+import { mediaPublicBaseUrl } from "../features/Upload/media.url.js";
 
 let fcm: admin.app.App | null = null;
 
@@ -29,12 +30,27 @@ export interface PushPayload {
   data?: Record<string, string>;
 }
 
+function customerWebData(payload: PushPayload): Record<string, string> {
+  const data: Record<string, string> = { ...payload.data, title: payload.title, body: payload.body };
+  delete data.imageUrl;
+  if (payload.imageUrl && URL.canParse(payload.imageUrl)) {
+    const image = new URL(payload.imageUrl);
+    const base = new URL(mediaPublicBaseUrl());
+    if (image.protocol === "https:" && image.origin === base.origin && !image.username && !image.password &&
+      image.pathname.startsWith(base.pathname.replace(/\/+$/, "") + "/")) {
+      data.imageUrl = image.href;
+    }
+  }
+  return data;
+}
+
 /** FCM hard limit per sendEachForMulticast call. */
 const FCM_MULTICAST_LIMIT = 500;
 
 export async function sendPushNotification(
   tokens: string[],
   payload: PushPayload,
+  { customerWeb = false } = {},
 ): Promise<{ success: number; failure: number; invalidTokens: string[] }> {
   if (!fcm || tokens.length === 0) {
     return { success: 0, failure: 0, invalidTokens: [] };
@@ -42,6 +58,8 @@ export async function sendPushNotification(
 
   // Deduplicate and split into ≤500-token batches (FCM multicast cap).
   const uniqueTokens = [...new Set(tokens)];
+  const imageUrl = payload.imageUrl;
+  const webData = customerWeb ? customerWebData(payload) : undefined;
   let success = 0;
   let failure = 0;
   const invalidTokens: string[] = [];
@@ -49,12 +67,12 @@ export async function sendPushNotification(
   for (let i = 0; i < uniqueTokens.length; i += FCM_MULTICAST_LIMIT) {
     const batch = uniqueTokens.slice(i, i + FCM_MULTICAST_LIMIT);
     const message: admin.messaging.MulticastMessage = {
-      notification: {
-        title: payload.title,
-        body: payload.body,
-        ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
-      },
-      data: payload.data,
+      ...(webData ? {
+        data: webData,
+      } : {
+        notification: { title: payload.title, body: payload.body, ...(imageUrl ? { imageUrl } : {}) },
+        data: payload.data,
+      }),
       tokens: batch,
     };
 

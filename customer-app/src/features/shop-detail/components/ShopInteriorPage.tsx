@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import Image from 'next/image';
+import { AppImage } from '@/src/components/media/AppImage';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -32,6 +32,7 @@ import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import { cn, formatCurrency } from '@/lib/utils';
+import { ReportImage } from '@/src/components/media/ReportImage';
 import DealCard from './DealCard';
 import ShopRatingDisplay from '@/features/feedback/components/ShopRatingDisplay';
 import { reviewApi } from '@/features/feedback/api/reviewApi';
@@ -103,15 +104,18 @@ function HeroBanner({
   slug: string;
 }) {
   const [active, setActive] = useState(0);
+  const [hasChanged, setHasChanged] = useState(false);
   const [direction, setDirection] = useState(1);
 
   const next = useCallback(() => {
     setDirection(1);
+    setHasChanged(true);
     setActive((cur) => (cur + 1) % banners.length);
   }, [banners.length]);
 
   const prev = useCallback(() => {
     setDirection(-1);
+    setHasChanged(true);
     setActive((cur) => (cur - 1 + banners.length) % banners.length);
   }, [banners.length]);
 
@@ -152,17 +156,13 @@ function HeroBanner({
               transition={{ duration: 0.45, ease: [0.25, 0.46, 0.45, 0.94] }}
               className="absolute inset-0"
             >
-              <Image
-                src={banner.imageUrl}
-                alt={banner.title}
-                fill
-                sizes="(max-width: 1280px) 100vw, 1280px"
-                className="object-cover"
-                priority
-              />
+              <AppImage image={banner.image ?? banner.imageUrl} alt={banner.title} fill
+                sizes="(min-width: 1280px) 1200px, (min-width: 768px) calc(100vw - 80px), calc(100vw - 32px)"
+                fallback="shop" priority={active === 0 && !hasChanged} />
             </motion.div>
           </AnimatePresence>
 
+          <div className="absolute right-3 top-3 z-30"><ReportImage assetId={banner.image?.assetId} /></div>
           <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-transparent" />
 
           <div className="absolute inset-0 z-10 flex items-center px-6 md:px-12">
@@ -212,7 +212,7 @@ function HeroBanner({
                 {banners.map((_, idx) => (
                   <button
                     key={idx}
-                    onClick={() => { setDirection(idx > active ? 1 : -1); setActive(idx); }}
+                    onClick={() => { setDirection(idx > active ? 1 : -1); if (idx !== active) setHasChanged(true); setActive(idx); }}
                     className={cn(
                       'rounded-full transition-all',
                       idx === active
@@ -265,18 +265,9 @@ function PopularItemCard({
     >
       <Link href={`/shop/${slug}/item/${item.id}`} className="flex flex-col">
         <div className="relative h-44 overflow-hidden bg-muted/20">
-          {item.imageUrl ? (
-            <Image
-              src={item.imageUrl}
-              alt={item.name}
-              fill
-              className="object-cover group-hover:scale-110 transition-transform duration-500"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center">
-              <UtensilsCrossed className="h-10 w-10 text-muted-foreground/20" />
-            </div>
-          )}
+          <AppImage image={item.image ?? item.imageUrl} alt={item.name} fill
+            sizes="(min-width: 1280px) 290px, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, 46vw"
+            imageClassName="group-hover:scale-110 transition-transform duration-500" />
           {item.itemBadge === 'bestseller' && (
             <div className="absolute top-3 left-3 bg-orange-500/90 text-white text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-lg backdrop-blur-sm">
               <Flame className="h-3 w-3" /> Bestseller
@@ -314,6 +305,7 @@ function PopularItemCard({
           </div>
         </div>
       </Link>
+      <ReportImage assetId={item.image?.assetId} />
     </motion.article>
   );
 }
@@ -350,18 +342,8 @@ function MenuItemCard({
     >
       <Link href={`/shop/${slug}/item/${item.id}`} className="flex gap-3 p-3">
         <div className="relative w-20 h-20 md:w-24 md:h-24 rounded-lg overflow-hidden flex-shrink-0 bg-muted/20">
-          {item.imageUrl ? (
-            <Image
-              src={item.imageUrl}
-              alt={item.name}
-              fill
-              className="object-cover group-hover:scale-110 transition-transform duration-300"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center">
-              <UtensilsCrossed className="h-6 w-6 text-muted-foreground/20" />
-            </div>
-          )}
+          <AppImage image={item.image ?? item.imageUrl} alt={item.name} fill sizes="(min-width: 768px) 96px, 80px"
+            imageClassName="group-hover:scale-110 transition-transform duration-300" />
           {item.isVegetarian && (
             <div className="absolute top-1 left-1 bg-green-500/90 text-white text-[8px] font-bold px-1.5 py-0.5 rounded-full">
               Veg
@@ -400,6 +382,7 @@ function MenuItemCard({
           </div>
         </div>
       </Link>
+      <ReportImage assetId={item.image?.assetId} />
     </motion.div>
   );
 }
@@ -605,7 +588,8 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
         title: `Welcome to ${shop.shopName}`,
         subtitle: 'Featured',
         description: shop.description || shop.cuisineType || 'Explore our delicious offerings and order your favorites today.',
-        imageUrl: shop.bannerUrl || 'https://images.unsplash.com/photo-1513104890138-7c749659a591?q=80&w=2000&auto=format&fit=crop',
+        imageUrl: shop.bannerUrl,
+        image: shop.banner,
         priority: 1,
         linkType: 'none',
         linkId: null,

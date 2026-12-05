@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { assertUnchangedImageUrl } from "../Upload/media.attach.js";
 import { AppError } from "../../utils/AppError.js";
 import { QuotaService } from "../../services/quota.service.js";
 import NotificationsService from "./notifications.service.js";
@@ -68,9 +69,10 @@ export const sendToCustomers = async (req: Request, res: Response) => {
 
   await QuotaService.assertFeatureEnabled(req.shopId, "pushNotifications");
 
-  const { title, message, imageUrl, deepLink } = sendToCustomersSchema.parse(req.body);
+  const { title, message, imageUrl, imageAssetId, deepLink } = sendToCustomersSchema.parse(req.body);
+  assertUnchangedImageUrl(imageUrl);
   const result = await CustomerNotificationsService.sendToCustomersOfShop(
-    req.shopId, title, message, imageUrl, deepLink,
+    req.shopId, title, message, imageAssetId, deepLink,
   );
 
   res.status(200).json({ success: true, data: result });

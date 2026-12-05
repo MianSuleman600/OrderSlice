@@ -102,13 +102,6 @@ export const useBanners = () => {
     },
   });
 
-  const uploadImageMutation = useMutation({
-    mutationFn: (file: File) => bannerService.uploadImage(file),
-    onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, 'Failed to upload image'));
-    },
-  });
-
   return {
     banners: banners || [],
     isLoading: isLoading || isShopLoading,
@@ -116,10 +109,8 @@ export const useBanners = () => {
     createBanner: createMutation.mutate,
     updateBanner: updateMutation.mutate,
     deleteBanner: deleteMutation.mutate,
-    uploadImage: uploadImageMutation.mutateAsync,
     isCreating: createMutation.isPending,
     isUpdating: updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
-    isUploadingImage: uploadImageMutation.isPending,
   };
 };

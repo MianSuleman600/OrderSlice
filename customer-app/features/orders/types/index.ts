@@ -1,4 +1,5 @@
 // features/orders/types/index.ts
+import type { ImageData } from "@/src/components/media/AppImage";
 
 export type OrderStatus = 'new' | 'accepted' | 'preparing' | 'ready' | 'dispatched' | 'delivered' | 'cancelled';
 export type OrderType = 'delivery' | 'takeaway' | 'dine_in' | 'online';
@@ -8,6 +9,7 @@ export type OrderItem = {
   id: string;
   orderId: string;
   menuItemId: string;
+  image?: ImageData;
   variantId: string | null;
   name: string;
   sizeName: string | null;

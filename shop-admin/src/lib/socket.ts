@@ -8,6 +8,7 @@ export function getSocket(): Socket {
       path: '/socket.io',
       withCredentials: true,
       autoConnect: false,
+      auth: { audience: 'admin' },
       transports: ['websocket', 'polling'],
     });
   }

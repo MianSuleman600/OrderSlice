@@ -3,7 +3,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   categoryService,
-  UploadImageResponse,
 } from '../services/categoryService';
 import { CategoryFormData } from '../schemas/categorySchema';
 import { Category } from '../types';
@@ -43,6 +42,7 @@ export const useCategories = () => {
         name: data.name,
         description: data.description ?? null,
         imageUrl: data.imageUrl ?? null,
+        imageAssetId: data.imageAssetId,
         isActive: data.isActive ?? true,
         sortOrder: (previous?.length ?? 0),
         itemCount: 0,
@@ -55,7 +55,7 @@ export const useCategories = () => {
     },
     onError: (_err, _data, context) => {
       if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
-      toast.error('Failed to create category');
+      toast.error(_err instanceof Error ? _err.message : 'Failed to create category');
     },
     onSuccess: () => toast.success('Category created'),
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
@@ -75,7 +75,8 @@ export const useCategories = () => {
             ? {
                 ...cat,
                 ...data,
-                imageUrl: data.imageUrl ?? cat.imageUrl,
+                imageUrl: data.imageAssetId !== undefined ? data.imageUrl ?? null : cat.imageUrl,
+                imageAssetId: data.imageAssetId === undefined ? cat.imageAssetId : data.imageAssetId,
                 description: data.description ?? cat.description,
                 updatedAt: new Date().toISOString(),
               }
@@ -86,7 +87,7 @@ export const useCategories = () => {
     },
     onError: (_err, _data, context) => {
       if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
-      toast.error('Failed to update category');
+      toast.error(_err instanceof Error ? _err.message : 'Failed to update category');
     },
     onSuccess: () => toast.success('Category updated'),
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
@@ -113,12 +114,6 @@ export const useCategories = () => {
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
-  // ─── UPLOAD IMAGE ─────────────────────────────────────────────────────────
-  const uploadImageMutation = useMutation<UploadImageResponse, Error, File>({
-    mutationFn: categoryService.uploadImage,
-    onError: (error) => toast.error(error.message || 'Failed to upload image'),
-  });
-
   return {
     // Data
     categories: categories || [],
@@ -129,12 +124,10 @@ export const useCategories = () => {
     createCategory: createMutation.mutate,
     updateCategory: updateMutation.mutate,
     deleteCategory: deleteMutation.mutate,
-    uploadImage: uploadImageMutation.mutateAsync,
 
     // Loading states
     isCreating: createMutation.isPending,
     isUpdating: updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
-    isUploadingImage: uploadImageMutation.isPending,
   };
 };

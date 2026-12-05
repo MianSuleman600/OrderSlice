@@ -28,6 +28,8 @@ export const CustomerShopsRepository = {
               slug: true,
               logoUrl: true,
               bannerUrl: true,
+              logoAsset: true,
+              bannerAsset: true,
               city: true,
               description: true,
               cuisineType: true,
@@ -60,6 +62,8 @@ export const CustomerShopsRepository = {
     return prisma.shopProfile.findUnique({
       where: { slug },
       include: {
+        logoAsset: true,
+        bannerAsset: true,
         shop: {
           select: {
             id: true,
@@ -100,6 +104,7 @@ export const CustomerShopsRepository = {
         name: true,
         description: true,
         imageUrl: true,
+        imageAsset: true,
         sortOrder: true,
         menuItems: {
           where:   { isActive: true, deletedAt: null },
@@ -109,6 +114,7 @@ export const CustomerShopsRepository = {
             name: true,
             description: true,
             imageUrl: true,
+            imageAsset: true,
             displayPrepTime: true,
             displayPriority: true,
             itemBadge: true,
@@ -164,6 +170,7 @@ export const CustomerShopsRepository = {
         title: true,
         description: true,
         imageUrl: true,
+        imageAsset: true,
         dealPrice: true,
         items: {
           select: {
@@ -171,7 +178,7 @@ export const CustomerShopsRepository = {
             locked: true,
             quantity: true,
             menuItem: {
-              select: { id: true, name: true, sellingPrice: true, imageUrl: true },
+              select: { id: true, name: true, sellingPrice: true, imageUrl: true, imageAsset: true },
             },
             variant: {
               select: { id: true, sizeName: true, sellingPrice: true },
@@ -200,6 +207,7 @@ export const CustomerShopsRepository = {
         title: true,
         subtitle: true,
         imageUrl: true,
+        imageAsset: true,
         linkType: true,
         linkId: true,
         externalUrl: true,

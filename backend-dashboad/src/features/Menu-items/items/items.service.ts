@@ -3,6 +3,9 @@
 // Business logic layer — delegates DB access to the repository.
 
 import { Decimal } from "@prisma/client/runtime/client";
+import type { MediaAsset } from "../../../../generated/prisma/client.js";
+import { lockMediaTarget, resolveMediaChange, scheduleRelease } from "../../Upload/media.attach.js";
+import { withImage } from "../../Upload/media.view.js";
 import { MenuItemsRepository } from "./items.repository.js";
 import { AppError } from "../../../utils/AppError.js";
 import { QuotaService } from "../../../services/quota.service.js";
@@ -34,11 +37,13 @@ function decorateVariantPricing<T extends { sellingPrice: Decimal | number }>(va
 function decorateMenuItemPricing<
   T extends {
     sellingPrice: Decimal | number;
+    imageUrl?: string | null;
+    imageAsset?: MediaAsset | null;
     variants?: Array<{ sellingPrice: Decimal | number }>;
   },
 >(item: T) {
   return {
-    ...item,
+    ...withImage(item),
     customerPrice: toNumber(item.sellingPrice),
     variants: item.variants?.map((variant) => decorateVariantPricing(variant)) ?? [],
   };
@@ -59,12 +64,13 @@ export async function createMenuItem(shopId: string, data: MenuItemCreateDTO) {
     const currentCount = await tx.menuItem.count({ where: { shopId } });
     await QuotaService.assertWithinQuota(shopId, "menuItems", currentCount, tx);
 
+    const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["menu-items"] }, data);
     const menuItem = await MenuItemsRepository.createInTx(tx, {
       shopId,
       categoryId:      data.categoryId,
       name:            data.name,
       description:     data.description ?? null,
-      imageUrl:        data.imageUrl ?? null,
+      ...media.fields,
       displayPrepTime: data.displayPrepTime,
       displayPriority: data.displayPriority,
       itemBadge:       data.itemBadge ?? null,
@@ -73,7 +79,7 @@ export async function createMenuItem(shopId: string, data: MenuItemCreateDTO) {
       hasVariants:     data.hasVariants,
       sellingPrice:    new Decimal(data.sellingPrice ?? 0),
       originalPrice:   toDecimal(data.originalPrice),
-    } as any);
+    });
 
     if (data.hasVariants && data.variants && data.variants.length > 0) {
       const sizeNames = data.variants.map((v) => v.sizeName);
@@ -148,7 +154,8 @@ export async function updateMenuItem(
   menuItemId: string,
   data: MenuItemUpdateDTO,
 ) {
-  return MenuItemsRepository.transaction(async (tx) => {
+  const result = await MenuItemsRepository.transaction(async (tx) => {
+    if (data.imageAssetId !== undefined || data.imageUrl !== undefined) await lockMediaTarget(tx, itemMediaTarget(menuItemId));
     const existing = await MenuItemsRepository.findByIdInTx(tx, shopId, menuItemId);
     if (!existing) throw new AppError("Menu item not found", 404);
 
@@ -165,11 +172,12 @@ export async function updateMenuItem(
       }
     }
 
+    const media = await resolveMediaChange(tx, { ownerType: "SHOP", ownerId: shopId, allowedFolders: ["menu-items"] }, data, existing);
     await MenuItemsRepository.updateInTx(tx, menuItemId, {
       ...(data.categoryId      !== undefined && { categoryId: data.categoryId }),
       ...(data.name            !== undefined && { name: data.name }),
       ...(data.description     !== undefined && { description: data.description }),
-      ...(data.imageUrl        !== undefined && { imageUrl: data.imageUrl }),
+      ...media.fields,
       ...(data.displayPrepTime !== undefined && { displayPrepTime: data.displayPrepTime }),
       ...(data.displayPriority !== undefined && { displayPriority: data.displayPriority }),
       ...(data.itemBadge       !== undefined && { itemBadge: data.itemBadge }),
@@ -211,20 +219,30 @@ export async function updateMenuItem(
 
     if (!updatedItem) throw new AppError("Menu item not found after update", 500);
 
-    void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
-    return await decorateMenuItemPricing(updatedItem);
+    return { item: decorateMenuItemPricing(updatedItem), released: media.released };
   });
+  await scheduleRelease(result.released);
+  void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
+  return result.item;
 }
 
 // =============================================================================
 // DELETE
 // =============================================================================
 
+function itemMediaTarget(id: string) {
+  return "item:" + id;
+}
+
 export async function deleteMenuItem(shopId: string, menuItemId: string) {
-  const item = await MenuItemsRepository.findByShop(shopId, menuItemId);
-  if (!item) throw new AppError("Menu item not found", 404);
-  // Soft-delete: keeps recipe/inventory history intact while hiding the item from menus.
-  await MenuItemsRepository.softDeleteById(menuItemId);
+  const item = await MenuItemsRepository.transaction(async tx => {
+    await lockMediaTarget(tx, itemMediaTarget(menuItemId));
+    const existing = await MenuItemsRepository.findByIdInTx(tx, shopId, menuItemId);
+    if (!existing) throw new AppError("Menu item not found", 404);
+    // Keep inventory and recipe history for the recycle bin.
+    return MenuItemsRepository.softDeleteById(menuItemId, tx);
+  });
+  await scheduleRelease(item.imageAssetId);
   void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
   return true;
 }
@@ -239,12 +257,22 @@ export async function getDeletedMenuItems(shopId: string) {
 }
 
 export async function restoreMenuItem(shopId: string, menuItemId: string) {
-  const existing = await MenuItemsRepository.findByShop(shopId, menuItemId);
-  if (!existing) throw new AppError("Menu item not found", 404);
-  if (!existing.deletedAt) throw new AppError("Menu item is not deleted", 400);
-  const restored = await MenuItemsRepository.restoreById(shopId, menuItemId);
+  const restored = await MenuItemsRepository.transaction(async tx => {
+    await lockMediaTarget(tx, itemMediaTarget(menuItemId));
+    const existing = await MenuItemsRepository.findByIdInTx(tx, shopId, menuItemId);
+    if (!existing) throw new AppError("Menu item not found", 404);
+    if (!existing.deletedAt) throw new AppError("Menu item is not deleted", 400);
+    if (existing.imageAssetId) {
+      await tx.mediaAsset.updateMany({
+        where: { id: existing.imageAssetId, ownerType: "SHOP", ownerId: shopId, status: "DELETED",
+        },
+        data: { status: "ATTACHED", deletedAt: null },
+      });
+    }
+    return MenuItemsRepository.restoreById(shopId, menuItemId, tx);
+  });
   void invalidateCache(`http-cache:/api/v1/customer/shops/${shopId}*`);
-  return decorateMenuItemPricing(restored as any);
+  return decorateMenuItemPricing(restored);
 }
 
 // =============================================================================

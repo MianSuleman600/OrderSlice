@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { legacyImageUrlField, mediaAssetIdField } from "../Upload/media.attach.js";
 
 const dealItemSchema = z.object({
   menuItemId: z.string().uuid(),
@@ -10,7 +11,8 @@ const dealItemSchema = z.object({
 export const createDealSchema = z.object({
   title: z.string().trim().min(2).max(100),
   description: z.string().trim().max(500).optional().nullable(),
-  imageUrl: z.string().url().optional().nullable(),
+  imageUrl: legacyImageUrlField,
+  imageAssetId: mediaAssetIdField,
   dealPrice: z.coerce.number().positive(),
   isActive: z.boolean().default(true),
   items: z.array(dealItemSchema).min(1, "At least one item is required"),
@@ -19,7 +21,8 @@ export const createDealSchema = z.object({
 export const updateDealSchema = z.object({
   title: z.string().trim().min(2).max(100).optional(),
   description: z.string().trim().max(500).optional().nullable(),
-  imageUrl: z.string().url().optional().nullable(),
+  imageUrl: legacyImageUrlField,
+  imageAssetId: mediaAssetIdField,
   dealPrice: z.coerce.number().positive().optional(),
   isActive: z.boolean().optional(),
   items: z.array(dealItemSchema).min(1).optional(),
