@@ -45,6 +45,7 @@ export async function findOrCreateUser(
   providerUserId: string,
   email: string,
   role: "customer" | "owner" | "admin",
+  requireVerifiedEmailLink = false,
 ): Promise<{ id: string; email: string; role: string; isNew: boolean }> {
   if (email.trim().toLowerCase().endsWith(guestEmailSuffix)) throw new AppError("Email is reserved", 400);
   // 1. Identity lookup
@@ -70,9 +71,12 @@ export async function findOrCreateUser(
   if (email) {
     const byEmail = await prisma.user.findUnique({
       where: { email },
-      select: { id: true, email: true, role: true },
+      select: { id: true, email: true, role: true, profile: { select: { customer: { select: { verifiedAt: true } } } } },
     });
     if (byEmail && byEmail.role === role) {
+      if (requireVerifiedEmailLink && !byEmail.profile?.customer?.verifiedAt) {
+        throw new AppError("Sign in with your password and verify your email before linking Google.", 403);
+      }
       await createIdentity(provider, providerUserId, byEmail.id, email);
       return { ...byEmail, isNew: false };
     }

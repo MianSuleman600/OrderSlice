@@ -730,7 +730,7 @@ export async function socialLogin(
 
   // Step 1: find or create user by identity (handles email-based linking
   // internally). Uses "supabase" — see IDENTITY_PROVIDER note above.
-  internalUser = await findOrCreateUser(IDENTITY_PROVIDER, supabaseUserId, email, "customer");
+  internalUser = await findOrCreateUser(IDENTITY_PROVIDER, supabaseUserId, email, "customer", true);
   if (internalUser.role !== "customer") {
     throw new AppError(
       "This email is registered as a shop owner/admin account. Please use a different Google account to order as a customer.",
