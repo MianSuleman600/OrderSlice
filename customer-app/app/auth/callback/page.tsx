@@ -29,7 +29,15 @@ export default function AuthCallbackPage() {
     const completeLogin = async () => {
       const params = new URLSearchParams(window.location.search);
       const rawNext = params.get('next') || '/';
-      const next = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/';
+      let next = '/';
+      if (rawNext.startsWith('/') && !rawNext.startsWith('//')) {
+        try {
+          const target = new URL(rawNext, window.location.origin);
+          if (target.origin === window.location.origin && !target.pathname.startsWith('//')) {
+            next = target.pathname + target.search + target.hash;
+          }
+        } catch { /* Invalid return path. Use the home page. */ }
+      }
 
       const hash = window.location.hash.startsWith('#')
         ? window.location.hash.substring(1)
