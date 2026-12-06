@@ -7,7 +7,7 @@ export default defineConfig({
   accountId: "8061f28a6fe4ef8ef9c08f3a89ff801f",
   worker: defineWorker({
     ...cache,
-    name: "orderslice-customer",
+    name: process.env.ORDERSLICE_WORKER_NAME || "orderslice-customer",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-12-05",
     assets: {
