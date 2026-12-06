@@ -517,6 +517,58 @@ function VariantRow({
         />
       </div>
 
+      <div className="grid grid-cols-2 gap-3">
+        <FormField
+          control={form.control}
+          name={`variants.${index}.servesPeople`}
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel className="text-[10px] text-muted-foreground">
+                Serves People (optional)
+              </FormLabel>
+              <FormControl>
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  placeholder="e.g. 2"
+                  className="text-xs bg-muted/40"
+                  value={field.value ?? ''}
+                  onChange={(e) =>
+                    field.onChange(e.target.value === '' ? undefined : Number(e.target.value))
+                  }
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name={`variants.${index}.slices`}
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel className="text-[10px] text-muted-foreground">
+                Slices (optional)
+              </FormLabel>
+              <FormControl>
+                <Input
+                  type="number"
+                  min={1}
+                  max={32}
+                  placeholder="e.g. 6"
+                  className="text-xs bg-muted/40"
+                  value={field.value ?? ''}
+                  onChange={(e) =>
+                    field.onChange(e.target.value === '' ? undefined : Number(e.target.value))
+                  }
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      </div>
+
       {managerPrice > 0 && (
         <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[10px] font-medium text-primary">
           Customer price: Rs. {managerPrice}

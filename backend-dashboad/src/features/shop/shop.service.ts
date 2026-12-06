@@ -101,6 +101,7 @@ class ShopService {
       avgPrepTimeMins: shop.settings?.avgPrepTimeMins ?? 30,
       autoAcceptOrders: shop.settings?.autoAcceptOrders ?? false,
       allowPreOrders: shop.settings?.allowPreOrders ?? false,
+      showInstructionChips: shop.settings?.showInstructionChips ?? true,
       enabledPaymentMethods: normalizePaymentMethods(shop.settings?.enabledPaymentMethods),
       autoAcceptThresholdPerHour: shop.settings?.autoAcceptThresholdPerHour ?? 50,
       maxConcurrentOrders: shop.settings?.maxConcurrentOrders ?? 10,
@@ -233,6 +234,7 @@ class ShopService {
           ...(data.avgPrepTimeMins !== undefined ? { avgPrepTimeMins: data.avgPrepTimeMins } : {}),
           ...(data.autoAcceptOrders !== undefined ? { autoAcceptOrders: data.autoAcceptOrders } : {}),
           ...(data.allowPreOrders !== undefined ? { allowPreOrders: data.allowPreOrders } : {}),
+          ...(data.showInstructionChips !== undefined ? { showInstructionChips: data.showInstructionChips } : {}),
           ...(data.enabledPaymentMethods !== undefined ? { enabledPaymentMethods: data.enabledPaymentMethods } : {}),
           ...(data.autoAcceptThresholdPerHour !== undefined
             ? { autoAcceptThresholdPerHour: data.autoAcceptThresholdPerHour }
@@ -264,6 +266,7 @@ class ShopService {
           avgPrepTimeMins: data.avgPrepTimeMins ?? 30,
           autoAcceptOrders: data.autoAcceptOrders ?? false,
           allowPreOrders: data.allowPreOrders ?? false,
+          showInstructionChips: data.showInstructionChips ?? true,
           enabledPaymentMethods: data.enabledPaymentMethods ?? [...DEFAULT_PAYMENT_METHODS],
           autoAcceptThresholdPerHour: data.autoAcceptThresholdPerHour ?? 50,
           maxConcurrentOrders: data.maxConcurrentOrders ?? 10,

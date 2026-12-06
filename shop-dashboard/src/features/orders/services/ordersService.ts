@@ -34,6 +34,12 @@ type BackendOrder = {
   tableNumber?: string | null;
   createdAt: string;
   updatedAt: string;
+  checkoutPhone?: string | null;
+  recipientPhone?: string | null;
+  deliveryAddressText?: string | null;
+  deliveryLandmark?: string | null;
+  needsShopConfirmation?: boolean;
+  isCustomerNoShow?: boolean;
   items: BackendOrderItem[];
   customer?: {
     profile?: {
@@ -77,6 +83,7 @@ const normalizePaymentStatus = (order: BackendOrder): Order['paymentStatus'] => 
 };
 
 const buildDeliveryAddress = (order: BackendOrder): string | undefined => {
+  if (order.deliveryAddressText) return [order.deliveryAddressText, order.deliveryLandmark].filter(Boolean).join(' · ');
   if (order.address) {
     return [order.address.addressLine1, order.address.addressLine2, order.address.city]
       .filter(Boolean)
@@ -94,8 +101,11 @@ export const normalizeBackendOrder = (order: BackendOrder): Order => {
     id: order.id,
     shopId: order.shopId,
     customerName: order.customer?.profile?.fullName?.trim() || 'Guest customer',
-    customerPhone: order.customer?.profile?.phone || undefined,
-    customerEmail: order.customer?.profile?.user?.email || undefined,
+    customerPhone: order.checkoutPhone || order.customer?.profile?.phone || undefined,
+    recipientPhone: order.recipientPhone || undefined,
+    needsShopConfirmation: order.status === 'new' && order.needsShopConfirmation,
+    isCustomerNoShow: order.isCustomerNoShow,
+    customerEmail: order.customer?.profile?.user?.email?.endsWith('@guest.orderslice.invalid') ? undefined : order.customer?.profile?.user?.email || undefined,
     deliveryAddress: buildDeliveryAddress(order),
     tableNumber: order.tableNumber || undefined,
     status: (order.status as OrderStatus) ?? 'new',
@@ -108,6 +118,7 @@ export const normalizeBackendOrder = (order: BackendOrder): Order => {
       variation: item.sizeName || undefined,
       menuItemId: item.menuItemId,
       variantKey: item.variantId || undefined,
+      notes: item.notes || undefined,
     })),
     subtotal: order.items.reduce((sum, item) => sum + toNumber(item.subtotal), 0),
     tax: toNumber(order.taxAmount),
@@ -156,8 +167,8 @@ export const ordersService = {
     return normalizeBackendOrder(payload);
   },
 
-  async updateOrderStatus(orderId: string, status: OrderStatus) {
-    const response = await apiClient.patch(`/orders/${orderId}`, { status });
+  async updateOrderStatus(orderId: string, status: OrderStatus, noShow?: true) {
+    const response = await apiClient.patch(`/orders/${orderId}`, { status, noShow });
     const payload = unwrap<BackendOrder>(response.data);
     return normalizeBackendOrder(payload);
   },

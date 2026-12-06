@@ -6,30 +6,45 @@ import toast from 'react-hot-toast';
 
 type SocialProvider = 'google';
 
-export default function SocialLoginButtons({ onSuccess }: { onSuccess?: () => void }) {
+export default function SocialLoginButtons({ onSuccess: _onSuccess }: { onSuccess?: () => void }) {
   const [loading, setLoading] = useState<SocialProvider | null>(null);
 
   const handleSocialLogin = async (provider: SocialProvider) => {
     setLoading(provider);
     try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!supabaseUrl || !supabaseAnonKey) {
+        throw new Error('Google sign-in is not configured yet.');
+      }
+
       const { createClient } = await import('@supabase/supabase-js');
       const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        { auth: { autoRefreshToken: false, persistSession: false } },
+        supabaseUrl,
+        supabaseAnonKey,
+        {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+            flowType: 'implicit',
+          },
+        },
       );
 
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
           redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: {
+            prompt: 'select_account',
+          },
         },
       });
 
       if (error) throw error;
-    } catch (err: any) {
-      toast.error(err.message || `${provider} login failed`);
-    } finally {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : `${provider} login failed`;
+      toast.error(message);
       setLoading(null);
     }
   };

@@ -6,6 +6,10 @@ import { useEffect, useState, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { DeliveryZonePicker } from '@/src/components/DeliveryZonePicker';
+import { findZonePath, useDeliveryZones } from '@/src/lib/deliveryZones';
+
 import {
   User, MapPin, Plus, Pencil, Trash2, X, Mail, Award, Receipt, AlertTriangle, Camera, Phone, Save,
 } from 'lucide-react';
@@ -19,18 +23,28 @@ import { useProfile } from '@/features/profile/hooks/useProfile';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
 import NotificationPreferencesCard from '@/features/notifications/components/NotificationPreferencesCard';
+import AccountSettingsSection from '@/src/components/AccountSettingsSection';
 import { cn } from '@/lib/utils';
 import apiClient from '@/lib/apiClient';
 import { UploadFeedback, takePhoto } from '@/src/lib/media/ImageUploader';
 import { IMAGE_ACCEPT, isImageUploadBusy, postImage, uploadLabel, useImageUpload, type ImageUploadState, type UploadResult } from '@/src/lib/media/useImageUpload';
 
+const AddressPinMap = dynamic(() => import('@/src/components/AddressPinMap'), { ssr: false, loading: () => <p>Loading map…</p> });
+
 type AddressFormData = {
   label: string; addressLine1: string; addressLine2: string; city: string; isDefault: boolean;
+  zoneId: string | null; latitude: number | null; longitude: number | null;
+  landmark: string; isForSomeoneElse: boolean; recipientName: string; recipientPhone: string;
 };
 
-const EMPTY_FORM: AddressFormData = { label: 'Home', addressLine1: '', addressLine2: '', city: '', isDefault: false };
+const EMPTY_FORM: AddressFormData = {
+  label: 'Home', addressLine1: '', addressLine2: '', city: '', isDefault: false,
+  zoneId: null, latitude: null, longitude: null, landmark: '', isForSomeoneElse: false,
+  recipientName: '', recipientPhone: '',
+};
 
 // ─── Confirm Modal ─────────────────────────────────────────────────────────────
 
@@ -58,6 +72,12 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
   form: AddressFormData; setForm: (f: AddressFormData) => void; editId: string | null;
   onSave: () => void; onClose: () => void; isSaving: boolean;
 }) {
+  const zones = useDeliveryZones();
+  const [showMap, setShowMap] = useState(false);
+  const zonePath = form.zoneId ? findZonePath(zones.data ?? [], form.zoneId) : [];
+  const centerZone = [...zonePath].reverse().find(zone => zone.centerLat != null && zone.centerLng != null);
+  const pin = form.latitude != null && form.longitude != null ? { lat: form.latitude, lng: form.longitude } : null;
+  const mapCenter = pin ?? (centerZone ? { lat: centerZone.centerLat!, lng: centerZone.centerLng! } : { lat: 31.42, lng: 73.08 });
   return (
     <>
       <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-sm" onClick={onClose} />
@@ -96,6 +116,33 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
                 className="mt-1 h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm outline-none transition focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-500/10" />
             </div>
           </div>
+          {zones.isPending && <p className="text-sm text-neutral-600">Loading delivery areas…</p>}
+          {zones.isError && <button type="button" className="text-sm underline" onClick={() => void zones.refetch()}>Could not load delivery areas. Retry</button>}
+          <DeliveryZonePicker zones={zones.data ?? []} value={form.zoneId} onChange={zone => {
+            const path = zone ? findZonePath(zones.data ?? [], zone.id) : [];
+            const town = path.find(item => item.level === 'TOWN') ?? zone;
+            setForm({ ...form, zoneId: zone?.id ?? null, city: town?.name ?? form.city });
+          }} />
+          <label className="grid gap-1 text-sm font-medium">Landmark
+            <input className="min-h-11 rounded-xl border border-neutral-200 bg-neutral-50 px-3" value={form.landmark} maxLength={255}
+              placeholder="Jamia Masjid ke saamne" onChange={event => setForm({ ...form, landmark: event.target.value })} />
+          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <button type="button" className="min-h-11 font-semibold text-orange-800" onClick={() => setShowMap(!showMap)}>
+              {showMap ? 'Hide map' : pin ? 'Edit delivery pin' : 'Set delivery pin (optional)'}
+            </button>
+            {pin && <button type="button" className="text-sm underline" onClick={() => setForm({ ...form, latitude: null, longitude: null })}>Remove pin</button>}
+          </div>
+          {showMap && <AddressPinMap key={form.zoneId ?? 'map'} center={mapCenter} pin={pin}
+            onPick={({ lat, lng }) => setForm({ ...form, latitude: lat, longitude: lng })} />}
+          <label className="flex gap-2 text-sm font-medium"><input type="checkbox" checked={form.isForSomeoneElse}
+            onChange={event => setForm({ ...form, isForSomeoneElse: event.target.checked })} /> Kisi aur ke liye order?</label>
+          {form.isForSomeoneElse && <div className="grid gap-2">
+            <label className="grid gap-1 text-sm">Recipient name<input required maxLength={120} autoComplete="off" value={form.recipientName}
+              className="min-h-11 rounded-xl border border-neutral-200 px-3" onChange={event => setForm({ ...form, recipientName: event.target.value })} /></label>
+            <label className="grid gap-1 text-sm">Pakistani mobile number<input required type="tel" placeholder="03XXXXXXXXX" maxLength={30} value={form.recipientPhone}
+              className="min-h-11 rounded-xl border border-neutral-200 px-3" onChange={event => setForm({ ...form, recipientPhone: event.target.value })} /></label>
+          </div>}
           <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 hover:bg-neutral-100">
             <input type="checkbox" checked={form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
               className="h-4 w-4 rounded border-neutral-300 accent-orange-500" />
@@ -212,11 +259,20 @@ function ProfileContent() {
 
   function openAddForm() { setEditId(null); setForm(EMPTY_FORM); setShowForm(true); }
   function openEditForm(addr: NonNullable<typeof addresses>[number]) {
-    setEditId(addr.id); setForm({ label: addr.label, addressLine1: addr.addressLine1, addressLine2: addr.addressLine2 ?? '', city: addr.city, isDefault: addr.isDefault }); setShowForm(true);
+    setEditId(addr.id);
+    setForm({
+      label: addr.label, addressLine1: addr.addressLine1, addressLine2: addr.addressLine2 ?? '', city: addr.city, isDefault: addr.isDefault,
+      zoneId: addr.zoneId ?? null, latitude: addr.latitude, longitude: addr.longitude, landmark: addr.landmark ?? '',
+      isForSomeoneElse: addr.isForSomeoneElse ?? false, recipientName: addr.recipientName ?? '', recipientPhone: addr.recipientPhone ?? '',
+    });
+    setShowForm(true);
   }
   function handleSave() {
-    if (!form.addressLine1.trim() || !form.city.trim()) return;
-    const payload = { label: form.label.trim() || 'Home', addressLine1: form.addressLine1.trim(), addressLine2: form.addressLine2.trim() || undefined, city: form.city.trim(), isDefault: form.isDefault };
+    if (!form.addressLine1.trim() || !form.city.trim()) { toast.error('Enter the address and city.'); return; }
+    if (form.isForSomeoneElse && (!form.recipientName.trim() || !/^(03|\+923)\d{9}$/.test(form.recipientPhone.replace(/[\s()-]/g, '')))) {
+      toast.error("Enter the recipient's name and Pakistani mobile number."); return;
+    }
+    const payload = { ...form, label: form.label.trim() || 'Home', addressLine1: form.addressLine1.trim(), addressLine2: form.addressLine2.trim(), city: form.city.trim() };
     if (editId) { updateAddress.mutate({ id: editId, data: payload }, { onSuccess: () => { setShowForm(false); setEditId(null); } }); return; }
     createAddress.mutate(payload, { onSuccess: () => setShowForm(false) });
   }
@@ -227,10 +283,10 @@ function ProfileContent() {
       {confirmDeleteId && <ConfirmModal message="Delete this address? This action cannot be undone." onConfirm={handleDeleteConfirm} onCancel={() => setConfirmDeleteId(null)} />}
       {showForm && <AddressForm form={form} setForm={setForm} editId={editId} onSave={handleSave} onClose={() => setShowForm(false)} isSaving={createAddress.isPending || updateAddress.isPending} />}
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-5 sm:px-6">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-neutral-900">Profile</h1>
-          <p className="mt-1 text-sm text-neutral-500">Manage your account details and addresses</p>
+      <main className="mx-auto w-full max-w-2xl flex-1 px-5 pb-32 pt-3 lg:pt-6">
+        <div className="hidden lg:block mb-6">
+          <h1 className="font-display text-2xl font-bold text-foreground">Personal Profile</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Manage your account details and addresses</p>
         </div>
 
         {authLoading ? (
@@ -315,7 +371,7 @@ function ProfileContent() {
             <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold text-neutral-900">Saved Addresses</h3>
+                  <h3 id="addresses" className="scroll-mt-20 text-sm font-semibold text-neutral-900">Saved Addresses</h3>
                   <p className="text-xs text-neutral-500">{addresses?.length ?? 0} address{(addresses?.length ?? 0) !== 1 ? 'es' : ''}</p>
                 </div>
                 <button onClick={openAddForm} className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-orange-600">
@@ -354,6 +410,9 @@ function ProfileContent() {
 
             {/* Notification Preferences */}
             <NotificationPreferencesCard />
+
+            {/* App Preferences, Support & Account Deletion */}
+            <AccountSettingsSection />
           </div>
         )}
       </main>
@@ -364,11 +423,16 @@ function ProfileContent() {
 export default function ProfilePage() {
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <CustomerNavbar />
+      <div className="hidden lg:block">
+        <CustomerNavbar />
+      </div>
+      <MobilePageHeader title="Personal Profile" backHref="/" />
       <RequireAuth gateIcon={User} gateHeading="Sign in to view your profile" gateBody="Manage your account, saved addresses, and orders.">
         <ProfileContent />
       </RequireAuth>
-      <CustomerFooter />
+      <div className="hidden lg:block">
+        <CustomerFooter />
+      </div>
       <MobileBottomNav />
     </div>
   );

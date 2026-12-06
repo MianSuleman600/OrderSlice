@@ -331,6 +331,7 @@ function mapInventoryItem(item: {
   leadTimeDays?:    number | null;
   notes?:           string | null;
   lastRestockedAt?: Date | null;
+  ingredientId?:    string | null;
 }) {
   const currentStock  = toNum(item.currentStock);
   const reservedStock = toNum(item.reservedStock);
@@ -350,6 +351,7 @@ function mapInventoryItem(item: {
     parLevel:        toNum(item.parLevel),
     costPerUnit:     toNum(item.costPerUnit),
     isActive:        item.isActive,
+    ingredientId:    item.ingredientId    ?? null,
     supplierName:    item.supplierName    ?? null,
     leadTimeDays:    item.leadTimeDays    ?? null,
     notes:           item.notes           ?? null,
@@ -1276,6 +1278,7 @@ class InventoryService {
           reorderPoint: new Prisma.Decimal(data.reorderPoint),
           parLevel:     new Prisma.Decimal(data.parLevel),
           isActive:     data.isActive,
+          ingredientId: data.ingredientId ?? null,
           // Fields below are silently omitted until schema migration is applied.
           // Uncomment after running: npx prisma migrate dev
           // supplierName: data.supplierName || null,

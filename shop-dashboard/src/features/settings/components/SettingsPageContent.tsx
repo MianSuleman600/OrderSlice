@@ -201,6 +201,7 @@ export default function ShopSettingsPage() {
           openingTime: model.openingTime,
           closingTime: model.closingTime,
           autoAcceptOrders: model.autoAcceptOrders,
+          showInstructionChips: model.showInstructionChips,
           timezone: model.timezone,
           latitude: model.latitude,
           longitude: model.longitude,
@@ -454,6 +455,24 @@ export default function ShopSettingsPage() {
                       checked={model.autoAcceptOrders}
                       onCheckedChange={(checked) =>
                         update('autoAcceptOrders', checked)
+                      }
+                      disabled={isLoading || isSaving}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-3 border-t border-border/50">
+                    <div>
+                      <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                        Quick instruction chips
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Show quick-tap chips (e.g. No onion, Mild spice) on customer item page
+                      </p>
+                    </div>
+                    <Switch
+                      checked={model.showInstructionChips}
+                      onCheckedChange={(checked) =>
+                        update('showInstructionChips', checked)
                       }
                       disabled={isLoading || isSaving}
                     />

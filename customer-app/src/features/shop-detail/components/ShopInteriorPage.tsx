@@ -1,419 +1,193 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AppImage } from '@/src/components/media/AppImage';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
-  AlertCircle,
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  MapPin,
-  Star,
-  Clock,
-  Truck,
-  Plus,
-  UtensilsCrossed,
-  ShoppingCart,
-  Tag,
-  Flame,
-  ChefHat,
-  Salad,
-  Coffee,
-  Beef,
-  Pizza,
+  AlertCircle, ArrowLeft, Beef, ChevronDown, Clock, CupSoda, Drumstick,
+  Flame, LayoutGrid, MapPin, Pizza, Plus, Sandwich, Search, ShoppingBag,
+  Star, Tag, Truck, Utensils, X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { shopApi, type Banner, type MenuCategory, type MenuItemData, type DealData } from '@/features/shops/api/shopApi';
+import { motion, useReducedMotion } from 'framer-motion';
+import { shopApi, type ShopDetail } from '@/features/shops/api/shopApi';
+import { reviewApi } from '@/features/feedback/api/reviewApi';
+import { AppImage } from '@/src/components/media/AppImage';
+import { ReportImage } from '@/src/components/media/ReportImage';
+import ShareMenu from '@/src/components/ShareMenu';
 import { useCart } from '@/src/providers/CartContext';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import { cn, formatCurrency } from '@/lib/utils';
-import { ReportImage } from '@/src/components/media/ReportImage';
 import DealCard from './DealCard';
-import ShopRatingDisplay from '@/features/feedback/components/ShopRatingDisplay';
-import { reviewApi } from '@/features/feedback/api/reviewApi';
-import ShareMenu from '@/src/components/ShareMenu';
 
-const CATEGORY_GRADIENTS: Record<string, string> = {
-  pizza: 'from-red-500 to-orange-500',
-  burger: 'from-amber-600 to-yellow-500',
-  shawarma: 'from-emerald-600 to-teal-500',
-  wrap: 'from-green-600 to-emerald-500',
-  drink: 'from-sky-500 to-blue-600',
-  dessert: 'from-pink-500 to-rose-500',
-  deal: 'from-purple-600 to-indigo-500',
-  fries: 'from-yellow-500 to-amber-600',
-  chicken: 'from-orange-500 to-red-500',
-  pasta: 'from-rose-500 to-pink-600',
-  rice: 'from-teal-500 to-cyan-600',
-  salad: 'from-lime-500 to-green-600',
-};
+type Category = Awaited<ReturnType<typeof shopApi.getShopMenuListing>>['categories'][number];
+type Dish = Category['menuItems'][number];
+type Filter = { key: string; name: string; icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; category?: Category };
 
-const CATEGORY_ICONS: Record<string, React.ElementType> = {
-  pizza: Pizza,
-  burger: Beef,
-  shawarma: ChefHat,
-  wrap: ChefHat,
-  drink: Coffee,
-  dessert: Coffee,
-  fries: Salad,
-  chicken: Flame,
-  pasta: UtensilsCrossed,
-  rice: UtensilsCrossed,
-  salad: Salad,
-};
+const LIMIT_DESCRIPTION = 90;
+const categoryStyles = [
+  { match: /shawarma|wrap|roll/i, icon: Sandwich },
+  { match: /pizza/i, icon: Pizza },
+  { match: /drink|beverage|soda|juice|cola|coffee|chai/i, icon: CupSoda },
+  { match: /burger|patty/i, icon: Beef },
+  { match: /sandwich/i, icon: Sandwich },
+  { match: /wing|chicken|side/i, icon: Drumstick },
+];
 
-function getCategoryStyle(name: string) {
-  const key = name.toLowerCase();
-  for (const [kw, grad] of Object.entries(CATEGORY_GRADIENTS)) {
-    if (key.includes(kw)) return grad;
-  }
-  return 'from-primary/80 to-primary';
+function categoryLabel(name: string) {
+  if (/^drinks?$/i.test(name.trim())) return 'Drinks';
+  return name.trim();
 }
 
-function getCategoryIcon(name: string) {
-  const key = name.toLowerCase();
-  for (const [kw, icon] of Object.entries(CATEGORY_ICONS)) {
-    if (key.includes(kw)) return icon;
-  }
-  return ChefHat;
+function categoryIcon(name: string) {
+  return categoryStyles.find(({ match }) => match.test(name))?.icon ?? Utensils;
 }
 
-function buildBannerHref(slug: string, banner: Banner) {
-  if (banner.linkType === 'menu_item' && banner.linkId) {
-    return `/shop/${slug}/item/${banner.linkId}`;
-  }
-  return null;
-}
-
-function getItemPrice(item: MenuItemData) {
-  const variantPrices = item.variants.map((v) => Number(v.sellingPrice));
-  const base = Number(item.sellingPrice ?? 0);
-  return variantPrices.length > 0 ? Math.min(...variantPrices) : base;
-}
-
-function HeroBanner({
-  banners,
-  slug,
-}: {
-  banners: Banner[];
-  slug: string;
+function MenuDish({ item, slug, shopId, drinks = false }: {
+  item: Dish; slug: string; shopId: string; drinks?: boolean;
 }) {
-  const [active, setActive] = useState(0);
-  const [hasChanged, setHasChanged] = useState(false);
-  const [direction, setDirection] = useState(1);
+  const { addItem, isAdding } = useCart();
+  const [adding, setAdding] = useState(false);
+  const href = '/shop/' + slug + '/item/' + item.id;
+  const requiresChoice = item.variants.length > 1 || item.modifierGroups.length > 0;
+  const unavailable = item.hasVariants && item.variants.length === 0;
+  const price = item.variants.length ? Math.min(...item.variants.map(variant => Number(variant.sellingPrice))) : Number(item.sellingPrice);
+  const description = item.description?.trim();
+  const snippet = description && description.length > LIMIT_DESCRIPTION
+    ? description.slice(0, LIMIT_DESCRIPTION).replace(/\s+\S*$/, '') + '…'
+    : description;
+  const badge = item.itemBadge === 'bestseller' ? 'Bestseller'
+    : item.itemBadge === 'new' ? 'New' : item.itemBadge === 'featured' ? 'Featured' : null;
+  const hasImage = Boolean(item.image?.src || item.imageUrl);
+  const ImageIcon = drinks ? CupSoda : Utensils;
+  const actionClass = 'grid size-10 shrink-0 place-items-center rounded-full bg-[#181c2e] text-white ring-2 ring-card transition hover:bg-[#be4e0a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-safe:active:scale-90 disabled:opacity-50';
 
-  const next = useCallback(() => {
-    setDirection(1);
-    setHasChanged(true);
-    setActive((cur) => (cur + 1) % banners.length);
-  }, [banners.length]);
-
-  const prev = useCallback(() => {
-    setDirection(-1);
-    setHasChanged(true);
-    setActive((cur) => (cur - 1 + banners.length) % banners.length);
-  }, [banners.length]);
-
-  useEffect(() => {
-    if (banners.length <= 1) return;
-    const timer = window.setInterval(next, 4500);
-    return () => window.clearInterval(timer);
-  }, [banners.length, next]);
-
-  if (banners.length === 0) return null;
-
-  const banner = banners[active];
-  const href = buildBannerHref(slug, banner);
-  const bannerPrice =
-    typeof banner.price === 'number' && banner.price > 0
-      ? formatCurrency(banner.price)
-      : null;
-  const ctaLabel = bannerPrice ? `Order Now · ${bannerPrice}` : 'Claim Offer';
-
-  const variants = {
-    enter: (dir: number) => ({ x: dir > 0 ? 300 : -300, opacity: 0 }),
-    center: { x: 0, opacity: 1 },
-    exit: (dir: number) => ({ x: dir > 0 ? -300 : 300, opacity: 0 }),
-  };
+  async function quickAdd() {
+    setAdding(true);
+    try {
+      await addItem({ shopId, menuItemId: item.id, variantId: item.variants[0]?.id, quantity: 1 });
+    } catch {
+      // The cart provider surfaces API failures and handles cancellation.
+    } finally {
+      setAdding(false);
+    }
+  }
 
   return (
-    <div className="relative w-full overflow-hidden bg-gradient-to-b from-muted/30 to-background">
-      <div className="mx-auto max-w-7xl px-4 md:px-10 py-4 md:py-6">
-        <div className="relative w-full h-[200px] sm:h-[260px] md:h-[320px] rounded-2xl md:rounded-3xl overflow-hidden shadow-lg group">
-          <AnimatePresence initial={false} custom={direction} mode="wait">
-            <motion.div
-              key={banner.id}
-              custom={direction}
-              variants={variants}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={{ duration: 0.45, ease: [0.25, 0.46, 0.45, 0.94] }}
-              className="absolute inset-0"
-            >
-              <AppImage image={banner.image ?? banner.imageUrl} alt={banner.title} fill
-                sizes="(min-width: 1280px) 1200px, (min-width: 768px) calc(100vw - 80px), calc(100vw - 32px)"
-                fallback="shop" priority={active === 0 && !hasChanged} />
-            </motion.div>
-          </AnimatePresence>
-
-          <div className="absolute right-3 top-3 z-30"><ReportImage assetId={banner.image?.assetId} /></div>
-          <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-transparent" />
-
-          <div className="absolute inset-0 z-10 flex items-center px-6 md:px-12">
-            <div className="max-w-lg">
-              {banner.subtitle && (
-                <span className="inline-block bg-white/20 backdrop-blur-md text-white text-[11px] md:text-[13px] font-bold px-3 py-1 rounded-full mb-3 border border-white/10">
-                  {banner.subtitle}
-                </span>
-              )}
-              <h2 className="text-2xl md:text-4xl lg:text-5xl font-extrabold text-white leading-tight mb-2 drop-shadow-sm">
-                {banner.title}
-              </h2>
-              {banner.description && (
-                <p className="text-sm md:text-base text-white/80 mb-4 line-clamp-2 max-w-md">
-                  {banner.description}
-                </p>
-              )}
-              {href && (
-                <Link
-                  href={href}
-                  className="inline-flex items-center gap-2 bg-white text-foreground font-bold text-sm px-5 py-2.5 rounded-xl hover:bg-white/90 transition-all shadow-lg active:scale-95"
-                >
-                  {ctaLabel} <ArrowRight className="h-4 w-4" />
-                </Link>
-              )}
-            </div>
-          </div>
-
-          {banners.length > 1 && (
-            <>
-              <button
-                onClick={prev}
-                className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm text-white flex items-center justify-center hover:bg-black/60 transition-all opacity-0 group-hover:opacity-100"
-                aria-label="Previous banner"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <button
-                onClick={next}
-                className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/40 backdrop-blur-sm text-white flex items-center justify-center hover:bg-black/60 transition-all opacity-0 group-hover:opacity-100"
-                aria-label="Next banner"
-              >
-                <ChevronRight className="h-5 w-5" />
-              </button>
-
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-10">
-                {banners.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => { setDirection(idx > active ? 1 : -1); if (idx !== active) setHasChanged(true); setActive(idx); }}
-                    className={cn(
-                      'rounded-full transition-all',
-                      idx === active
-                        ? 'w-8 h-2 bg-white shadow-md'
-                        : 'w-2 h-2 bg-white/50 hover:bg-white/70'
-                    )}
-                    aria-label={`Slide ${idx + 1}`}
-                  />
-                ))}
-              </div>
-            </>
-          )}
+    <article className={cn(
+      'group relative overflow-visible rounded-[20px] border border-border/80 bg-card p-2 shadow-soft transition-colors hover:border-primary/50',
+      drinks ? 'grid min-h-[124px] grid-cols-[104px_minmax(0,1fr)] items-stretch gap-2 sm:grid-cols-[116px_minmax(0,1fr)]' : 'flex min-w-0 flex-col',
+    )}>
+      <Link href={href} tabIndex={-1} aria-hidden="true" className={cn(
+        'relative block overflow-hidden rounded-[15px] bg-muted',
+        drinks ? 'min-h-28' : 'aspect-[5/4]',
+      )}>
+        {hasImage ? (
+          <AppImage image={item.image} alternate={item.imageUrl} alt="" fill fit={drinks ? 'contain' : 'cover'}
+            sizes={drinks ? '(min-width: 640px) 116px, 104px' : '(min-width: 1024px) 245px, (min-width: 640px) 29vw, 45vw'}
+            imageClassName={cn('motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]', drinks && 'p-2')} />
+        ) : <span className="absolute inset-0 grid place-items-center text-muted-foreground"><ImageIcon size={31} /></span>}
+        {badge && !drinks && <span className="absolute bottom-2 left-2 rounded-full bg-card/95 px-2 py-1 text-[10px] font-bold leading-none text-foreground shadow-sm">{badge}</span>}
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col px-1.5 pb-1 pt-2">
+        <Link href={href} className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          <h3 className="line-clamp-2 text-[15px] font-extrabold leading-[1.22] text-foreground sm:text-base">{item.name}</h3>
+        </Link>
+        {snippet && !drinks && <p className="mt-1 hidden text-xs leading-relaxed text-muted-foreground sm:line-clamp-1">{snippet}</p>}
+        {drinks && requiresChoice && !unavailable && <p className="mt-1 text-xs text-muted-foreground">Choose a size</p>}
+        <div className="mt-auto flex min-w-0 items-end justify-between gap-1 pt-3">
+          <p className="min-w-0 text-sm font-extrabold leading-none text-foreground tabular-nums">
+            {item.variants.length > 1 && <span className="mb-1 block text-[10px] font-semibold text-muted-foreground">From</span>}
+            {formatCurrency(price)}
+          </p>
+          {unavailable ? <span className="text-xs font-semibold text-muted-foreground">Unavailable</span>
+            : requiresChoice ? <Link href={href} aria-label={'Customize ' + item.name} className={actionClass}><Plus size={17} aria-hidden="true" /></Link>
+            : <button type="button" aria-label={'Add ' + item.name} aria-busy={adding} disabled={adding || isAdding} className={actionClass} onClick={() => void quickAdd()}>
+              {adding ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" /> : <Plus size={17} aria-hidden="true" />}
+            </button>}
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
-function PopularItemCard({
-  item,
-  slug,
-  shopId,
-}: {
-  item: MenuItemData;
-  slug: string;
-  shopId: string;
-}) {
-  const price = getItemPrice(item);
-  const hasVariants = item.variants.length > 1;
-  const { addItem } = useCart();
-  const router = useRouter();
-
-  // Quick "+" must not guess a variant. Items with multiple variants require a
-  // size choice, so route to the detail page; single-variant items quick-add
-  // that one variant directly.
-  const handleQuickAdd = (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (hasVariants) {
-      router.push(`/shop/${slug}/item/${item.id}`);
-      return;
-    }
-    addItem({ shopId, menuItemId: item.id, variantId: item.variants[0]?.id, quantity: 1 });
-  };
+function ShopOverview({ shop, slug, onReviews }: { shop: ShopDetail; slug: string; onReviews: () => void }) {
+  const hasShopCover = Boolean(shop.banner?.src || shop.bannerUrl);
+  const { data: banners } = useQuery({
+    queryKey: ['customer-shop-banners', shop.id],
+    queryFn: () => shopApi.getShopBanners(shop.id),
+    enabled: !hasShopCover,
+    staleTime: 5 * 60 * 1000,
+  });
+  const banner = banners?.find(item => item.image?.src || item.imageUrl);
+  const cover = hasShopCover ? shop.banner : banner?.image;
+  const coverUrl = hasShopCover ? shop.bannerUrl : banner?.imageUrl;
+  const deliveryFee = shop.settings?.deliveryFee;
+  const fee = deliveryFee == null || deliveryFee === '' ? null : Number(deliveryFee);
+  const prep = shop.settings?.avgPrepTimeMins;
+  const closed = !shop.isAcceptingOrders || shop.isOpenNow === false;
 
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="bg-card rounded-2xl overflow-hidden border border-border/50 hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5 transition-all duration-300 group"
-    >
-      <Link href={`/shop/${slug}/item/${item.id}`} className="flex flex-col">
-        <div className="relative h-44 overflow-hidden bg-muted/20">
-          <AppImage image={item.image ?? item.imageUrl} alt={item.name} fill
-            sizes="(min-width: 1280px) 290px, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, 46vw"
-            imageClassName="group-hover:scale-110 transition-transform duration-500" />
-          {item.itemBadge === 'bestseller' && (
-            <div className="absolute top-3 left-3 bg-orange-500/90 text-white text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-lg backdrop-blur-sm">
-              <Flame className="h-3 w-3" /> Bestseller
-            </div>
-          )}
-          {item.itemBadge === 'featured' && (
-            <div className="absolute top-3 left-3 bg-primary/90 text-primary-foreground text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-lg backdrop-blur-sm">
-              <Star className="h-3 w-3 fill-current" /> Featured
-            </div>
-          )}
-          {item.isVegetarian && (
-            <div className="absolute top-3 right-3 bg-green-500/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-lg backdrop-blur-sm">
-              Veg
-            </div>
-          )}
-          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/30 to-transparent" />
+    <section aria-labelledby="restaurant-name" className="mx-auto w-full max-w-6xl px-4 pt-3 sm:px-7 sm:pt-6">
+      {(cover?.src || coverUrl) && (
+        <div className="relative aspect-[2.15] max-h-[250px] w-full overflow-hidden rounded-[24px] bg-muted sm:aspect-[3.8]">
+          <AppImage image={cover} alternate={coverUrl} alt={shop.shopName + ' cover'} fill priority sizes="(min-width: 1152px) 1096px, 100vw" />
+          {cover?.assetId && <div className="absolute right-3 top-3"><ReportImage assetId={cover.assetId} compact /></div>}
         </div>
-        <div className="p-4">
-          <h4 className="text-sm font-bold text-foreground mb-1">{item.name}</h4>
-          <p className="text-xs text-muted-foreground line-clamp-2 mb-3 min-h-[2rem]">
-            {item.description || 'Freshly prepared to order'}
-          </p>
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-primary">
-              {hasVariants ? 'From ' : ''}{formatCurrency(price)}
-            </span>
-            <button
-              type="button"
-              onClick={handleQuickAdd}
-              className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-90 transition-all shadow-sm shadow-primary/20"
-              aria-label={hasVariants ? 'Choose size' : 'Add to order'}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </Link>
-      <ReportImage assetId={item.image?.assetId} />
-    </motion.article>
-  );
-}
-
-function MenuItemCard({
-  item,
-  slug,
-  shopId,
-}: {
-  item: MenuItemData;
-  slug: string;
-  shopId: string;
-}) {
-  const price = getItemPrice(item);
-  const hasVariants = item.variants.length > 1;
-  const { addItem } = useCart();
-  const router = useRouter();
-
-  // See PopularItemCard: multi-variant items route to detail to pick a size.
-  const handleQuickAdd = (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (hasVariants) {
-      router.push(`/shop/${slug}/item/${item.id}`);
-      return;
-    }
-    addItem({ shopId, menuItemId: item.id, variantId: item.variants[0]?.id, quantity: 1 });
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="bg-card rounded-xl border border-border/40 hover:border-primary/30 hover:shadow-md transition-all duration-200 overflow-hidden group"
-    >
-      <Link href={`/shop/${slug}/item/${item.id}`} className="flex gap-3 p-3">
-        <div className="relative w-20 h-20 md:w-24 md:h-24 rounded-lg overflow-hidden flex-shrink-0 bg-muted/20">
-          <AppImage image={item.image ?? item.imageUrl} alt={item.name} fill sizes="(min-width: 768px) 96px, 80px"
-            imageClassName="group-hover:scale-110 transition-transform duration-300" />
-          {item.isVegetarian && (
-            <div className="absolute top-1 left-1 bg-green-500/90 text-white text-[8px] font-bold px-1.5 py-0.5 rounded-full">
-              Veg
-            </div>
-          )}
-        </div>
-        <div className="flex-1 min-w-0 py-0.5">
-          <div className="flex items-start justify-between gap-2">
-            <h4 className="text-sm font-bold text-foreground truncate">{item.name}</h4>
-            {item.itemBadge && (
-              <span className={cn(
-                "text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0",
-                item.itemBadge === 'bestseller' && "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
-                item.itemBadge === 'new' && "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-                item.itemBadge === 'featured' && "bg-primary/10 text-primary",
-              )}>
-                {item.itemBadge === 'bestseller' ? 'Bestseller' : item.itemBadge === 'featured' ? 'Featured' : 'New'}
-              </span>
+      )}
+      <div className="flex items-start justify-between gap-3 py-4 sm:py-5">
+        <div className="min-w-0">
+          <h1 id="restaurant-name" className="break-words text-[29px] font-extrabold leading-none tracking-[-0.04em] text-foreground sm:text-4xl">{shop.shopName}</h1>
+          {shop.city && <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin size={14} className="text-primary" aria-hidden="true" />{shop.city}</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-foreground sm:text-sm">
+            {shop.totalReviews > 0 && (
+              <button type="button" onClick={onReviews} className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-secondary/55 px-2.5 text-secondary-foreground transition hover:bg-secondary">
+                <Star size={14} className="fill-[#e88a15] text-[#e88a15]" aria-hidden="true" />
+                {Number(shop.avgRating).toFixed(1)} <span className="opacity-80">({shop.totalReviews})</span>
+                <span className="sr-only"> reviews</span>
+              </button>
             )}
-          </div>
-          <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
-            {item.description || 'Freshly prepared'}
-          </p>
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-sm font-bold text-primary">
-              {hasVariants ? 'From ' : ''}{formatCurrency(price)}
-            </span>
-            <button
-              type="button"
-              onClick={handleQuickAdd}
-              className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center hover:bg-primary hover:text-primary-foreground active:scale-90 transition-all"
-              aria-label={hasVariants ? 'Choose size' : 'Add to order'}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+            {prep != null && prep > 0 && <span className="inline-flex items-center gap-1.5"><Clock size={15} className="text-primary" aria-hidden="true" />{prep} min prep</span>}
+            {fee !== null && Number.isFinite(fee) && <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-primary" aria-hidden="true" />{fee === 0 ? 'Free delivery' : formatCurrency(fee) + ' delivery'}</span>}
+            {closed && <span className="rounded-full bg-tertiary px-2.5 py-1 text-tertiary-foreground">{shop.isAcceptingOrders ? 'Closed now' : 'Orders paused'}</span>}
           </div>
         </div>
-      </Link>
-      <ReportImage assetId={item.image?.assetId} />
-    </motion.div>
+        <details className="group relative shrink-0 lg:hidden">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1 rounded-full bg-muted px-3 text-xs font-bold text-foreground [&::-webkit-details-marker]:hidden">
+            Share <ChevronDown size={13} className="transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="absolute right-0 top-full z-20 mt-2 rounded-2xl border border-border bg-card p-2 shadow-lift">
+            <ShareMenu shopSlug={slug} shopName={shop.shopName} />
+          </div>
+        </details>
+      </div>
+    </section>
   );
 }
 
-function PageSkeleton() {
-  return (
-    <div className="min-h-screen bg-background">
-      <div className="h-14 border-b border-border/40 bg-card" />
-      <div className="mx-auto max-w-7xl px-4 py-6 md:px-10 space-y-6">
-        <div className="h-[200px] sm:h-[260px] md:h-[320px] animate-pulse rounded-2xl md:rounded-3xl bg-muted/60" />
-        <div className="flex gap-3 overflow-hidden">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="w-24 h-28 animate-pulse rounded-xl bg-muted/60 shrink-0" />
-          ))}
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-48 animate-pulse rounded-xl bg-muted/60" />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+function formatDate(dateStr: string) {
+  const d = new Date(dateStr);
+  const diffMins = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return d.toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function ReviewsList({ shopId }: { shopId: string }) {
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['shop-reviews', shopId, page],
     queryFn: () => reviewApi.getShopReviews(shopId, page, 5),
-    enabled: !!shopId,
+    staleTime: 2 * 60 * 1000,
+  });
+  const { data: stats } = useQuery({
+    queryKey: ['shop-rating-stats', shopId],
+    queryFn: () => reviewApi.getShopRatingStats(shopId),
+    staleTime: 2 * 60 * 1000,
   });
 
   const reviews = data?.reviews ?? [];
@@ -423,34 +197,55 @@ function ReviewsList({ shopId }: { shopId: string }) {
   if (isLoading) {
     return (
       <div className="space-y-3">
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="h-20 animate-pulse rounded-xl bg-muted/60" />
+        {[1, 2].map((i) => (
+          <div key={i} className="h-20 animate-pulse rounded-[18px] bg-muted" />
         ))}
       </div>
     );
   }
 
+  if (isError) return <button type="button" onClick={() => void refetch()} className="rounded-full bg-muted px-4 py-2 text-sm font-semibold">Retry reviews</button>;
+
   if (reviews.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-xl bg-card border border-border/40 p-6 text-center">
-        <Star className="h-8 w-8 text-muted-foreground/30" />
-        <p className="text-sm font-semibold text-muted-foreground">No reviews yet</p>
-        <p className="text-xs text-muted-foreground/60">Be the first to review this shop</p>
+      <div className="flex flex-col items-center gap-2 rounded-[20px] bg-card border border-border/50 p-6 text-center">
+        <Star className="h-7 w-7 text-muted-foreground/30" />
+        <p className="text-sm font-bold text-muted-foreground">No reviews yet</p>
+
       </div>
     );
   }
 
   return (
     <div className="space-y-3">
+      {stats && stats.total > 0 && (
+        <details className="rounded-2xl border border-border bg-card px-4 py-3">
+          <summary className="cursor-pointer text-sm font-bold">Rating breakdown</summary>
+          <div className="mt-3 space-y-1.5">
+            {[5, 4, 3, 2, 1].map(star => {
+              const count = stats.distribution[star] ?? 0;
+              return (
+                <div key={star} className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="w-12">{star} {star === 1 ? 'star' : 'stars'}</span>
+                  <div aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-primary" style={{ width: (count / stats.total * 100) + '%' }} />
+                  </div>
+                  <span className="w-5 text-right tabular-nums">{count}</span>
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      )}
       {reviews.map((review) => (
-        <div key={review.id} className="rounded-xl bg-card border border-border/40 p-4">
+        <div key={review.id} className="rounded-[18px] bg-card border border-border/50 p-4 shadow-xs">
           <div className="flex items-center gap-3 mb-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFEBE4] text-xs font-bold text-[#FF7622]">
               {review.customer?.profile?.fullName?.charAt(0)?.toUpperCase() ?? 'A'}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-foreground truncate">
-                {review.customer?.profile?.fullName ?? 'Anonymous'}
+              <p className="text-sm font-bold text-foreground truncate">
+                {review.customer?.profile?.fullName ?? 'Customer'}
               </p>
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-0.5">
@@ -458,36 +253,40 @@ function ReviewsList({ shopId }: { shopId: string }) {
                     <Star
                       key={s}
                       size={12}
-                      className={s <= review.rating ? 'fill-yellow-500 text-yellow-500' : 'fill-neutral-200 text-neutral-200 dark:fill-neutral-700 dark:text-neutral-700'}
+                      className={
+                        s <= review.rating
+                          ? 'fill-[#FF7622] text-[#FF7622]'
+                          : 'fill-muted text-muted'
+                      }
                     />
                   ))}
                 </div>
-                <span className="text-[10px] text-muted-foreground">{formatDate(review.createdAt)}</span>
+                <span className="text-[11px] text-muted-foreground">{formatDate(review.createdAt)}</span>
               </div>
             </div>
           </div>
-          {review.comment && (
-            <p className="text-sm text-muted-foreground">{review.comment}</p>
-          )}
+          {review.comment && <p className="text-sm text-muted-foreground">{review.comment}</p>}
         </div>
       ))}
 
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-2 pt-2">
           <button
+            type="button"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
-            className="rounded-lg border border-border/40 px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-40"
+            className="rounded-full border border-border px-4 py-1.5 text-xs font-bold text-foreground disabled:opacity-40"
           >
             Previous
           </button>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs font-semibold text-muted-foreground">
             {page} / {totalPages}
           </span>
           <button
+            type="button"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={page >= totalPages}
-            className="rounded-lg border border-border/40 px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-40"
+            className="rounded-full border border-border px-4 py-1.5 text-xs font-bold text-foreground disabled:opacity-40"
           >
             Next
           </button>
@@ -497,453 +296,191 @@ function ReviewsList({ shopId }: { shopId: string }) {
   );
 }
 
-function formatDate(dateStr: string) {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - d.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return d.toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' });
+function MenuSkeleton() {
+  return (
+    <div aria-label="Loading menu" role="status" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {Array.from({ length: 4 }, (_, index) => <div key={index} className="aspect-[4/5] rounded-[20px] bg-muted motion-safe:animate-pulse" />)}
+    </div>
+  );
 }
 
 export default function ShopInteriorPage({ slug }: { slug: string }) {
-  const { cartCount, cartTotal } = useCart();
-  const [activeCategory, setActiveCategory] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>('all');
-  const swiperRef = useRef<HTMLDivElement>(null);
-  const catChipsRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!activeCategory || !swiperRef.current) return;
-    const container = swiperRef.current;
-    const activeEl = container.querySelector(`[data-category-id="${activeCategory}"]`) as HTMLElement;
-    if (activeEl) {
-      const containerRect = container.getBoundingClientRect();
-      const activeRect = activeEl.getBoundingClientRect();
-      const scrollLeft = activeEl.offsetLeft - (containerRect.width / 2) + (activeRect.width / 2);
-      container.scrollTo({ left: scrollLeft, behavior: 'smooth' });
-    }
-  }, [activeCategory]);
-
+  const { cartCount } = useCart();
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [reviewsOpen, setReviewsOpen] = useState(false);
+  const reviewsRef = useRef<HTMLElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
   const shopQuery = useQuery({
     queryKey: ['customer-shop-detail', slug],
     queryFn: () => shopApi.getShopBySlug(slug),
-    staleTime: 1000 * 60 * 5,
+    staleTime: 5 * 60 * 1000,
   });
-
   const shop = shopQuery.data;
-
-  const ratingStatsQuery = useQuery({
-    queryKey: ['shop-rating-stats', shop?.id],
-    queryFn: () => reviewApi.getShopRatingStats(shop!.id),
-    enabled: !!shop?.id,
-    staleTime: 1000 * 60 * 2,
-  });
-
-  const ratingStats = ratingStatsQuery.data;
   const shopId = shop?.id;
-
   const menuQuery = useQuery({
-    queryKey: ['customer-shop-menu', shopId],
-    queryFn: () => shopApi.getShopMenu(shopId!),
-    enabled: !!shopId,
-    staleTime: 1000 * 60 * 5,
+    queryKey: ['customer-shop-menu-listing', shopId],
+    queryFn: ({ signal }) => shopApi.getShopMenuListing(shopId!, signal),
+    enabled: Boolean(shopId),
+    staleTime: 5 * 60 * 1000,
   });
+  const categories = useMemo(() => (menuQuery.data?.categories ?? []).filter(category => category.menuItems.length), [menuQuery.data]);
+  const deals = menuQuery.data?.deals ?? [];
+  const hasOnePizzaCategory = categories.filter(category => categoryIcon(category.name) === Pizza).length === 1;
+  const filters: Filter[] = [
+    { key: 'all', name: 'All', icon: LayoutGrid },
+    { key: 'deals', name: 'Deals', icon: Tag },
+    ...categories.map(category => {
+      const icon = categoryIcon(category.name);
+      return {
+        key: 'category-' + category.id,
+        name: icon === Pizza && hasOnePizzaCategory ? 'Pizza' : categoryLabel(category.name),
+        icon,
+        category,
+      };
+    }),
+    { key: 'popular', name: 'Popular', icon: Flame },
+  ];
+  const active = filters.find(item => item.key === filter) ?? filters[0];
+  const query = search.trim().toLowerCase();
+  const matches = (value: string | null | undefined) => value?.toLowerCase().includes(query);
+  const visibleCategories = active.category ? [active.category] : categories;
+  const groups = (active.key === 'deals' ? [] : visibleCategories).map(category => ({
+    ...category,
+    menuItems: category.menuItems.filter(item => (
+      (active.key !== 'popular' || item.isPopular || item.itemBadge === 'bestseller' || item.itemBadge === 'featured') &&
+      (!query || matches(category.name) || matches(item.name) || matches(item.nameUr) || matches(item.description))
+    )),
+  })).filter(category => category.menuItems.length);
+  const visibleDeals = active.key === 'deals' || (active.key === 'all' && query)
+    ? deals.filter(deal => !query || matches(deal.title) || matches(deal.description) || deal.items.some(item => matches(item.menuItem.name)))
+    : [];
 
-  const bannerQuery = useQuery({
-    queryKey: ['customer-shop-banners', shopId],
-    queryFn: () => shopApi.getShopBanners(shopId!),
-    enabled: !!shopId,
-    staleTime: 1000 * 60 * 5,
-  });
-
-  const menuData = menuQuery.data;
-  const categories = useMemo<MenuCategory[]>(
-    () =>
-      (Array.isArray(menuData?.categories) ? menuData.categories : [])
-        .filter((c) => c.menuItems.length > 0)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [menuData],
-  );
-
-  const deals = useMemo<DealData[]>(
-    () => (menuData?.deals ?? []),
-    [menuData],
-  );
-
-  const banners = useMemo<Banner[]>(() => {
-    const rawBanners = bannerQuery.data;
-    const fetchedBanners = (Array.isArray(rawBanners) ? rawBanners : [])
-      .slice()
-      .sort((a, b) => b.priority - a.priority);
-
-    if (fetchedBanners.length === 0 && shop) {
-      return [{
-        id: 'fallback-banner',
-        shopId: shop.id,
-        title: `Welcome to ${shop.shopName}`,
-        subtitle: 'Featured',
-        description: shop.description || shop.cuisineType || 'Explore our delicious offerings and order your favorites today.',
-        imageUrl: shop.bannerUrl,
-        image: shop.banner,
-        priority: 1,
-        linkType: 'none',
-        linkId: null,
-        externalUrl: null,
-        hasCountdown: false,
-        countdownEnd: null,
-        price: null,
-      }];
+  function chooseFilter(key: string) {
+    setFilter(key);
+    if (railRef.current && contentRef.current && contentRef.current.getBoundingClientRect().top < railRef.current.getBoundingClientRect().bottom) {
+      contentRef.current.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
     }
+  }
 
-    return fetchedBanners;
-  }, [bannerQuery.data, shop]);
+  function openReviews() {
+    setReviewsOpen(true);
+    reviewsRef.current?.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
+  }
 
-  const allItems = useMemo(() => categories.flatMap(c => c.menuItems), [categories]);
-  const popularItems = useMemo(() => allItems.filter(item => item.isPopular).slice(0, 4), [allItems]);
+  if (shopQuery.isPending) {
+    return <main className="mx-auto min-h-screen max-w-6xl space-y-5 px-4 pt-6 sm:px-7"><div className="aspect-[2.15] rounded-[24px] bg-muted motion-safe:animate-pulse sm:aspect-[3.3]" /><MenuSkeleton /></main>;
+  }
 
-  const filteredCategories = useMemo(() => {
-    if (selectedCategory === 'all') return categories;
-    return categories.filter(c => c.id === selectedCategory);
-  }, [categories, selectedCategory]);
-
-  const isLoading = shopQuery.isLoading || menuQuery.isLoading || bannerQuery.isLoading;
-  const hasError = shopQuery.isError || menuQuery.isError || bannerQuery.isError;
-
-  useEffect(() => {
-    const handleScroll = () => {
-      const sections = categories.map(c => document.getElementById(`cat-${c.id}`));
-      let currentActive = null;
-
-      for (let i = sections.length - 1; i >= 0; i--) {
-        const section = sections[i];
-        if (section) {
-          const rect = section.getBoundingClientRect();
-          if (rect.top <= 160) {
-            currentActive = categories[i].id;
-            break;
-          }
-        }
-      }
-
-      if (!currentActive && popularItems.length > 0) {
-        const popSection = document.getElementById('popular');
-        if (popSection && popSection.getBoundingClientRect().top <= 160) {
-          currentActive = 'popular';
-        }
-      }
-
-      setActiveCategory(currentActive || (popularItems.length > 0 ? 'popular' : categories[0]?.id));
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [categories, popularItems]);
-
-  const scrollToCategory = useCallback((catId: string) => {
-    // 'popular' is a scroll target, not a filter — reset to show all categories
-    setSelectedCategory(catId === 'popular' ? 'all' : catId);
-    const el = document.getElementById(catId === 'popular' ? 'popular' : `cat-${catId}`);
-    if (el) {
-      const offset = 130;
-      const bodyRect = document.body.getBoundingClientRect().top;
-      const elementRect = el.getBoundingClientRect().top;
-      const elementPosition = elementRect - bodyRect;
-      window.scrollTo({ top: elementPosition - offset, behavior: 'smooth' });
-    }
-  }, []);
-
-  if (isLoading) return <PageSkeleton />;
-
-  if (hasError || !shop) {
+  if (!shop) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-4">
-        <AlertCircle className="h-10 w-10 text-destructive" />
-        <p className="text-base font-semibold text-foreground">Failed to load shop</p>
-        <Link
-          href="/"
-          className="flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
-        >
-          Return Home
-        </Link>
-      </div>
+      <main className="grid min-h-[70dvh] place-content-center justify-items-center gap-4 px-4 text-center">
+        <AlertCircle className="text-destructive" aria-hidden="true" />
+        <h1 className="text-lg font-bold">Couldn’t load the restaurant</h1>
+        <button type="button" onClick={() => void shopQuery.refetch()} className="rounded-full bg-muted px-5 py-2 font-semibold">Try again</button>
+        <Link href="/" className="text-sm font-semibold text-muted-foreground">Back to restaurants</Link>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col ">
-      <CustomerNavbar />
+    <div className="min-h-screen bg-background">
+      <div className="hidden lg:block"><CustomerNavbar showShopSearch={false} /></div>
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 pt-3 sm:px-7 lg:hidden">
+        <Link href="/" aria-label="Back to restaurants" className="grid size-11 place-items-center rounded-full bg-muted text-foreground"><ArrowLeft size={18} aria-hidden="true" /></Link>
+        <Link href="/cart" aria-label={cartCount ? 'Cart, ' + cartCount + ' items' : 'Cart'} className="relative grid size-11 place-items-center rounded-full bg-[#181c2e] text-white">
+          <ShoppingBag size={19} aria-hidden="true" />
+          {cartCount > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-[#181c2e]">{cartCount > 99 ? '99+' : cartCount}</span>}
+        </Link>
+      </header>
 
-      {/* Hero Banner Auto-Carousel */}
-      <HeroBanner banners={banners} slug={slug} />
+      <ShopOverview shop={shop} slug={slug} onReviews={openReviews} />
 
-      {/* Shop Info Bar */}
-      <div className="mx-auto w-full max-w-7xl px-4 md:px-10 pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card border border-border/40 px-5 py-4 shadow-sm">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <MapPin className="h-4 w-4 shrink-0 text-primary" />
-            <span className="font-medium">{shop.city || 'Local Area'}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <ShopRatingDisplay avgRating={shop.avgRating} totalReviews={shop.totalReviews} />
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 px-3 py-1.5 rounded-full font-medium">
-              <Clock className="h-3.5 w-3.5" />
-              {shop.settings?.avgPrepTimeMins ? `${shop.settings.avgPrepTimeMins}-${shop.settings.avgPrepTimeMins + 10} min` : '20-30 min'}
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-1.5 rounded-full">
-              <Truck className="h-3.5 w-3.5" /> Free
-            </div>
-          </div>
+      <main className="pb-32 lg:pb-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-7">
+          <label className="flex min-h-[50px] items-center gap-3 rounded-[15px] bg-input px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-primary/60">
+            <Search size={18} aria-hidden="true" />
+            <span className="sr-only">Search menu</span>
+            <input type="search" value={search} onChange={event => {
+              if (!search && event.target.value) setFilter('all');
+              setSearch(event.target.value);
+            }} placeholder="Search dishes or deals"
+              className="min-w-0 flex-1 bg-transparent py-3 text-[15px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden" />
+            {search && <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="grid size-9 place-items-center rounded-full hover:bg-card"><X size={15} /></button>}
+          </label>
         </div>
-        <div className="mt-3 flex items-center justify-end">
-          <ShareMenu shopSlug={slug} shopName={shop.shopName} />
+
+        <div ref={railRef} className="sticky top-0 z-30 mt-3 border-b border-border/65 bg-background/95 backdrop-blur lg:top-16">
+          <nav aria-label="Menu categories" className="mx-auto flex max-w-6xl gap-2.5 overflow-x-auto overscroll-x-contain px-4 py-3 sm:px-7 scrollbar-hide">
+            {filters.map(({ key, name, icon: Icon, category }) => {
+              const dish = category?.menuItems.find(item => item.image?.src || item.imageUrl);
+              const image = category?.image?.src ? category.image : category?.imageUrl ? undefined : dish?.image;
+              const imageUrl = category?.imageUrl || dish?.imageUrl;
+              const selected = active.key === key;
+              return (
+                <button type="button" key={key} aria-pressed={selected} aria-controls="shop-menu-content" onClick={() => chooseFilter(key)}
+                  className={cn('flex min-h-[50px] shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3.5 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-primary motion-safe:active:scale-[0.98]',
+                    selected ? 'border-transparent bg-secondary text-secondary-foreground' : 'border-border bg-card text-foreground hover:border-primary/55')}>
+                  <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-foreground">
+                    {image?.src || imageUrl ? <AppImage image={image} alternate={imageUrl} alt="" fill fit={Icon === CupSoda ? 'contain' : 'cover'} sizes="36px" /> : <Icon aria-hidden={true} className={cn('size-[18px]', key === 'deals' || key === 'popular' ? 'text-[#b54608] dark:text-primary' : 'text-foreground')} />}
+                  </span>
+                  <span className="max-w-[10rem] truncate">{name}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
-      </div>
 
-      {/* Category Chips - Horizontal Scroll */}
-      <div className="mx-auto w-full max-w-7xl px-4 md:px-10 pb-2">
-        <div
-          ref={catChipsRef}
-          className="flex gap-2 overflow-x-auto scrollbar-none py-2 -mx-4 px-4 md:mx-0 md:px-0"
-        >
-          <button
-            onClick={() => scrollToCategory('popular')}
-            className={cn(
-              'flex flex-col items-center gap-1.5 shrink-0 px-4 py-3 rounded-xl transition-all duration-200 min-w-[80px]',
-              selectedCategory === 'all'
-                ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
-                : 'bg-card border border-border/40 text-muted-foreground hover:border-primary/30 hover:text-foreground'
-            )}
-          >
-            <Flame className="h-5 w-5" />
-            <span className="text-[10px] font-bold whitespace-nowrap">Popular</span>
-          </button>
-          {categories.map((cat) => {
-            const CatIcon = getCategoryIcon(cat.name);
-            const gradient = getCategoryStyle(cat.name);
-            return (
-              <button
-                key={cat.id}
-                onClick={() => scrollToCategory(cat.id)}
-                className={cn(
-                  'flex flex-col items-center gap-1.5 shrink-0 px-4 py-3 rounded-xl transition-all duration-200 min-w-[80px]',
-                  selectedCategory === cat.id
-                    ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
-                    : 'bg-card border border-border/40 text-muted-foreground hover:border-primary/30 hover:text-foreground'
-                )}
-              >
-                <div className={cn('w-8 h-8 rounded-lg flex items-center justify-center text-white', `bg-gradient-to-br ${gradient}`)}>
-                  <CatIcon className="h-4 w-4" />
-                </div>
-                <span className="text-[10px] font-bold whitespace-nowrap">{cat.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Mobile Sticky Category Swiper (hidden, replaced by chips above) */}
-      <div
-        ref={swiperRef}
-        className="sticky top-14 z-30 bg-background/95 backdrop-blur-md border-b border-border/40 py-2.5 px-4 md:hidden overflow-x-auto scrollbar-none flex gap-2 shadow-sm hidden"
-      >
-        {popularItems.length > 0 && (
-          <a
-            href="#popular"
-            data-category-id="popular"
-            onClick={(e) => { e.preventDefault(); scrollToCategory('popular'); }}
-            className={cn(
-              "inline-block px-4 py-2 rounded-full text-[13px] font-bold transition-all shrink-0 select-none",
-              activeCategory === 'popular'
-                ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted/80"
-            )}
-          >
-            Popular
-          </a>
-        )}
-        {categories.map((cat) => (
-          <a
-            key={cat.id}
-            href={`#cat-${cat.id}`}
-            data-category-id={cat.id}
-            onClick={(e) => { e.preventDefault(); scrollToCategory(cat.id); }}
-            className={cn(
-              "inline-block px-4 py-2 rounded-full text-[13px] font-bold transition-all shrink-0 select-none",
-              activeCategory === cat.id
-                ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted/80"
-            )}
-          >
-            {cat.name}
-          </a>
-        ))}
-      </div>
-
-      {/* Main Content */}
-      <main className="flex-grow max-w-7xl w-full mx-auto px-4 md:px-10 pb-32 pt-4">
-        {/* Popular Section */}
-        {popularItems.length > 0 && (
-          <section id="popular" className="scroll-mt-32 mb-10">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-100 dark:bg-orange-900/30">
-                <Flame className="h-5 w-5 text-orange-600 dark:text-orange-400" />
-              </div>
-              <div>
-                <h3 className="text-lg font-extrabold text-foreground">Popular Now</h3>
-                <p className="text-xs text-muted-foreground">Most ordered items</p>
-              </div>
+        <div ref={contentRef} id="shop-menu-content" className="mx-auto scroll-mt-[77px] max-w-6xl space-y-8 px-4 pt-5 sm:px-7 lg:scroll-mt-[140px]">
+          {menuQuery.isPending ? <MenuSkeleton /> : menuQuery.isError && !menuQuery.data ? (
+            <div role="alert" className="rounded-[20px] bg-muted p-5 text-center">
+              <p className="font-bold">Couldn’t load the menu</p>
+              <button type="button" onClick={() => void menuQuery.refetch()} className="mt-2 text-sm font-bold underline">Retry menu</button>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {popularItems.map((item) => (
-                <PopularItemCard key={item.id} item={item} slug={slug} shopId={shopId!} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Deals Section */}
-        {deals.length > 0 && (
-          <section id="deals" className="scroll-mt-32 mb-10">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-100 dark:bg-purple-900/30">
-                <Tag className="h-5 w-5 text-purple-600 dark:text-purple-400" />
-              </div>
-              <div>
-                <h3 className="text-lg font-extrabold text-foreground">Deals & Combos</h3>
-                <p className="text-xs text-muted-foreground">Save more with combos</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {deals.map((deal) => (
-                <DealCard key={deal.id} deal={deal} shopId={shopId!} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Reviews Section */}
-        <section id="reviews" className="scroll-mt-32 mb-10">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-yellow-100 dark:bg-yellow-900/30">
-              <Star className="h-5 w-5 text-yellow-600 dark:text-yellow-400 fill-current" />
-            </div>
-            <div>
-              <h3 className="text-lg font-extrabold text-foreground">Reviews & Ratings</h3>
-              <p className="text-xs text-muted-foreground">What customers are saying</p>
-            </div>
-          </div>
-
-          {ratingStats && ratingStats.total > 0 && (
-            <div className="flex flex-col sm:flex-row items-stretch gap-5 rounded-2xl bg-card border border-border/40 p-5 mb-4">
-              {/* Average score */}
-              <div className="flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1 sm:border-r border-border/40 sm:pr-6 sm:min-w-[120px]">
-                <span className="text-4xl font-extrabold leading-none text-foreground">{ratingStats.average.toFixed(1)}</span>
-                <div className="flex flex-col sm:items-center gap-1">
-                  <div className="flex items-center gap-0.5">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <Star
-                        key={s}
-                        className={`h-4 w-4 ${s <= Math.round(ratingStats.average) ? 'fill-yellow-500 text-yellow-500' : 'fill-neutral-200 text-neutral-200 dark:fill-neutral-700 dark:text-neutral-700'}`}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-xs text-muted-foreground">{ratingStats.total} review{ratingStats.total !== 1 ? 's' : ''}</span>
-                </div>
-              </div>
-
-              {/* Distribution bars */}
-              <div className="flex-1 flex flex-col justify-center gap-1.5">
-                {[5, 4, 3, 2, 1].map((star) => {
-                  const count = ratingStats.distribution[star] ?? 0;
-                  const pct = ratingStats.total > 0 ? (count / ratingStats.total) * 100 : 0;
-                  return (
-                    <div key={star} className="flex items-center gap-2">
-                      <span className="flex w-6 items-center justify-end gap-0.5 text-xs font-semibold text-muted-foreground">
-                        {star}
-                        <Star className="h-3 w-3 fill-yellow-500 text-yellow-500" />
-                      </span>
-                      <div className="flex-1 h-2 rounded-full bg-muted/60 overflow-hidden">
-                        <div className="h-full rounded-full bg-yellow-500 transition-all" style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="w-6 text-right text-xs tabular-nums text-muted-foreground">{count}</span>
+          ) : (
+            <motion.div key={active.key} initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} className="space-y-8">
+              {(active.key === 'deals' || visibleDeals.length > 0) && (
+                <section aria-labelledby="deals-title">
+                  <h2 id="deals-title" className="mb-3 flex items-center gap-2 text-xl font-extrabold"><Tag size={19} className="text-primary" aria-hidden="true" />Deals &amp; Combos</h2>
+                  {visibleDeals.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{visibleDeals.map(deal => <DealCard key={deal.id} deal={deal} shopId={shop.id} />)}</div>
+                    : <p className="rounded-[18px] bg-muted p-5 text-sm text-muted-foreground">{query ? 'No deals match your search.' : 'No deals available right now.'}</p>}
+                </section>
+              )}
+              {groups.map(category => {
+                const name = categoryLabel(category.name);
+                const Icon = categoryIcon(name);
+                const drinks = Icon === CupSoda;
+                return (
+                  <section key={category.id} aria-labelledby={'menu-' + category.id}>
+                    <h2 id={'menu-' + category.id} className="mb-3 flex items-center gap-2.5 text-xl font-extrabold leading-tight">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-tertiary text-tertiary-foreground"><Icon aria-hidden={true} className="size-4" /></span>{name}
+                    </h2>
+                    <div className={drinks ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3' : 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'}>
+                      {category.menuItems.map(item => <MenuDish item={item} key={item.id} slug={slug} shopId={shop.id} drinks={drinks} />)}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                  </section>
+                );
+              })}
+              {active.key !== 'deals' && !groups.length && !visibleDeals.length && <p className="rounded-[18px] bg-muted p-5 text-sm text-muted-foreground">{query ? 'No dishes match your search.' : active.key === 'popular' ? 'No popular dishes listed yet.' : 'No menu items available right now.'}</p>}
+            </motion.div>
           )}
 
-          <ReviewsList shopId={shop.id} />
-        </section>
-
-        {/* Category Sections */}
-        {categories.map((cat) => {
-          const CatIcon = getCategoryIcon(cat.name);
-          const gradient = getCategoryStyle(cat.name);
-          return (
-            <section key={cat.id} id={`cat-${cat.id}`} className="scroll-mt-32 mb-10">
-              <div className="flex items-center gap-3 mb-5">
-                <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center text-white', `bg-gradient-to-br ${gradient}`)}>
-                  <CatIcon className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-extrabold text-foreground">{cat.name}</h3>
-                  {cat.description && (
-                    <p className="text-xs text-muted-foreground">{cat.description}</p>
-                  )}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {cat.menuItems
-                  .slice()
-                  .sort((a, b) => (b.displayPriority ?? 0) - (a.displayPriority ?? 0))
-                  .map((item) => (
-                    <MenuItemCard key={item.id} item={item} slug={slug} shopId={shopId!} />
-                  ))}
-              </div>
-            </section>
-          );
-        })}
+          <section ref={reviewsRef} className="scroll-mt-[85px] border-t border-border pt-3 lg:scroll-mt-[150px]">
+            <button type="button" aria-expanded={reviewsOpen} aria-controls="restaurant-reviews" onClick={() => setReviewsOpen(open => !open)}
+              className="flex min-h-12 w-full items-center justify-between rounded-xl px-1 text-left text-lg font-extrabold transition-colors hover:bg-muted">
+              <span className="inline-flex items-center gap-2"><Star size={17} className="text-primary" aria-hidden="true" />Reviews{shop.totalReviews > 0 && <span className="text-sm font-medium text-muted-foreground">({shop.totalReviews})</span>}</span>
+              <ChevronDown size={18} aria-hidden="true" className={cn('motion-safe:transition-transform', reviewsOpen && 'rotate-180')} />
+            </button>
+            <div id="restaurant-reviews" hidden={!reviewsOpen} className="pt-2">
+              {reviewsOpen && (shop.totalReviews > 0 ? <ReviewsList shopId={shop.id} /> : <p className="px-1 pb-2 text-sm text-muted-foreground">No reviews yet.</p>)}
+            </div>
+          </section>
+        </div>
       </main>
 
-      {/* Mobile Cart Floating Bar */}
-      <AnimatePresence>
-        {cartCount > 0 && (
-          <motion.div
-            initial={{ y: 80, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 80, opacity: 0 }}
-            transition={{ type: 'spring', damping: 24, stiffness: 280 }}
-            className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4 md:hidden"
-          >
-            <Link
-              href="/cart"
-              className="flex w-full max-w-md items-center justify-between rounded-2xl border border-white/10 bg-foreground p-4 text-background shadow-[0_8px_32px_rgba(0,0,0,0.25)] backdrop-blur-xl transition active:scale-[0.98]"
-            >
-              <div>
-                <p className="text-[11px] font-semibold text-muted-foreground/80">
-                  {cartCount} item{cartCount !== 1 ? 's' : ''}
-                </p>
-                <p className="text-[18px] font-bold text-background">
-                  {formatCurrency(cartTotal)}
-                </p>
-              </div>
-              <span className="flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-[13px] font-bold text-primary-foreground shadow-lg shadow-primary/30">
-                <ShoppingCart className="h-4.5 w-4.5" />
-                View Cart
-              </span>
-            </Link>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <CustomerFooter />
+      <div className="hidden lg:block"><CustomerFooter /></div>
       <MobileBottomNav />
     </div>
   );

@@ -1,10 +1,14 @@
 import type { Request, Response } from "express";
 import orderService from "./orders.service.js";
 import { getCustomerId } from "../helpers.js";
+import { AppError } from "../../utils/AppError.js";
 import { placeOrderSchema, getOrdersQuerySchema, orderParamsSchema } from "./orders.schema.js";
 
 export async function placeOrder(req: Request, res: Response) {
-  const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, customerMobile, redeemPoints } = placeOrderSchema.parse(req.body);
+  const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, checkoutUserId, customerMobile, checkoutPhone, redeemPoints } = placeOrderSchema.parse(req.body);
+  if (checkoutUserId && checkoutUserId !== req.user!.id) {
+    throw new AppError("This checkout belongs to a different account", 409, "CHECKOUT_ACCOUNT_MISMATCH");
+  }
 
   const result = await orderService.placeOrder(getCustomerId(req), {
     actorUserId: req.user!.id,
@@ -16,6 +20,7 @@ export async function placeOrder(req: Request, res: Response) {
     ...(returnUrl       != null && { returnUrl }),
     ...(idempotencyKey  != null && { idempotencyKey }),
     ...(customerMobile  != null && { customerMobile }),
+    ...(checkoutPhone   != null && { checkoutPhone }),
     ...(redeemPoints    != null && { redeemPoints }),
   });
 

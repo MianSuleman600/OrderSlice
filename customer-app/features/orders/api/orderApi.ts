@@ -8,9 +8,11 @@
 import apiClient from '@/lib/apiClient';
 import type { Order, PlaceOrderPayload, PaymentInitResult, OrderPaymentStatus } from '../types';
 
+type PlaceOrderResult = { order: Order; payment: PaymentInitResult | null } | { queued: true };
+
 export const orderApi = {
-  placeOrder: async (data: PlaceOrderPayload): Promise<{ order: Order; payment: PaymentInitResult | null }> => {
-    const res = await apiClient.post<{ success: boolean; data: { order: Order; payment: PaymentInitResult | null } }>('/orders', data);
+  placeOrder: async (data: PlaceOrderPayload): Promise<PlaceOrderResult> => {
+    const res = await apiClient.post<{ success: boolean; data: PlaceOrderResult }>('/orders', data);
     return res.data.data;
   },
 

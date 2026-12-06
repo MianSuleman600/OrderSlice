@@ -12,12 +12,21 @@ export const placeOrderSchema = z
     notes:           z.string().max(1000).optional(),
     returnUrl:       z.string().url().optional(),
     idempotencyKey:  z.string().uuid().optional(),
+    checkoutUserId:  z.string().uuid().optional(),
     customerMobile:  z.string().max(20).optional(),
+    checkoutPhone:   z.string().trim().max(30).optional(),
     // Loyalty points the customer wants to redeem at checkout (optional). The
     // backend caps the actual points used to what the order total can absorb.
     redeemPoints:    z.number().int().positive().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.orderType === "delivery" && !data.addressId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addressId"],
+        message: "addressId is required for delivery orders",
+      });
+    }
     if (data.orderType === "dine_in" && !data.tableNumber) {
       ctx.addIssue({
         code:    z.ZodIssueCode.custom,

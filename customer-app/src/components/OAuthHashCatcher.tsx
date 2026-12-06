@@ -14,12 +14,15 @@ import { useEffect } from 'react';
  */
 export default function OAuthHashCatcher() {
   useEffect(() => {
+    if (window.location.pathname.startsWith('/auth/callback')) return;
+
     const hash = window.location.hash;
-    if (
-      hash.includes('access_token=') &&
-      !window.location.pathname.startsWith('/auth/callback')
-    ) {
-      window.location.replace(`/auth/callback${hash}`);
+    const search = window.location.search;
+    const hasHashAuth = hash.includes('access_token=') || hash.includes('error_description=');
+    const hasSearchAuth = search.includes('error_description=');
+
+    if (hasHashAuth || hasSearchAuth) {
+      window.location.replace(`/auth/callback${search}${hash}`);
     }
   }, []);
 

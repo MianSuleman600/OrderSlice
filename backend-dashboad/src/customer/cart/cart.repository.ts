@@ -4,6 +4,11 @@
 
 import { prisma } from "../../config/prisma.js";
 
+function modifierKey(value: unknown) {
+  if (!Array.isArray(value)) return "[]";
+  return JSON.stringify(value.map(({ groupId, optionId }) => JSON.stringify([groupId, optionId])).sort());
+}
+
 const cartInclude = {
   shop: {
     select: {
@@ -36,8 +41,12 @@ export const CartRepository = {
 
   async findShop(shopId: string) {
     return prisma.shop.findUnique({
-      where:  { id: shopId },
-      select: { status: true, isAcceptingOrders: true },
+      where:  { id: shopId, deletedAt: null },
+      select: {
+        status: true,
+        isAcceptingOrders: true,
+        settings: { select: { openingMinutes: true, closingMinutes: true, timezone: true, allowPreOrders: true } },
+      },
     });
   },
 
@@ -45,7 +54,7 @@ export const CartRepository = {
   async findMenuItem(shopId: string, menuItemId: string) {
     return prisma.menuItem.findFirst({
       where:  { id: menuItemId, shopId },
-      select: { id: true, name: true, isActive: true, hasVariants: true, sellingPrice: true },
+      select: { id: true, name: true, isActive: true, deletedAt: true, hasVariants: true, sellingPrice: true },
     });
   },
 
@@ -69,7 +78,6 @@ export const CartRepository = {
         minSelect:  true,
         maxSelect:  true,
         options: {
-          where:  { isAvailable: true },
           select: { id: true, name: true, priceAdjustment: true, isAvailable: true },
         },
       },
@@ -78,26 +86,6 @@ export const CartRepository = {
 
   async deleteCart(cartId: string) {
     return prisma.cart.delete({ where: { id: cartId } });
-  },
-
-  async upsertCart(customerId: string, shopId: string) {
-    return prisma.cart.upsert({
-      where:  { customerId },
-      create: { customerId, shopId },
-      update: { updatedAt: new Date() },
-    });
-  },
-
-  async findCartItem(cartId: string, menuItemId: string, variantId: string | null) {
-    return prisma.cartItem.findFirst({
-      where: { cartId, menuItemId, variantId: variantId ?? null },
-    });
-  },
-
-  async findCartItemByDeal(cartId: string, dealId: string) {
-    return prisma.cartItem.findFirst({
-      where: { cartId, dealId },
-    });
   },
 
   async findDeal(shopId: string, dealId: string) {
@@ -114,8 +102,7 @@ export const CartRepository = {
     });
   },
 
-  async createCartItem(data: {
-    cartId: string;
+  async saveCartItem(customerId: string, shopId: string, data: {
     menuItemId: string;
     variantId?: string | null;
     dealId?: string | null;
@@ -133,20 +120,56 @@ export const CartRepository = {
       optionId: string; optionName: string; priceAdjustment: number;
     }>;
   }) {
-    return prisma.cartItem.create({
-      data: {
-        cartId:            data.cartId,
-        menuItemId:        data.menuItemId,
-        variantId:         data.variantId ?? null,
-        dealId:            data.dealId ?? null,
-        dealSnapshot:      data.dealSnapshot ?? undefined,
+    const notes = data.notes?.trim() || null;
+    return prisma.$transaction(async (tx) => {
+      // Serialize concurrent adds, including the first add to an empty cart.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${customerId}, 0))`;
+      const previous = await tx.cart.findUnique({ where: { customerId } });
+      if (previous && previous.shopId !== shopId) {
+        await tx.cart.delete({ where: { id: previous.id } });
+      }
+      const cart = await tx.cart.upsert({
+        where: { customerId },
+        create: { customerId, shopId },
+        update: { updatedAt: new Date() },
+      });
+      const criteria = data.dealId
+        ? { dealId: data.dealId }
+        : { dealId: null, menuItemId: data.menuItemId, variantId: data.variantId ?? null };
+      const candidates = await tx.cartItem.findMany({
+        where: { cartId: cart.id, ...criteria },
+        orderBy: { createdAt: "asc" },
+      });
+      const selectedModifiers = data.selectedModifiers ?? [];
+      const key = modifierKey(selectedModifiers);
+      const existing = candidates.find((line) =>
+        (line.notes?.trim() || null) === notes &&
+        modifierKey(line.selectedModifiers) === key &&
+        (!data.dealId || JSON.stringify(line.dealSnapshot ?? null) === JSON.stringify(data.dealSnapshot ?? null))
+      );
+      const snapshot = {
         name:              data.name,
         sizeName:          data.sizeName ?? null,
         unitPrice:         data.unitPrice,
-        quantity:          data.quantity,
-        notes:             data.notes ?? null,
-        selectedModifiers: data.selectedModifiers ?? [],
-      },
+        notes,
+        selectedModifiers,
+      };
+      return existing
+        ? tx.cartItem.update({
+          where: { id: existing.id },
+          data: { ...snapshot, quantity: { increment: data.quantity } },
+        })
+        : tx.cartItem.create({
+          data: {
+            ...snapshot,
+            cartId: cart.id,
+            menuItemId: data.menuItemId,
+            variantId: data.variantId ?? null,
+            dealId: data.dealId ?? null,
+            dealSnapshot: data.dealSnapshot ?? undefined,
+            quantity: data.quantity,
+          },
+        });
     });
   },
 

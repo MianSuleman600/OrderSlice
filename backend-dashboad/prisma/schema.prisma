@@ -21,9 +21,19 @@ model User {
   inventoryMovements InventoryMovement[]
   profile            Profile?
   identities         UserIdentity[]
+  guestSession       GuestCustomerSession?
 
   @@index([email])
   @@index([role])
+}
+
+model GuestCustomerSession {
+  tokenDigest String   @id
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+
+  @@index([expiresAt])
 }
 
 /// External auth provider identities linked to an internal User.
@@ -99,6 +109,35 @@ model Customer {
 }
 
 /// Saved delivery addresses — customer selects one at checkout.
+enum DeliveryZoneLevel {
+  DISTRICT
+  TOWN
+  AREA
+}
+
+model DeliveryZone {
+  id        String            @id @default(uuid())
+  name      String
+  nameUr    String?
+  slug      String            @unique
+  level     DeliveryZoneLevel
+  parentId  String?
+  parent    DeliveryZone?     @relation("DeliveryZoneHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children  DeliveryZone[]    @relation("DeliveryZoneHierarchy")
+  centerLat Float?
+  centerLng Float?
+  isActive  Boolean           @default(false)
+  sortOrder Int               @default(0)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  shops     ShopProfile[]
+  addresses CustomerAddress[]
+  orders    Order[]
+
+  @@index([parentId])
+  @@index([isActive])
+}
+
 model CustomerAddress {
   id           String   @id @default(uuid())
   customerId   String
@@ -108,6 +147,12 @@ model CustomerAddress {
   city         String
   latitude     Float?
   longitude    Float?
+  zoneId       String?
+  zone         DeliveryZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  landmark     String?
+  recipientName String?
+  recipientPhone String?
+  isForSomeoneElse Boolean @default(false)
   isDefault    Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -116,6 +161,7 @@ model CustomerAddress {
 
   @@index([customerId])
   @@index([customerId, isDefault])
+  @@index([zoneId])
 }
 
 /// Customer-saved/favorite shops
@@ -260,6 +306,8 @@ model ShopProfile {
   supportEmail String?
   city         String?
   addressLine1 String?
+  zoneId       String?
+  zone         DeliveryZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
   description  String?
   cuisineType  String?
   avgRating    Float    @default(0)
@@ -274,9 +322,11 @@ model ShopProfile {
 
   @@index([logoAssetId])
   @@index([bannerAssetId])
+  @@index([zoneId])
 }
 
 model ShopSettings {
+  showInstructionChips Boolean @default(true)
   id                           String   @id @default(uuid())
   shopId                       String   @unique
   timezone                     String   @default("Asia/Karachi")
@@ -304,6 +354,9 @@ model ShopSettings {
   deliveryFee                  Decimal  @default(50) @db.Decimal(12, 2)
   freeDeliveryMin              Decimal  @default(0) @db.Decimal(12, 2)
   shop                         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([latitude])
+  @@index([longitude])
 }
 
 model Category {
@@ -332,6 +385,8 @@ model MenuItem {
   shopId          String
   categoryId      String
   name            String
+  nameUr          String?
+  spiceLevel      Int?
   description     String?
   imageUrl        String?
   displayPrepTime Int             @default(20)
@@ -400,6 +455,8 @@ model Modifier {
   updatedAt       DateTime      @updatedAt
   shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
   group           ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  ingredientId    String?
+  ingredient      Ingredient?   @relation(fields: [ingredientId], references: [id], onDelete: SetNull)
 
   @@index([groupId])
   @@index([shopId])
@@ -410,6 +467,8 @@ model Variant {
   menuItemId    String
   shopId        String
   sizeName      String
+  servesPeople  Int?
+  slices        Int?
   sellingPrice  Decimal    @db.Decimal(12, 2)
   originalPrice Decimal?   @db.Decimal(12, 2)
   isAvailable   Boolean    @default(true)
@@ -423,6 +482,19 @@ model Variant {
   @@unique([menuItemId, sizeName])
   @@index([menuItemId])
   @@index([shopId])
+}
+
+model Ingredient {
+  id             String          @id @default(uuid())
+  slug           String          @unique
+  nameEn         String
+  nameUr         String
+  imageUrl       String
+  isVeg          Boolean?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  inventoryItems InventoryItem[]
+  modifiers      Modifier[]
 }
 
 model InventoryItem {
@@ -443,6 +515,8 @@ model InventoryItem {
   shop              Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
   movements         InventoryMovement[]
   recipeIngredients RecipeIngredient[]
+  ingredientId      String?
+  ingredient        Ingredient?         @relation(fields: [ingredientId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, sku])
   @@index([shopId])
@@ -592,6 +666,17 @@ model Order {
   tableId             String?
   /// Delivery address chosen at checkout (null for dine-in / takeaway).
   addressId           String?
+  deliveryAddressText String?
+  deliveryLandmark    String?
+  deliveryLat         Float?
+  deliveryLng         Float?
+  deliveryZoneId      String?
+  deliveryZone        DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  recipientName       String?
+  recipientPhone      String?
+  checkoutPhone       String?
+  needsShopConfirmation Boolean @default(false)
+  isCustomerNoShow    Boolean @default(false)
   groupOrderId        String?
   groupOrder          GroupOrder?          @relation(fields: [groupOrderId], references: [id])
   address             CustomerAddress?     @relation(fields: [addressId], references: [id])
@@ -613,6 +698,8 @@ model Order {
   comments            OrderComment[]
 
   @@unique([customerId, idempotencyKey])
+  @@index([deliveryZoneId])
+  @@index([checkoutPhone, paymentType, status])
   @@index([shopId])
   @@index([customerId])
   @@index([shopId, status])

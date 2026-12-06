@@ -8,6 +8,17 @@ const optionSelect = {
   isDefault:       true,
   isAvailable:     true,
   sortOrder:       true,
+  ingredientId:    true,
+  ingredient: {
+    select: {
+      id:       true,
+      slug:     true,
+      nameEn:   true,
+      nameUr:   true,
+      imageUrl: true,
+      isVeg:    true,
+    },
+  },
 } as const;
 
 const groupSelect = {
@@ -44,7 +55,7 @@ export const ModifierGroupsRepository = {
     data: {
       name: string; description?: string; isRequired: boolean;
       minSelect: number; maxSelect: number; sortOrder: number; isActive: boolean;
-      options: Array<{ name: string; priceAdjustment: number; isDefault: boolean; isAvailable: boolean; sortOrder: number }>;
+      options: Array<{ name: string; priceAdjustment: number; isDefault: boolean; isAvailable: boolean; sortOrder: number; ingredientId?: string | null }>;
     },
   ) {
     return prisma.modifierGroup.create({
@@ -66,6 +77,7 @@ export const ModifierGroupsRepository = {
             isDefault:       o.isDefault,
             isAvailable:     o.isAvailable,
             sortOrder:       o.sortOrder,
+            ingredientId:    o.ingredientId ?? null,
           })),
         },
       },
@@ -89,7 +101,7 @@ export const ModifierGroupsRepository = {
   },
 
   async addOption(shopId: string, groupId: string, data: {
-    name: string; priceAdjustment: number; isDefault: boolean; isAvailable: boolean; sortOrder: number;
+    name: string; priceAdjustment: number; isDefault: boolean; isAvailable: boolean; sortOrder: number; ingredientId?: string | null;
   }) {
     return prisma.modifier.create({
       data: {
@@ -100,13 +112,14 @@ export const ModifierGroupsRepository = {
         isDefault:       data.isDefault,
         isAvailable:     data.isAvailable,
         sortOrder:       data.sortOrder,
+        ingredientId:    data.ingredientId ?? null,
       },
       select: optionSelect,
     });
   },
 
   async updateOption(shopId: string, optionId: string, data: Partial<{
-    name: string; priceAdjustment: number; isDefault: boolean; isAvailable: boolean; sortOrder: number;
+    name: string; priceAdjustment: number; isDefault: boolean; isAvailable: boolean; sortOrder: number; ingredientId: string | null;
   }>) {
     return prisma.modifier.update({
       where:  { id: optionId, shopId },

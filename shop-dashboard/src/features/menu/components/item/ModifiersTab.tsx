@@ -1,36 +1,101 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronUp, GripVertical, Loader2, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { useModifierGroups } from '@/src/features/menu/hooks/useModifierGroups';
-import type { ModifierGroup, ModifierOption } from '@/src/features/menu/types';
+import { modifierGroupService } from '@/src/features/menu/services/modifierGroupService';
+import type { IngredientLibraryItem, ModifierGroup, ModifierOption } from '@/src/features/menu/types';
 
 interface ModifiersTabProps {
   menuItemId: string | null;
 }
 
+function IngredientPickerSelect({
+  library,
+  value,
+  onSelect,
+}: {
+  library: IngredientLibraryItem[];
+  value: string | null | undefined;
+  onSelect: (item: IngredientLibraryItem | null) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return library.slice(0, 25);
+    return library
+      .filter(
+        (ing) =>
+          ing.nameEn.toLowerCase().includes(q) ||
+          ing.nameUr.toLowerCase().includes(q) ||
+          ing.slug.toLowerCase().includes(q),
+      )
+      .slice(0, 25);
+  }, [library, search]);
+
+  return (
+    <div className="flex items-center gap-1.5 min-w-[155px]">
+      <Input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Filter photo..."
+        className="h-8 text-xs w-24"
+      />
+      <select
+        value={value ?? ''}
+        onChange={(e) => {
+          const picked = library.find((i) => i.id === e.target.value) ?? null;
+          onSelect(picked);
+        }}
+        aria-label="Link ingredient photo"
+        className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground max-w-[140px]"
+      >
+        <option value="">No photo (icon)</option>
+        {filtered.map((ing) => (
+          <option key={ing.id} value={ing.id}>
+            {ing.nameEn}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 // ── Inline new-group form ────────────────────────────────────────────────────
 
-function NewGroupForm({ menuItemId, onDone }: { menuItemId: string; onDone: () => void }) {
+function NewGroupForm({
+  menuItemId,
+  library,
+  onDone,
+}: {
+  menuItemId: string;
+  library: IngredientLibraryItem[];
+  onDone: () => void;
+}) {
   const { createGroup } = useModifierGroups(menuItemId);
   const [name, setName]           = useState('');
   const [isRequired, setRequired] = useState(false);
   const [maxSelect, setMaxSelect] = useState(1);
-  const [options, setOptions]     = useState([{ name: '', priceAdjustment: 0 }]);
+  const [options, setOptions]     = useState<Array<{ name: string; priceAdjustment: number; ingredientId: string | null }>>([
+    { name: '', priceAdjustment: 0, ingredientId: null },
+  ]);
   const [saving, setSaving]       = useState(false);
   const [error, setError]         = useState('');
 
-  const addOption = () => setOptions((prev) => [...prev, { name: '', priceAdjustment: 0 }]);
+  const addOption = () => setOptions((prev) => [...prev, { name: '', priceAdjustment: 0, ingredientId: null }]);
 
   const removeOption = (i: number) =>
     setOptions((prev) => prev.filter((_, idx) => idx !== i));
 
-  const setOption = (i: number, field: 'name' | 'priceAdjustment', value: string | number) =>
-    setOptions((prev) => prev.map((o, idx) => idx === i ? { ...o, [field]: value } : o));
+  const setOption = (
+    i: number,
+    field: 'name' | 'priceAdjustment' | 'ingredientId',
+    value: string | number | null,
+  ) => setOptions((prev) => prev.map((o, idx) => idx === i ? { ...o, [field]: value } : o));
 
   const handleSave = async () => {
     if (!name.trim()) return setError('Group name is required');
@@ -50,6 +115,7 @@ function NewGroupForm({ menuItemId, onDone }: { menuItemId: string; onDone: () =
           isDefault:       idx === 0,
           isAvailable:     true,
           sortOrder:       idx,
+          ingredientId:    o.ingredientId ?? null,
         })),
       });
       onDone();
@@ -103,13 +169,21 @@ function NewGroupForm({ menuItemId, onDone }: { menuItemId: string; onDone: () =
           </Button>
         </div>
         {options.map((opt, i) => (
-          <div key={i} className="flex items-center gap-2">
+          <div key={i} className="flex flex-wrap items-center gap-2">
             <GripVertical className="h-4 w-4 text-muted-foreground/40 shrink-0" />
             <Input
               value={opt.name}
               onChange={(e) => setOption(i, 'name', e.target.value)}
               placeholder={`Option ${i + 1} name`}
-              className="h-8 text-sm flex-1"
+              className="h-8 text-sm flex-1 min-w-[120px]"
+            />
+            <IngredientPickerSelect
+              library={library}
+              value={opt.ingredientId}
+              onSelect={(picked) => {
+                setOption(i, 'ingredientId', picked?.id ?? null);
+                if (picked && !opt.name.trim()) setOption(i, 'name', picked.nameEn);
+              }}
             />
             <div className="flex items-center gap-1 shrink-0">
               <span className="text-xs text-muted-foreground">+PKR</span>
@@ -152,15 +226,18 @@ function NewGroupForm({ menuItemId, onDone }: { menuItemId: string; onDone: () =
 function GroupCard({
   group,
   menuItemId,
+  library,
 }: {
   group: ModifierGroup;
   menuItemId: string;
+  library: IngredientLibraryItem[];
 }) {
   const { updateGroup, removeGroup, addOption, updateOption, removeOption } = useModifierGroups(menuItemId);
   const [expanded, setExpanded] = useState(false);
   const [addingOption, setAddingOption] = useState(false);
   const [newOptionName, setNewOptionName]   = useState('');
   const [newOptionPrice, setNewOptionPrice] = useState(0);
+  const [newOptionIngredientId, setNewOptionIngredientId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -186,10 +263,12 @@ function GroupCard({
           isDefault:       false,
           isAvailable:     true,
           sortOrder:       group.options.length,
+          ingredientId:    newOptionIngredientId,
         },
       });
       setNewOptionName('');
       setNewOptionPrice(0);
+      setNewOptionIngredientId(null);
       setAddingOption(false);
     } finally { setSaving(false); }
   };
@@ -269,13 +348,21 @@ function GroupCard({
 
           {/* Add option inline */}
           {addingOption ? (
-            <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border/20">
+            <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-border/20">
               <Input
                 value={newOptionName}
                 onChange={(e) => setNewOptionName(e.target.value)}
                 placeholder="Option name"
-                className="h-8 text-sm flex-1"
+                className="h-8 text-sm flex-1 min-w-[120px]"
                 autoFocus
+              />
+              <IngredientPickerSelect
+                library={library}
+                value={newOptionIngredientId}
+                onSelect={(picked) => {
+                  setNewOptionIngredientId(picked?.id ?? null);
+                  if (picked && !newOptionName.trim()) setNewOptionName(picked.nameEn);
+                }}
               />
               <div className="flex items-center gap-1">
                 <span className="text-xs text-muted-foreground">+PKR</span>
@@ -311,6 +398,22 @@ function GroupCard({
 export function ModifiersTab({ menuItemId }: ModifiersTabProps) {
   const { groups, isLoading } = useModifierGroups(menuItemId);
   const [showNewForm, setShowNewForm] = useState(false);
+  const [library, setLibrary] = useState<IngredientLibraryItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    modifierGroupService
+      .listIngredientLibrary()
+      .then((items) => {
+        if (!cancelled) setLibrary(items);
+      })
+      .catch(() => {
+        // Non-fatal; shops can still create free-text modifier options
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!menuItemId) {
     return (
@@ -346,7 +449,7 @@ export function ModifiersTab({ menuItemId }: ModifiersTabProps) {
       </div>
 
       {showNewForm && (
-        <NewGroupForm menuItemId={menuItemId} onDone={() => setShowNewForm(false)} />
+        <NewGroupForm menuItemId={menuItemId} library={library} onDone={() => setShowNewForm(false)} />
       )}
 
       {groups.length === 0 && !showNewForm ? (
@@ -363,7 +466,7 @@ export function ModifiersTab({ menuItemId }: ModifiersTabProps) {
       ) : (
         <div className="space-y-2">
           {groups.map((group) => (
-            <GroupCard key={group.id} group={group} menuItemId={menuItemId} />
+            <GroupCard key={group.id} group={group} menuItemId={menuItemId} library={library} />
           ))}
         </div>
       )}

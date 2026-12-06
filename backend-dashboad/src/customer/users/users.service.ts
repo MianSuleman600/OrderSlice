@@ -5,6 +5,7 @@ import { mediaStorageKey, mediaUrl } from "../../features/Upload/media.url.js";
 import { uploadCustomerAvatar } from "../../features/Upload/upload.service.js";
 import { logger } from "../../lib/logger.js";
 import { AppError } from "../../utils/AppError.js";
+import { normalizePakistaniMobile } from "../addresses/deliveryAddress.js";
 
 type CustomerProfileInput = {
   fullName?: string;
@@ -46,7 +47,7 @@ export async function updateCustomerProfile(
       where: { userId },
       data: {
         fullName: input.fullName,
-        phone: input.phone,
+        phone: normalizePakistaniMobile(input.phone) ?? input.phone,
         ...(newUrl !== undefined && { avatarAssetId: input.imageAssetId, avatarUrl: newUrl }),
       },
       select: { fullName: true, phone: true, avatarUrl: true, avatarAssetId: true, avatarAsset: true },
@@ -73,4 +74,84 @@ export async function updateCustomerAvatar(userId: string, customerId: string, b
   const uploaded = await uploadCustomerAvatar(customerId, buffer);
   const profile = await updateCustomerProfile(userId, customerId, { imageAssetId: uploaded.assetId }, previous);
   return { ...uploaded, ...profile };
+}
+
+/**
+ * Soft-deletes / anonymizes a customer account while preserving order history
+ * for shops' accounting records with personal fields scrubbed.
+ */
+export async function deleteCustomerAccount(userId: string, customerId: string | undefined) {
+  const releasedAvatarId = await prisma.$transaction(async (tx) => {
+    const profile = await tx.profile.findUnique({
+      where: { userId },
+      select: { id: true, avatarAssetId: true, customer: { select: { id: true } } },
+    });
+    if (!profile) throw new AppError("Customer profile not found", 404);
+
+    const resolvedCustomerId = customerId ?? profile.customer?.id;
+
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        email: `deleted+${userId}@deleted.orderslice.invalid`,
+        password: "account-deleted",
+      },
+    });
+
+    await tx.profile.update({
+      where: { userId },
+      data: {
+        fullName: "Deleted User",
+        phone: null,
+        avatarUrl: null,
+        avatarAssetId: null,
+      },
+    });
+
+    await tx.userIdentity.deleteMany({ where: { userId } });
+    await tx.guestCustomerSession.deleteMany({ where: { userId } });
+
+    if (resolvedCustomerId) {
+      await tx.order.updateMany({
+        where: { customerId: resolvedCustomerId },
+        data: {
+          addressId: null,
+          recipientName: "Deleted User",
+          recipientPhone: null,
+          checkoutPhone: null,
+          deliveryAddressText: "Deleted address",
+          deliveryLandmark: null,
+          deliveryLat: null,
+          deliveryLng: null,
+        },
+      });
+
+      await tx.customerAddress.deleteMany({ where: { customerId: resolvedCustomerId } });
+      await tx.savedShop.deleteMany({ where: { customerId: resolvedCustomerId } });
+      await tx.cart.deleteMany({ where: { customerId: resolvedCustomerId } });
+      await tx.deviceToken.deleteMany({ where: { customerId: resolvedCustomerId } });
+
+      await tx.customer.update({
+        where: { id: resolvedCustomerId },
+        data: {
+          verifiedAt: null,
+          lastKnownLat: null,
+          lastKnownLng: null,
+          lastKnownCity: null,
+          lastKnownArea: null,
+          lastLocationSource: null,
+          lastLocationAccuracy: null,
+          lastLocationAt: null,
+          notifyOrderUpdates: false,
+          notifyPromotions: false,
+        },
+      });
+    }
+
+    return profile.avatarAssetId ?? undefined;
+  });
+
+  await scheduleRelease(releasedAvatarId);
+  logger.info({ userId, customerId }, "Customer account deleted and personal data anonymized");
+  return { deleted: true };
 }

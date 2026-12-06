@@ -92,6 +92,11 @@ export function OrderDetails({ order }: OrderDetailsProps) {
           <div className="space-y-3">
             <div>
               <div className="font-black text-foreground text-base sm:text-lg leading-tight tracking-tight">{order.customerName}</div>
+              {order.needsShopConfirmation && <Badge variant="outline">Call to confirm</Badge>}
+              {order.isCustomerNoShow && <Badge variant="destructive">Customer no-show</Badge>}
+              {order.recipientPhone && order.recipientPhone !== order.customerPhone && (
+                <a className="text-xs underline" href={`tel:${order.recipientPhone}`}>Recipient: {order.recipientPhone}</a>
+              )}
               <div className="flex flex-col gap-1 mt-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-primary">
                   <Phone className="h-3 w-3" /> {order.customerPhone || 'Not provided'}

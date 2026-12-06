@@ -27,6 +27,7 @@ export const updateShopProfileSchema = z.object({
   avgPrepTimeMins: z.number().int().min(1).max(180).optional(),
   autoAcceptOrders: z.boolean().optional(),
   allowPreOrders: z.boolean().optional(),
+  showInstructionChips: z.boolean().optional(),
   isOpenNow: z.boolean().optional(),
   enabledPaymentMethods: z.array(z.enum(["cash", "jazzcash", "easypaisa"])).min(1).optional(),
   autoAcceptThresholdPerHour: z.number().int().min(1).max(1000).optional(),

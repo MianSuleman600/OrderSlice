@@ -14,21 +14,17 @@ import {
   type QueueEntry,
 } from './queueStore';
 
-// HTTP statuses that mean "the server already has this" — safe to treat as done
-// rather than a real failure to retry. 409 = idempotency conflict / duplicate.
-const IDEMPOTENT_CONFLICT_STATUSES = new Set([409]);
-
 function statusOf(err: unknown): number | undefined {
   return (err as { response?: { status?: number } })?.response?.status;
 }
 
-async function processAction(action: QueueAction): Promise<void> {
+async function processAction(action: QueueAction): Promise<boolean> {
   const { cartApi } = await import('@/features/orders/api/cartApi');
   const { orderApi } = await import('@/features/orders/api/orderApi');
 
   switch (action.type) {
     case 'addItem':
-      await cartApi.addItem(action.payload as any);
+      await cartApi.addItem(action.payload as Parameters<typeof cartApi.addItem>[0]);
       break;
     case 'updateItem':
       await cartApi.updateItem(action.itemId, action.quantity);
@@ -40,33 +36,38 @@ async function processAction(action: QueueAction): Promise<void> {
       await cartApi.clearCart();
       break;
     case 'placeOrder':
-      await orderApi.placeOrder(action.payload as any);
-      break;
+      return !('queued' in await orderApi.placeOrder(action.payload as Parameters<typeof orderApi.placeOrder>[0]));
   }
+  return true;
 }
 
 let flushing = false;
 
 export async function flushQueue(): Promise<void> {
   if (flushing) return;
-  if ((await queueSize()) === 0) return;
   flushing = true;
 
   try {
+    if ((await queueSize()) === 0) return;
     const entries = await getAll();
     for (const entry of entries) {
+      if (entry.action.type === 'placeOrder' && !entry.action.payload.checkoutUserId) {
+        await remove(entry.id);
+        await notifyDropped(entry);
+        continue;
+      }
       try {
-        await processAction(entry.action);
+        if (!(await processAction(entry.action))) break;
         await remove(entry.id);
         await notifySuccess(entry);
       } catch (err) {
         const status = statusOf(err);
+        if (status === 401) break;
 
-        // Idempotency conflict: the server already processed this (e.g. the SW
-        // queued the order AND the app retried). Not a real failure — drop it.
-        if (status && IDEMPOTENT_CONFLICT_STATUSES.has(status)) {
+        // A replay of an existing order returns success. A conflict needs attention.
+        if (status === 409) {
           await remove(entry.id);
-          await notifySuccess(entry);
+          await notifyDropped(entry);
           continue;
         }
 

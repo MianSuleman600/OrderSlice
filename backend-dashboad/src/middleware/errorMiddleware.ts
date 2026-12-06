@@ -11,6 +11,7 @@
 
 import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../utils/AppError.js";
+import { logRequestUrl } from "../utils/logRequestUrl.js";
 import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
 
@@ -24,7 +25,7 @@ async function captureToSentry(err: Error, req: Request): Promise<void> {
     Sentry.captureException(err, {
       extra: {
         method:    req.method,
-        url:       req.originalUrl,
+        url:       logRequestUrl(req.originalUrl),
         requestId: req.headers["x-request-id"],
         userId:    req.user?.id,
       },
@@ -114,7 +115,7 @@ export const errorMiddleware = (
     timestamp:  new Date().toISOString(),
     requestId:  req.headers["x-request-id"] as string | undefined,
     method:     req.method,
-    url:        req.originalUrl,
+    url:        logRequestUrl(req.originalUrl),
     userAgent:  req.get("User-Agent"),
     ip:         (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.socket?.remoteAddress,
     userId:     req.user?.id,

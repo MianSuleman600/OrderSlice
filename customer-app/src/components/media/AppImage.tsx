@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { decode } from 'blurhash';
+import { isDataSaverActive, subscribeDataSaver } from '@/src/lib/dataSaver';
 
 export type ImageData = {
   assetId?: string;
@@ -14,7 +15,6 @@ export type ImageData = {
 };
 
 type ImageInput = ImageData | string | null | undefined;
-type NetworkConnection = EventTarget & { saveData?: boolean; effectiveType?: string };
 
 const placeholders = {
   item: '/placeholders/food.svg',
@@ -32,24 +32,10 @@ type Props = {
   fallback?: keyof typeof placeholders;
   fallbackLabel?: string;
   fill?: boolean;
+  fit?: 'cover' | 'contain';
   className?: string;
   imageClassName?: string;
 };
-
-function connection() {
-  return (navigator as Navigator & { connection?: NetworkConnection }).connection;
-}
-
-function watchConnection(callback: () => void) {
-  const network = connection();
-  network?.addEventListener('change', callback);
-  return () => network?.removeEventListener('change', callback);
-}
-
-function dataSaver() {
-  const network = connection();
-  return !!network?.saveData || ['2g', 'slow-2g', '3g'].includes(network?.effectiveType ?? '');
-}
 
 function serverConnection() { return null; }
 
@@ -67,12 +53,12 @@ export function AppImage({ image, alternate, ...props }: Props) {
 
 function Picture({
   image, alternate, alt, sizes, aspectRatio, priority = false, fallback = 'item', fallbackLabel,
-  fill = false, className, imageClassName,
+  fill = false, fit = 'cover', className, imageClassName,
 }: Omit<Props, 'image' | 'alternate'> & { image: ReturnType<typeof getImage>; alternate: ReturnType<typeof getImage> }) {
   const [attempt, setAttempt] = useState(0);
   const picture = useRef<HTMLPictureElement>(null);
   const img = useRef<HTMLImageElement>(null);
-  const saver = useSyncExternalStore(watchConnection, dataSaver, serverConnection);
+  const saver = useSyncExternalStore(subscribeDataSaver, isDataSaverActive, serverConnection);
   const current = attempt === 0 ? image : attempt === 1 ? alternate : null;
   const hash = current?.blurhash;
   const placeholder = placeholders[fallback];
@@ -133,7 +119,7 @@ function Picture({
         decoding={priority ? undefined : 'async'}
         fetchPriority={priority ? 'high' : undefined}
         className={imageClassName}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', visibility: failed ? 'hidden' : undefined }}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: fit, visibility: failed ? 'hidden' : undefined }}
         onLoad={event => {
           if (event.currentTarget === img.current) picture.current?.style.removeProperty("background-image");
         }}

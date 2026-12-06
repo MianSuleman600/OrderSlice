@@ -79,6 +79,7 @@ export const createItemBodySchema = z.object({
   reorderPoint: z.number().min(0).default(0),
   parLevel:     z.number().min(0).default(0),
   isActive:     z.boolean().default(true),
+  ingredientId: z.string().uuid().nullable().optional(),
   // ⚠ Fields below require schema migration (see file header)
   supplierName: z.string().max(200).trim().optional().or(z.literal("")).optional(),
   leadTimeDays: z.number().int().min(0).max(365).optional(),
@@ -100,6 +101,7 @@ export const updateItemSchema = z
     reorderPoint: z.number().min(0).optional(),
     parLevel:     z.number().min(0).optional(),
     isActive:     z.boolean().optional(),
+    ingredientId: z.string().uuid().nullable().optional(),
     // ⚠ Fields below require schema migration (see file header)
     supplierName: z.string().max(200).trim().optional().or(z.literal("")).optional(),
     leadTimeDays: z.number().int().min(0).max(365).optional(),

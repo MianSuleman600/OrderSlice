@@ -8,6 +8,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import morgan from "morgan";
+import { logRequestUrl } from "../utils/logRequestUrl.js";
 import { randomUUID } from "crypto";
 import { env } from "../config/env.js";
 import { requestTimeout } from "../middleware/timeout.js";
@@ -121,6 +122,7 @@ export function setupExpress(app: Express): void {
     credentials:         true,
     methods:             allowedMethods,
     allowedHeaders,
+    exposedHeaders:      ["X-CSRF-Token", "X-Request-ID"],
     optionsSuccessStatus: 204,
   }));
 
@@ -137,6 +139,39 @@ export function setupExpress(app: Express): void {
   );
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
+
+  // ── Cross-site state-changing guard (CSRF defense without breaking fetch) ─
+  const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+  const CALLBACK_EXEMPT_PREFIXES = [
+    "/api/v1/webhooks/",
+    "/api/v1/payments/return/",
+    "/api/payments/",
+  ];
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (SAFE_HTTP_METHODS.has(req.method)) return next();
+    if (CALLBACK_EXEMPT_PREFIXES.some((prefix) => req.path.startsWith(prefix))) return next();
+
+    const origin = req.headers.origin;
+    const secFetchSite = req.headers["sec-fetch-site"];
+
+    if (origin && !isOriginAllowed(origin)) {
+      return res.status(403).json({
+        success: false,
+        status: "fail",
+        message: "Cross-site state-changing request blocked",
+      });
+    }
+
+    if (secFetchSite === "cross-site" && (!origin || !isOriginAllowed(origin))) {
+      return res.status(403).json({
+        success: false,
+        status: "fail",
+        message: "Cross-site request blocked",
+      });
+    }
+
+    return next();
+  });
 
   // ── Cache-Control headers ──────────────────────────────────────────────────
   // Public read-heavy endpoints get a short public cache so CDN/browser
@@ -164,6 +199,7 @@ export function setupExpress(app: Express): void {
   });
 
   // ── Request logging ────────────────────────────────────────────────────────
+  morgan.token<Request>("url", req => logRequestUrl(req.originalUrl || req.url || ""));
   app.use(morgan(env.isDev ? "dev" : "combined"));
 
   // ── Global timeout ─────────────────────────────────────────────────────────

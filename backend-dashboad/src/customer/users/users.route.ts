@@ -5,7 +5,8 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import { AppError } from "../../utils/AppError.js";
 import { uploadSingleImage } from "../../utils/multer.js";
 import { assertUnchangedImageUrl, legacyImageUrlField, mediaAssetIdField } from "../../features/Upload/media.attach.js";
-import { updateCustomerAvatar, updateCustomerProfile } from "./users.service.js";
+import { deleteCustomerAccount, updateCustomerAvatar, updateCustomerProfile } from "./users.service.js";
+import { clearTokenCookies } from "../../core/auth/auth.controller.js";
 
 const router = Router();
 
@@ -141,6 +142,16 @@ router.post(
       : await updateCustomerProfile(userId, customerId, body);
 
     res.json({ success: true, data: updated });
+  })
+);
+
+router.delete(
+  "/account",
+  asyncHandler(async (req, res) => {
+    const userId = req.user!.id;
+    const result = await deleteCustomerAccount(userId, req.user?.customerId);
+    clearTokenCookies(res, "customer");
+    res.json({ success: true, data: result });
   })
 );
 

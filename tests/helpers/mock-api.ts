@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 
 export const MOCK_CUSTOMER_USER = {
   id: 'user-test-1', email: 'customer@test.com', role: 'customer',
-  fullName: 'Test Customer', emailVerified: true, customerId: 'cust-1',
+  fullName: 'Test Customer', emailVerified: true, customerId: 'cust-1', phone: '+923001234567',
 };
 
 export const MOCK_OWNER_USER = {
@@ -38,15 +38,10 @@ export async function mockCustomerAuth(page: Page) {
     path:   '/',
   }]);
 
-  // Suppress UI overlays that block click() actions in tests:
-  //   - SplashScreenGate: shows a 2.5s loading screen on first visit
-  //     (checks sessionStorage key 'orderslice-customer-splash-seen-v3')
-  //   - LocationContext: shows a location permission prompt after 1.5s
-  //     when no location is cached (dismissed by setting 'os_location_prompt_dismissed')
-  // addInitScript runs before every page navigation so these are always set.
+  // Suppress the first-launch splash and notification prompt in authenticated tests.
   await page.addInitScript(() => {
-    sessionStorage.setItem('orderslice-customer-splash-seen-v3', 'true');
-    localStorage.setItem('os_location_prompt_dismissed', 'true');
+    sessionStorage.setItem('orderslice-customer-splash-seen-v4', 'true');
+    localStorage.setItem('os_notif_prompted', 'true');
   });
 
   // Core auth endpoint

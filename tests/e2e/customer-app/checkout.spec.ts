@@ -92,7 +92,7 @@ async function mockPlaceOrderSuccess(page: import('@playwright/test').Page) {
         status: 201, contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          data: { id: 'ord-new-001', status: 'new', paymentType: 'cash', totalAmount: 900 },
+          data: { order: { id: 'ord-new-001', status: 'new', paymentType: 'cash', totalAmount: 900 }, payment: null },
         }),
       });
     }
@@ -137,20 +137,11 @@ test.describe('Checkout — COD (Cash on Delivery)', () => {
   });
 
   test('selecting COD places order on confirm', async ({ page }) => {
-    const codOption = page.getByRole('radio', { name: /cash/i })
-      .or(page.getByLabel(/cash on delivery/i));
-    if (await codOption.count() > 0) {
-      await codOption.first().click();
-    }
-
-    const placeBtn = page.getByRole('button', { name: /place order/i })
-      .or(page.getByRole('button', { name: /confirm order/i }));
-    if (await placeBtn.count() > 0) {
-      await placeBtn.first().click();
-      await expect(
-        page.getByText(/order placed/i).or(page.getByText(/order confirmed/i)),
-      ).toBeVisible({ timeout: 10000 }).catch(() => {});
-    }
+    await page.getByRole('button', { name: /cash on delivery/i }).click();
+    await page.getByRole('button', { name: /place order/i }).first().click();
+    const request = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/v1/customer/orders');
+    await page.getByRole('button', { name: 'Place Order', exact: true }).click();
+    expect((await request).postDataJSON()).toMatchObject({ paymentType: 'cash', checkoutPhone: '+923001234567' });
   });
 });
 

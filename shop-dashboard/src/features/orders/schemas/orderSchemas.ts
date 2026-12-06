@@ -22,6 +22,7 @@ export const OrderItemSchema = z.object({
   menuItemId: z.string().optional(),
   variantKey: z.string().optional(),
   image: z.string().optional(),
+  notes: z.string().optional(),
 });
 
 export const OrderSchema = z.object({
@@ -29,6 +30,9 @@ export const OrderSchema = z.object({
   shopId: z.string().optional(),
   customerName: z.string(),
   customerPhone: z.string().optional(),
+  recipientPhone: z.string().optional(),
+  needsShopConfirmation: z.boolean().optional(),
+  isCustomerNoShow: z.boolean().optional(),
   customerEmail: z.string().email().optional(),
   deliveryAddress: z.string().optional(),
   tableNumber: z.string().optional(),

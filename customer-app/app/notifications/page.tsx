@@ -2,6 +2,7 @@ import { NotificationsPageContent } from '@/features/notifications/components/No
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import MobilePageHeader from '@/src/components/MobilePageHeader';
 
 export const metadata = {
   title: 'Notifications - OrderSlice',
@@ -11,11 +12,16 @@ export const metadata = {
 export default function NotificationsPage() {
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <CustomerNavbar />
-      <main className="flex-1 pb-24 md:pb-0">
+      <div className="hidden lg:block">
+        <CustomerNavbar />
+      </div>
+      <MobilePageHeader title="Notifications" backHref="/" />
+      <main className="flex-1 pb-28 lg:pb-12">
         <NotificationsPageContent />
       </main>
-      <CustomerFooter />
+      <div className="hidden lg:block">
+        <CustomerFooter />
+      </div>
       <MobileBottomNav />
     </div>
   );

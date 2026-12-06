@@ -722,6 +722,13 @@ export async function socialLogin(
   }
 
   if (internalUser) {
+    if (internalUser.role !== "customer") {
+      throw new AppError(
+        "This email is registered as a shop owner/admin account. Please use a different Google account to order as a customer.",
+        403,
+      );
+    }
+
     // A user/identity already exists. If the profile + customer are fully set
     // up, log in. If a previous signup left them partially created (e.g. an
     // orphaned user with no profile because an earlier transaction failed),
@@ -768,6 +775,12 @@ export async function socialLogin(
   // Step 1: find or create user by identity (handles email-based linking
   // internally). Uses "supabase" — see IDENTITY_PROVIDER note above.
   internalUser = await findOrCreateUser(IDENTITY_PROVIDER, supabaseUserId, email, "customer");
+  if (internalUser.role !== "customer") {
+    throw new AppError(
+      "This email is registered as a shop owner/admin account. Please use a different Google account to order as a customer.",
+      403,
+    );
+  }
 
   // Step 2: ensure customer profile exists
   const existingProfile = await prisma.profile.findUnique({

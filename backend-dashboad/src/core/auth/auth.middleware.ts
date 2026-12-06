@@ -273,6 +273,8 @@ export async function requireVerifiedCustomer(
     }
 
     // Fast fail: check JWT flag before hitting DB
+    if (req.user.isGuest && req.user.customerId) return next();
+
     if (!req.user.emailVerified) {
       return next(
         new AppError(

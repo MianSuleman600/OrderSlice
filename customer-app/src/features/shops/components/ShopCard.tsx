@@ -2,24 +2,32 @@
 
 import Link from 'next/link';
 import { AppImage, type ImageData } from '@/src/components/media/AppImage';
-import { Star, Timer, Heart } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { shopApi } from '@/features/shops/api/shopApi';
 import { useAuthModal } from '@/src/providers/AuthModalProvider';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
+import { useLocation } from '@/src/providers/LocationContext';
+import { getShopDeliveryMetrics } from '@/src/lib/locationMath';
+import { UiIcon } from '@/src/components/icons/UiIcon';
 import { toast } from 'react-hot-toast';
+import { formatCurrency } from '@/lib/utils';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type ShopCardData = {
   id: string;
   isAcceptingOrders: boolean;
+  isOpenNow?: boolean;
+  distanceKm?: number | null;
+  deliveryFee?: string | number | null;
+  estimatedDeliveryMinutes?: number | null;
   profile: {
     shopName: string;
     slug: string | null;
     logoUrl: string | null;
     bannerUrl: string | null;
+    logo?: ImageData;
     banner?: ImageData;
     description: string | null;
     cuisineType: string | null;
@@ -28,56 +36,62 @@ export type ShopCardData = {
     totalReviews: number;
   } | null;
   settings: {
+    latitude?: number | null;
+    longitude?: number | null;
     avgPrepTimeMins: number | null;
     minOrderAmount: number | null;
+    deliveryFee?: string | number | null;
+    freeDeliveryMin?: string | number | null;
     serviceRadiusKm?: number | null;
     openingMinutes?: number | null;
     closingMinutes?: number | null;
   } | null;
 };
 
-// ─── Card item variants — lets parent stagger container animate children ──────
-
 export const shopCardVariants = {
-  hidden: { opacity: 0, y: 16 },
+  hidden: { opacity: 0, y: 14 },
   show: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.35, ease: [0.25, 0.46, 0.45, 0.94] as const },
+    transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const },
   },
 };
 
-// ─── Skeleton ─────────────────────────────────────────────────────────────────
-
 export function ShopCardSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl bg-card border border-border/30 shadow-[0_2px_8px_rgba(40,23,19,0.04)]">
-      <div className="h-48 animate-pulse bg-muted/60" />
-      <div className="p-4">
-        <div className="flex justify-between items-start mb-2">
-          <div className="h-5 w-3/4 animate-pulse rounded bg-muted/60" />
-          <div className="h-5 w-10 animate-pulse rounded bg-muted/60" />
+    <div className="space-y-3">
+      <div className="h-[148px] w-full animate-pulse rounded-[14px] bg-[#ECF0F4]" />
+      <div className="space-y-2">
+        <div className="h-5 w-2/3 animate-pulse rounded-md bg-[#ECF0F4]" />
+        <div className="h-3.5 w-1/2 animate-pulse rounded-md bg-[#F3F5F8]" />
+        <div className="flex items-center gap-5 pt-1">
+          <div className="h-4 w-12 animate-pulse rounded bg-[#ECF0F4]" />
+          <div className="h-4 w-14 animate-pulse rounded bg-[#ECF0F4]" />
+          <div className="h-4 w-16 animate-pulse rounded bg-[#ECF0F4]" />
         </div>
-        <div className="h-3 w-1/2 animate-pulse rounded bg-muted/60 mb-3" />
-        <div className="h-6 w-24 animate-pulse rounded bg-muted/60" />
       </div>
     </div>
   );
 }
 
-// ─── Card ─────────────────────────────────────────────────────────────────────
-
 export default function ShopCard({ shop }: { shop: ShopCardData }) {
   const queryClient = useQueryClient();
   const { showAuthModal } = useAuthModal();
   const { isAuthenticated } = useCustomer();
+  const { location } = useLocation();
   const profile = shop.profile;
   if (!profile) return null;
 
   const slug = profile.slug || profile.shopName.toLowerCase().replace(/\s+/g, '-');
-  const avgPrep = shop.settings?.avgPrepTimeMins;
-  const prepTime = avgPrep ? `${avgPrep}-${avgPrep + 10} min` : '20-30 min';
-  const isFeatured = profile.avgRating >= 4.8 && profile.totalReviews > 100;
+  const metrics = getShopDeliveryMetrics(location, shop);
+  const deliveryLabel =
+    metrics.deliveryFee === 0
+      ? 'Free'
+      : metrics.deliveryFee != null
+        ? formatCurrency(metrics.deliveryFee)
+        : 'Free';
+  const prepTime = `${metrics.etaMinutes} min`;
+  const isFeatured = profile.avgRating >= 4.7 && profile.totalReviews >= 20;
 
   const { data: savedShops } = useQuery({
     queryKey: ['saved-shops'],
@@ -86,7 +100,9 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
     staleTime: 60 * 1000,
   });
 
-  const isSaved = Array.isArray(savedShops) && savedShops.some((s: { shopId?: string }) => s.shopId === shop.id);
+  const isSaved =
+    Array.isArray(savedShops) &&
+    savedShops.some((s: { shopId?: string }) => s.shopId === shop.id);
 
   const saveMutation = useMutation({
     mutationFn: () => shopApi.saveShop(shop.id),
@@ -94,7 +110,8 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
       queryClient.invalidateQueries({ queryKey: ['saved-shops'] });
       toast.success('Shop saved');
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save shop'),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : 'Failed to save shop'),
   });
 
   const unsaveMutation = useMutation({
@@ -103,77 +120,129 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
       queryClient.invalidateQueries({ queryKey: ['saved-shops'] });
       toast.success('Shop removed from saved');
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to remove shop'),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : 'Failed to remove shop'),
   });
 
   const handleToggleSave = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!isAuthenticated) { showAuthModal('login'); return; }
-    if (isSaved) { unsaveMutation.mutate(); } else { saveMutation.mutate(); }
+    e.stopPropagation();
+    if (!isAuthenticated) {
+      showAuthModal('login');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate(8);
+    }
+    if (isSaved) {
+      unsaveMutation.mutate();
+    } else {
+      saveMutation.mutate();
+    }
   };
 
   return (
     <motion.article
       variants={shopCardVariants}
-      className={`bg-card rounded-[18px] overflow-hidden shadow-[0_2px_8px_rgba(0,0,0,0.04)] border ${isFeatured ? 'border-primary/50' : 'border-border/60'} hover:shadow-lg hover:border-primary/20 transition-all group relative`}
+      whileTap={{ scale: 0.985 }}
+      className="group relative"
     >
       <Link href={`/shop/${slug}`} className="block">
-        {/* ── Banner ── */}
-        <div className="relative h-48 w-full overflow-hidden bg-muted/30">
-          <AppImage image={profile.banner ?? profile.bannerUrl} alt={profile.shopName} fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" fallback="shop"
-            imageClassName="transition-transform duration-500 group-hover:scale-105" />
+        {/* Banner Image matching Figma Home V.1 borderless card */}
+        <div className="relative h-[148px] sm:h-[164px] w-full overflow-hidden rounded-[14px] bg-[#ECF0F4]">
+          <AppImage
+            image={profile.banner ?? profile.bannerUrl}
+            alt={profile.shopName}
+            fill
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            fallback="shop"
+            imageClassName="transition-transform duration-500 group-hover:scale-105"
+          />
 
-          {/* Featured Badge */}
-          {isFeatured && (
-            <div className="absolute top-2 left-2 bg-primary text-primary-foreground px-2 py-1 rounded text-[12px] font-semibold shadow-sm">
-              Featured
-            </div>
-          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent" />
+
+          {/* Status & Distance Badges */}
+          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+            {isFeatured && (
+              <span className="rounded-full bg-[#FF7622] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
+                Popular
+              </span>
+            )}
+            {!(shop.isOpenNow ?? shop.isAcceptingOrders) && (
+              <span className="rounded-full bg-[#181C2E]/85 backdrop-blur-md px-2.5 py-0.5 text-[11px] font-bold text-white">
+                Closed
+              </span>
+            )}
+            {metrics.distanceKm !== null && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-md shadow-xs ${
+                  metrics.withinRadius
+                    ? 'bg-white/92 text-[#181C2E]'
+                    : 'bg-[#181C2E]/80 text-white'
+                }`}
+              >
+                {metrics.distanceKm.toFixed(1)} km
+              </span>
+            )}
+          </div>
 
           {/* Favorite Button */}
-          <button
+          <motion.button
             type="button"
-            className="absolute top-3 right-3 bg-background/95 backdrop-blur-md rounded-full p-2 shadow-sm text-muted-foreground hover:text-red-500 transition-all z-10 hover:scale-110 active:scale-95"
+            whileTap={{ scale: 0.85 }}
             onClick={handleToggleSave}
             disabled={saveMutation.isPending || unsaveMutation.isPending}
+            aria-label={isSaved ? 'Remove from saved' : 'Save restaurant'}
+            className="absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/92 backdrop-blur-md shadow-sm transition hover:scale-105"
           >
-            <Heart className={`h-4 w-4 transition-colors ${isSaved ? 'fill-red-500 text-red-500' : ''}`} />
-          </button>
-
-          {/* Timer Pill */}
-          <div className="absolute bottom-2 left-2 bg-background/80 backdrop-blur-[12px] border border-border/50 px-2 py-1 rounded">
-            <span className="text-[12px] font-medium text-foreground flex items-center gap-1">
-              <Timer className="h-3.5 w-3.5 text-primary" /> {prepTime}
-            </span>
-          </div>
+            <UiIcon
+              name="heart"
+              filled={isSaved}
+              className={`h-4 w-4 transition-colors ${
+                isSaved ? 'text-[#FF7622]' : 'text-[#646982]'
+              }`}
+            />
+          </motion.button>
         </div>
 
-        {/* ── Content ── */}
-        <div className="p-4">
-          <div className="flex justify-between items-start mb-1">
-            <h3 className="text-[20px] font-display font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+        {/* Details cleanly aligned underneath banner */}
+        <div className="mt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-[19px] font-medium text-[#181C2E] dark:text-foreground truncate group-hover:text-[#FF7622] transition-colors">
               {profile.shopName}
             </h3>
-            <div className="flex items-center gap-1 bg-muted/60 px-1.5 py-0.5 rounded text-[12px] font-bold text-foreground">
-              {profile.avgRating > 0 ? profile.avgRating.toFixed(1) : 'New'} 
-              <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
-            </div>
-          </div>
-          
-          <p className="text-[14px] text-muted-foreground mb-3 truncate">
-            {profile.cuisineType || 'Restaurant'}
-          </p>
-          
-          <div className="flex items-center gap-2">
-            <span className="bg-muted/40 px-2 py-1 rounded text-[12px] font-medium text-muted-foreground">
-              {prepTime}
-            </span>
-            {!shop.isAcceptingOrders && (
-               <span className="bg-destructive/10 text-destructive px-2 py-1 rounded text-[12px] font-bold">
-                 Closed
-               </span>
+            {!metrics.withinRadius && metrics.distanceKm !== null && (
+              <span className="shrink-0 text-[11px] font-semibold text-amber-600">
+                Out of zone
+              </span>
             )}
+          </div>
+
+          <p className="mt-0.5 text-[13px] text-[#A0A5BA] truncate">
+            {profile.cuisineType
+              ? profile.cuisineType
+                  .split(/[,/]/)
+                  .map((s) => s.trim())
+                  .join(' - ')
+              : 'Pizza - Burger - Fresh'}
+          </p>
+
+          {/* Rating · Delivery · Time */}
+          <div className="mt-2.5 flex items-center gap-6 text-[14px] text-[#181C2E] dark:text-foreground">
+            <span className="inline-flex items-center gap-1.5 font-bold">
+              <UiIcon name="star" filled className="h-[18px] w-[18px] text-[#FF7622]" />
+              <span>{profile.avgRating > 0 ? profile.avgRating.toFixed(1) : 'New'}</span>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 font-normal">
+              <UiIcon name="car" className="h-[18px] w-[18px] text-[#FF7622]" />
+              <span>{deliveryLabel}</span>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 font-normal">
+              <UiIcon name="watch" className="h-[18px] w-[18px] text-[#FF7622]" />
+              <span>{prepTime}</span>
+            </span>
           </div>
         </div>
       </Link>

@@ -102,7 +102,39 @@ export default function OrderReviewCard({ orderId, shopId, status }: OrderReview
               </button>
             </div>
 
-            <div className="flex justify-center py-2">
+            <div className="grid grid-cols-3 gap-2.5 pt-1">
+              {[
+                { emoji: '😞', label: 'Kamzor', stars: 2 },
+                { emoji: '😐', label: 'Theek tha', stars: 3 },
+                { emoji: '😀', label: 'Zabardast!', stars: 5 },
+              ].map((opt) => {
+                const active =
+                  (opt.stars === 2 && rating > 0 && rating <= 2) ||
+                  (opt.stars === 3 && rating === 3) ||
+                  (opt.stars === 5 && rating >= 4);
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setRating(opt.stars)}
+                    className={`flex flex-col items-center gap-1 rounded-2xl border py-2.5 transition-all active:scale-95 ${
+                      active
+                        ? 'border-orange-500 bg-orange-50 shadow-xs'
+                        : 'border-neutral-200 bg-neutral-50 hover:border-orange-300'
+                    }`}
+                  >
+                    <span className="text-2xl leading-none" role="img" aria-label={opt.label}>
+                      {opt.emoji}
+                    </span>
+                    <span className="text-[11px] font-semibold text-neutral-700">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-center py-1">
               <StarRating rating={rating} onChange={setRating} size={32} />
             </div>
 

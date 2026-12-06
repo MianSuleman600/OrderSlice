@@ -74,6 +74,8 @@ export function ItemFormDialog({
     () => ({
       categoryId,
       name: '',
+      nameUr: '',
+      spiceLevel: 0,
       description: '',
       hasVariants: false,
       basePrice: 0,
@@ -138,6 +140,8 @@ export function ItemFormDialog({
       form.reset({
         categoryId:            item.categoryId,
         name:                  item.name,
+        nameUr:                item.nameUr || '',
+        spiceLevel:            item.spiceLevel ?? 0,
         description:           item.description || '',
         hasVariants:           item.hasVariants ?? false,
 
@@ -167,6 +171,8 @@ export function ItemFormDialog({
         // ✅ FIX: variant prices are also Decimal strings from the API
         variants: item.variants?.map((v) => ({
           sizeName:      v.sizeName,
+          servesPeople:  v.servesPeople ?? undefined,
+          slices:        v.slices ?? undefined,
           sellingPrice:  Number(v.sellingPrice),
           originalPrice: v.originalPrice != null ? Number(v.originalPrice) : undefined,
           isAvailable:   v.isAvailable,

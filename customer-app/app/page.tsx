@@ -1,47 +1,77 @@
 'use client';
 
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useQueries, useInfiniteQuery } from '@tanstack/react-query';
 import {
   Beef,
   Coffee,
   Drumstick,
   Pizza,
   Sandwich,
-  Search,
   Sparkles,
   UtensilsCrossed,
-  MapPin,
   Flame,
-  ChevronRight,
   AlertCircle,
   RefreshCw,
+  ChevronRight,
+  Moon,
+  Sun,
+  MapPin,
+  HelpCircle,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
+import { useTheme } from 'next-themes';
 import { shopApi } from '@/features/shops/api/shopApi';
 import ShopCard, { ShopCardSkeleton, type ShopCardData } from '@/src/features/shops/components/ShopCard';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import { useLocation } from '@/src/providers/LocationContext';
+import { getShopDeliveryMetrics } from '@/src/lib/locationMath';
+import { useCart } from '@/src/providers/CartContext';
+import { useCustomer } from '@/features/auth/hooks/useCustomer';
+import { useAuth } from '@/features/auth/hooks/useAuth';
+import { useAuthModal } from '@/src/providers/AuthModalProvider';
+import { AppImage, type ImageData } from '@/src/components/media/AppImage';
+import { InstallAppMenuItem } from '@/src/components/PwaInstall';
+import { UiIcon } from '@/src/components/icons/UiIcon';
+import {
+  CategoryBrowseView,
+  HurryOffersModal,
+  SearchView,
+  type AggregatedDeal,
+  type AggregatedDish,
+} from '@/src/features/home/components/SearchAndCategoryViews';
+import { cn } from '@/lib/utils';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+// ─── Types & Constants ────────────────────────────────────────────────────────
 
-type CuisineFilter = { id: string; label: string; icon: typeof Sparkles };
+type CuisineFilter = {
+  id: string;
+  label: string;
+  icon: typeof Sparkles;
+  tint: string;
+  image?: ImageData | string;
+};
+type SortMode = 'nearest' | 'popular' | 'fastest' | 'rating';
+type HomeViewMode = 'home' | 'search' | 'category';
 
-const CUISINE_ICON_MAP: Array<{ match: RegExp; icon: CuisineFilter['icon'] }> = [
-  { match: /pizza|italian/i, icon: Pizza },
-  { match: /burger|american/i, icon: Beef },
-  { match: /bbq|grill|desi|chicken/i, icon: Drumstick },
-  { match: /roll|shawarma|wrap|sandwich/i, icon: Sandwich },
-  { match: /cafe|coffee|bakery|dessert/i, icon: Coffee },
-  { match: /spicy|hot/i, icon: Flame },
+const RECENT_KEYWORDS_KEY = 'os_recent_keywords';
+const OFFER_DISMISSED_KEY = 'os_hurry_offer_seen';
+
+const CUISINE_ICON_MAP: Array<{ match: RegExp; icon: CuisineFilter['icon']; tint: string }> = [
+  { match: /pizza|italian/i, icon: Pizza, tint: 'bg-[#FFEBE4] text-[#FF7622]' },
+  { match: /burger|american/i, icon: Beef, tint: 'bg-amber-100 text-amber-600' },
+  { match: /bbq|grill|desi|chicken/i, icon: Drumstick, tint: 'bg-orange-100 text-orange-600' },
+  { match: /roll|shawarma|wrap|sandwich|hot dog/i, icon: Sandwich, tint: 'bg-emerald-100 text-emerald-600' },
+  { match: /cafe|coffee|bakery|dessert/i, icon: Coffee, tint: 'bg-rose-100 text-rose-600' },
+  { match: /spicy|hot/i, icon: Flame, tint: 'bg-red-100 text-red-600' },
 ];
 
 const staggerList = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.07 } },
+  show: { transition: { staggerChildren: 0.05 } },
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -51,151 +81,545 @@ function normalizeCuisine(value: string | null | undefined) {
   return value.split(/[,&/]/)[0].trim();
 }
 
-function getCuisineIcon(label: string) {
-  return CUISINE_ICON_MAP.find(({ match }) => match.test(label))?.icon ?? UtensilsCrossed;
+function getCuisineMeta(label: string) {
+  return (
+    CUISINE_ICON_MAP.find(({ match }) => match.test(label)) ?? {
+      icon: UtensilsCrossed,
+      tint: 'bg-[#F0F5FA] text-[#181C2E]',
+    }
+  );
 }
 
-function filterShops(shops: ShopCardData[], activeCuisine: string, search: string) {
+function getGreetingPeriod(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good Morning!';
+  if (hour < 17) return 'Good Afternoon!';
+  return 'Good Evening!';
+}
+
+function filterShops(
+  shops: ShopCardData[],
+  activeCuisine: string,
+  search: string,
+  openOnly: boolean,
+  maxPrepMins: number | null,
+) {
   const query = search.trim().toLowerCase();
   return shops.filter((shop) => {
     const p = shop.profile;
     if (!p) return false;
+    if (openOnly && !(shop.isOpenNow ?? shop.isAcceptingOrders)) return false;
+    if (maxPrepMins != null && (shop.settings?.avgPrepTimeMins ?? 25) > maxPrepMins) return false;
+
     const cuisine = normalizeCuisine(p.cuisineType);
+    const fullCuisine = (p.cuisineType ?? '').toLowerCase();
     const matchesCuisine =
-      activeCuisine === 'all' || cuisine.toLowerCase() === activeCuisine.toLowerCase();
+      activeCuisine === 'all' ||
+      cuisine.toLowerCase() === activeCuisine.toLowerCase() ||
+      fullCuisine.includes(activeCuisine.toLowerCase());
     const matchesSearch =
       !query ||
       p.shopName.toLowerCase().includes(query) ||
       (p.city ?? '').toLowerCase().includes(query) ||
-      (p.cuisineType ?? '').toLowerCase().includes(query) ||
+      fullCuisine.includes(query) ||
       (p.description ?? '').toLowerCase().includes(query);
     return matchesCuisine && matchesSearch;
   });
 }
 
-// ─── Hero Section ─────────────────────────────────────────────────────────────
+// ─── Mobile App Header (Figma Home V.1 Top Bar) ───────────────────────────────
 
-function HeroSection({ search, setSearch }: { search: string; setSearch: (v: string) => void }) {
+function MobileHomeHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { location, setShowPrompt } = useLocation();
+  const { cartCount } = useCart();
 
   return (
-    <section className="bg-background pt-12 pb-8 md:pt-20 md:pb-12 px-4 md:px-6">
-      <div className="max-w-3xl mx-auto text-center">
-        <motion.h1
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          className="text-[28px] md:text-[40px] font-bold tracking-tight text-foreground mb-3"
-        >
-          Your favorite food, delivered.
-        </motion.h1>
+    <header className="sticky top-0 z-40 bg-background/95 backdrop-blur-md lg:hidden">
+      <div className="mx-auto flex max-w-2xl items-center justify-between px-5 pt-4 pb-3">
+        {/* Left: Circular Menu + Deliver To */}
+        <div className="flex items-center gap-3.5 min-w-0">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            onClick={onOpenMenu}
+            aria-label="Open menu"
+            className="flex h-[45px] w-[45px] shrink-0 items-center justify-center rounded-full bg-[#ECF0F4] text-[#181C2E] transition hover:bg-[#E2E7EE]"
+          >
+            <UiIcon name="menu" className="h-5 w-5" />
+          </motion.button>
 
-        <motion.p
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.05 }}
-          className="text-[15px] md:text-[16px] text-muted-foreground mb-8"
-        >
-          Enter your location to find restaurants delivering near you.
-        </motion.p>
-
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.1 }}
-          className="max-w-2xl mx-auto flex flex-col md:flex-row gap-2 bg-card p-1.5 rounded-[18px] border border-border/80 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-all"
-        >
           <button
             type="button"
             onClick={() => setShowPrompt(true)}
             aria-label="Change delivery location"
-            className="relative flex-grow flex items-center gap-3 px-4 py-2 border-b md:border-b-0 md:border-r border-border/40 text-left group min-w-0"
+            className="flex flex-col items-start text-left min-w-0 group"
           >
-            <MapPin className="h-4 w-4 text-primary shrink-0" />
-            <span className="truncate text-[14px] md:text-[15px] font-medium text-foreground group-hover:text-primary transition-colors">
-              {location?.area || location?.city || 'Lahore, PK'}
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FC6E2A]">
+              DELIVER TO
             </span>
-            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0 ml-auto" />
+            <span className="flex items-center gap-1.5 text-[14px] font-medium text-[#646982] group-hover:text-[#181C2E] transition-colors max-w-[195px]">
+              <span className="truncate">
+                {location?.area && location?.city && location.area !== location.city
+                  ? `${location.area}, ${location.city}`
+                  : location?.area || location?.city || 'Select delivery area'}
+              </span>
+              <UiIcon name="polygon" className="h-2.5 w-2.5 shrink-0 text-[#181C2E]" />
+            </span>
           </button>
-          <div className="relative flex-grow flex items-center px-4 py-2">
-            <Search className="h-4 w-4 text-muted-foreground mr-3 shrink-0" />
-            <input
-              className="w-full border-none bg-transparent text-[14px] md:text-[15px] font-medium focus:outline-none focus:ring-0 placeholder:text-muted-foreground/60 text-foreground"
-              placeholder="Search restaurants or cuisines..."
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <button className="bg-primary text-primary-foreground px-6 py-2.5 rounded-[14px] text-[14px] font-semibold hover:bg-primary/90 transition-colors shrink-0 mt-1 md:mt-0">
-            Find Food
-          </button>
-        </motion.div>
+        </div>
+
+        {/* Right: Dark Circular Cart Bag + Orange Badge */}
+        <Link href="/cart" aria-label={cartCount > 0 ? `Cart (${cartCount})` : 'Open cart'}>
+          <motion.div
+            whileTap={{ scale: 0.92 }}
+            className="relative flex h-[45px] w-[45px] items-center justify-center rounded-full bg-[#181C2E] text-white shadow-sm"
+          >
+            <UiIcon name="bag" className="h-5 w-5" />
+            <AnimatePresence>
+              {cartCount > 0 && (
+                <motion.span
+                  key="header-cart-badge"
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  exit={{ scale: 0 }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 26 }}
+                  className="absolute -right-1 -top-1 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#FF7622] px-1 text-[12px] font-bold text-white shadow"
+                >
+                  {cartCount > 99 ? '99+' : cartCount}
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        </Link>
       </div>
-    </section>
+    </header>
   );
 }
 
-// ─── Category Pills ───────────────────────────────────────────────────────────
+// ─── Mobile Slide-Over Menu Drawer ────────────────────────────────────────────
 
-function CuisineChips({
+function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user, isAuthenticated } = useCustomer();
+  const { logout } = useAuth();
+  const { showAuthModal } = useAuthModal();
+  const { theme, setTheme } = useTheme();
+  const { setShowPrompt, location } = useLocation();
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 z-[70] bg-black/45 backdrop-blur-xs lg:hidden"
+          />
+          <motion.aside
+            initial={{ x: '-100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '-100%' }}
+            transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+            className="fixed inset-y-0 left-0 z-[75] flex w-[82%] max-w-[320px] flex-col bg-background p-5 shadow-2xl lg:hidden"
+          >
+            <div className="flex items-center justify-between pb-5 border-b border-border">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FFEBE4] text-[#FF7622] font-bold text-lg">
+                  {user?.fullName?.charAt(0).toUpperCase() || 'O'}
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display text-[16px] font-bold text-foreground truncate">
+                    {user?.fullName || 'Guest Foodie'}
+                  </p>
+                  <p className="text-[12px] text-muted-foreground truncate">
+                    {user?.email || 'Sign in to track orders'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close menu"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-foreground"
+              >
+                <UiIcon name="cross" className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex-1 space-y-2 overflow-y-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  setShowPrompt(true);
+                }}
+                className="flex w-full items-center justify-between rounded-[16px] bg-muted/70 px-4 py-3.5 text-left"
+              >
+                <span className="flex items-center gap-3 text-[14px] font-semibold text-foreground min-w-0">
+                  <MapPin className="h-4 w-4 shrink-0 text-[#FF7622]" />
+                  <span className="truncate">
+                    {location?.fullAddress || location?.area || location?.city || 'Set Delivery Area'}
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </button>
+
+              {[
+                { href: '/profile', label: 'Personal Profile', icon: 'user' as const, tint: 'text-[#FF7622]' },
+                { href: '/orders', label: 'My Orders', icon: 'watch' as const, tint: 'text-sky-500' },
+                { href: '/stash', label: 'Favourite Shops', icon: 'heart' as const, tint: 'text-rose-500' },
+                { href: '/notifications', label: 'Notifications', icon: 'bell' as const, tint: 'text-amber-500' },
+                { href: '/cart', label: 'My Cart', icon: 'bag' as const, tint: 'text-emerald-500' },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onClose}
+                  className="flex items-center justify-between rounded-[16px] bg-muted/40 hover:bg-muted px-4 py-3.5 transition-colors"
+                >
+                  <span className="flex items-center gap-3 text-[14px] font-semibold text-foreground">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-card shadow-xs">
+                      <UiIcon name={item.icon} className={cn('h-4 w-4', item.tint)} />
+                    </span>
+                    {item.label}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </Link>
+              ))}
+
+              <InstallAppMenuItem />
+              <Link
+                href="/support"
+                onClick={onClose}
+                className="flex items-center justify-between rounded-[16px] bg-muted/40 hover:bg-muted px-4 py-3.5 transition-colors"
+              >
+                <span className="flex items-center gap-3 text-[14px] font-semibold text-foreground">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-card shadow-xs">
+                    <HelpCircle className="h-4 w-4 text-violet-500" />
+                  </span>
+                  Help &amp; Support
+                </span>
+                <ChevronRight className="h-4 w-4 text-muted-foreground" />
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                className="flex w-full items-center justify-between rounded-[16px] bg-muted/40 hover:bg-muted px-4 py-3.5 transition-colors"
+              >
+                <span className="flex items-center gap-3 text-[14px] font-semibold text-foreground">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-card shadow-xs">
+                    {theme === 'dark' ? (
+                      <Sun className="h-4 w-4 text-amber-400" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-indigo-500" />
+                    )}
+                  </span>
+                  {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+                </span>
+              </button>
+            </div>
+
+            <div className="pt-4 border-t border-border">
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout('local');
+                    onClose();
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-[14px] bg-destructive/10 py-3.5 text-[14px] font-bold text-destructive"
+                >
+                  <UiIcon name="logout" className="h-4 w-4" />
+                  Log Out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    showAuthModal('login');
+                  }}
+                  className="w-full rounded-[14px] bg-[#FF7622] py-3.5 text-[14px] font-bold text-white shadow-warm"
+                >
+                  Sign In / Create Account
+                </button>
+              )}
+            </div>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// ─── Filter Bottom Sheet ──────────────────────────────────────────────────────
+
+function FilterBottomSheet({
+  open,
+  onClose,
+  sortBy,
+  setSortBy,
+  openOnly,
+  setOpenOnly,
+  maxPrepMins,
+  setMaxPrepMins,
+  hasUserLocation,
+  onReset,
+}: {
+  open: boolean;
+  onClose: () => void;
+  sortBy: SortMode;
+  setSortBy: (v: SortMode) => void;
+  openOnly: boolean;
+  setOpenOnly: (v: boolean) => void;
+  maxPrepMins: number | null;
+  setMaxPrepMins: (v: number | null) => void;
+  hasUserLocation: boolean;
+  onReset: () => void;
+}) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 z-[80] bg-black/45 backdrop-blur-xs"
+          />
+          <motion.div
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.45 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 90) onClose();
+            }}
+            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            className="fixed inset-x-0 bottom-0 z-[85] mx-auto max-w-lg rounded-t-[28px] bg-card p-6 pb-8 shadow-2xl"
+          >
+            <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-border" />
+            <div className="flex items-center justify-between mb-6">
+              <h3 className="font-display text-[18px] font-bold text-foreground">
+                Filter your search
+              </h3>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close filter"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-foreground"
+              >
+                <UiIcon name="cross" className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-6">
+              <div>
+                <p className="text-[12px] font-bold uppercase tracking-wider text-muted-foreground mb-3">
+                  Sort By
+                </p>
+                <div className="flex flex-wrap gap-2.5">
+                  {[
+                    ...(hasUserLocation ? [{ id: 'nearest' as const, label: 'Nearest First' }] : []),
+                    { id: 'popular' as const, label: 'Most Popular' },
+                    { id: 'fastest' as const, label: 'Fastest Delivery' },
+                    { id: 'rating' as const, label: 'Top Rated' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSortBy(opt.id)}
+                      className={cn(
+                        'rounded-full px-4 py-2.5 text-[13px] font-bold transition-all',
+                        sortBy === opt.id
+                          ? 'bg-[#FF7622] text-white shadow-warm'
+                          : 'bg-muted text-foreground hover:bg-muted/80',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[12px] font-bold uppercase tracking-wider text-muted-foreground mb-3">
+                  Preparation Time
+                </p>
+                <div className="flex flex-wrap gap-2.5">
+                  {[
+                    { value: null, label: 'Any Time' },
+                    { value: 20, label: '≤ 20 min' },
+                    { value: 30, label: '≤ 30 min' },
+                    { value: 45, label: '≤ 45 min' },
+                  ].map((opt) => (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      onClick={() => setMaxPrepMins(opt.value)}
+                      className={cn(
+                        'rounded-full px-4 py-2.5 text-[13px] font-bold transition-all',
+                        maxPrepMins === opt.value
+                          ? 'bg-[#FF7622] text-white shadow-warm'
+                          : 'bg-muted text-foreground hover:bg-muted/80',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-[16px] bg-muted/60 px-4 py-3.5">
+                <div>
+                  <p className="text-[14px] font-bold text-foreground">Open Restaurants Only</p>
+                  <p className="text-[12px] text-muted-foreground">Hide currently closed shops</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openOnly}
+                  onClick={() => setOpenOnly(!openOnly)}
+                  className={cn(
+                    'relative h-7 w-12 rounded-full transition-colors',
+                    openOnly ? 'bg-[#FF7622]' : 'bg-border',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'absolute top-1 left-1 h-5 w-5 rounded-full bg-white shadow transition-transform',
+                      openOnly && 'translate-x-5',
+                    )}
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-7 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onReset();
+                  onClose();
+                }}
+                className="flex-1 rounded-[14px] bg-muted py-3.5 text-[14px] font-bold text-foreground"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-[2] rounded-[14px] bg-[#FF7622] py-3.5 text-[14px] font-bold uppercase tracking-wide text-white shadow-warm"
+              >
+                Apply Filter
+              </button>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// ─── Category Pill Rail (Figma Home V.1 "All Categories") ─────────────────────
+
+function CategoryRail({
   filters,
   active,
   onSelect,
+  onSeeAll,
 }: {
   filters: CuisineFilter[];
   active: string;
   onSelect: (id: string) => void;
+  onSeeAll: () => void;
 }) {
   return (
-    <section className="pt-2 pb-8 px-4 md:px-6 max-w-5xl mx-auto border-b border-border/30">
-      <div className="relative">
-        {/* Right-fade gradient — scroll affordance on mobile */}
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-background to-transparent z-10 md:hidden" />
-        <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x md:flex-wrap md:justify-center">
-          {filters.map((f) => {
-            const isActive = active === f.id;
-            const Icon = f.icon;
-            return (
-              <button
-                key={f.id}
-                onClick={() => onSelect(f.id)}
-                aria-pressed={isActive}
-                className={`group snap-start flex items-center gap-2 px-5 py-2.5 rounded-full whitespace-nowrap transition-all border outline-none ${
-                  isActive
-                    ? 'bg-foreground border-foreground text-background shadow-md'
-                    : 'bg-card border-border/60 text-muted-foreground hover:border-border hover:bg-muted/80 hover:text-foreground'
-                }`}
-              >
-                <Icon
-                  className={`h-4 w-4 transition-colors ${isActive ? 'text-background' : 'text-muted-foreground group-hover:text-foreground'}`}
-                  strokeWidth={isActive ? 2.5 : 2}
+    <section className="mx-auto max-w-7xl px-5 pt-2 pb-4 lg:px-10">
+      <div className="mb-3.5 flex items-center justify-between">
+        <h2 className="font-display text-[20px] font-normal text-[#32343E] dark:text-foreground">
+          All Categories
+        </h2>
+        <button
+          type="button"
+          onClick={onSeeAll}
+          className="inline-flex items-center gap-1 text-[15px] font-normal text-[#333333] dark:text-muted-foreground hover:text-[#FF7622] transition-colors"
+        >
+          <span>See All</span>
+          <ChevronRight className="h-4 w-4 text-[#A0A5BA]" />
+        </button>
+      </div>
+
+      <div className="flex gap-3.5 pb-3 pt-1 overflow-x-auto scrollbar-hide snap-x">
+        {filters.map((f) => {
+          const isActive = active === f.id;
+          const Icon = f.icon;
+          return (
+            <motion.button
+              key={f.id}
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              onClick={() => onSelect(f.id)}
+              aria-pressed={isActive}
+              className={cn(
+                'relative snap-start flex h-[60px] shrink-0 items-center gap-3 rounded-full pl-2 pr-5 transition-shadow',
+                isActive
+                  ? 'text-[#181C2E] shadow-[0_12px_22px_rgba(255,210,124,0.42)]'
+                  : 'bg-white dark:bg-card text-[#32343E] dark:text-foreground shadow-[0_12px_26px_rgba(150,150,154,0.14)] hover:shadow-[0_14px_28px_rgba(24,28,46,0.12)]',
+              )}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId="home-category-pill"
+                  transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                  className="absolute inset-0 rounded-full bg-[#FFD27C]"
                 />
-                <span className="text-[13px] md:text-[14px] font-semibold tracking-tight">
-                  {f.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+              )}
+              <span
+                className={cn(
+                  'relative z-10 flex h-[44px] w-[44px] items-center justify-center rounded-full overflow-hidden',
+                  isActive ? 'bg-white text-[#FF7622]' : f.tint,
+                )}
+              >
+                {f.image ? (
+                  <AppImage
+                    image={f.image}
+                    alt={f.label}
+                    fill
+                    sizes="44px"
+                    fallback="item"
+                  />
+                ) : (
+                  <Icon className="h-5 w-5" strokeWidth={2.2} />
+                )}
+              </span>
+              <span className="relative z-10 text-[14px] font-bold whitespace-nowrap">
+                {f.label}
+              </span>
+            </motion.button>
+          );
+        })}
       </div>
     </section>
   );
 }
 
-// ─── Shop grid section ────────────────────────────────────────────────────────
+// ─── Shop Section ─────────────────────────────────────────────────────────────
 
 function ShopsSection({
   title,
-  subtitle,
   shops,
   isLoading,
-  skeletonCount = 6,
+  skeletonCount = 4,
   onSeeAll,
-  seeAllLabel = 'View all',
+  seeAllLabel = 'See All',
 }: {
   title: string;
-  subtitle?: string;
   shops: ShopCardData[];
   isLoading: boolean;
   skeletonCount?: number;
@@ -203,21 +627,19 @@ function ShopsSection({
   seeAllLabel?: string;
 }) {
   return (
-    <section className="mx-auto max-w-7xl px-4 md:px-10">
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h2 className="font-display text-[24px] font-black tracking-tight text-foreground md:text-[32px]">
-            {title}
-          </h2>
-          {subtitle && <p className="mt-1 text-[16px] text-muted-foreground">{subtitle}</p>}
-        </div>
+    <section className="mx-auto max-w-7xl px-5 lg:px-10">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="font-display text-[20px] lg:text-[22px] font-normal text-[#32343E] dark:text-foreground">
+          {title}
+        </h2>
         {onSeeAll && (
           <button
             type="button"
             onClick={onSeeAll}
-            className="hidden sm:flex items-center gap-1 text-[14px] font-semibold text-primary hover:underline"
+            className="inline-flex items-center gap-1 text-[15px] font-normal text-[#333333] dark:text-muted-foreground hover:text-[#FF7622] transition-colors"
           >
-            {seeAllLabel}
+            <span>{seeAllLabel}</span>
+            <ChevronRight className="h-4 w-4 text-[#A0A5BA]" />
           </button>
         )}
       </div>
@@ -226,29 +648,19 @@ function ShopsSection({
         variants={staggerList}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7"
       >
         {isLoading
           ? Array.from({ length: skeletonCount }).map((_, i) => <ShopCardSkeleton key={i} />)
           : shops.map((shop) => <ShopCard key={shop.id} shop={shop} />)}
       </motion.div>
 
-      {/* Mobile view all button */}
-      {onSeeAll && (
-        <div className="mt-6 text-center sm:hidden">
-          <button
-            onClick={onSeeAll}
-            className="w-full py-3 border border-border/60 rounded-xl text-[14px] font-semibold text-foreground hover:bg-muted/50 transition-colors"
-          >
-            View all popular places
-          </button>
-        </div>
-      )}
-
       {!isLoading && shops.length === 0 && (
-        <div className="rounded-2xl bg-muted/30 p-10 text-center border border-border/40 mt-4">
-          <p className="font-bold text-foreground text-[16px]">No shops found</p>
-          <p className="mt-2 text-[14px] text-muted-foreground">Try a different category or search term.</p>
+        <div className="mt-2 rounded-[20px] bg-[#F6F6F6] p-8 text-center">
+          <p className="font-display text-[16px] font-bold text-[#181C2E]">No restaurants found</p>
+          <p className="mt-1 text-[13px] text-[#646982]">
+            Try changing your location area or clearing active filters.
+          </p>
         </div>
       )}
     </section>
@@ -258,153 +670,451 @@ function ShopsSection({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function HomePageClient() {
+  const { user } = useCustomer();
+  const { location, setShowPrompt, isLocationReady } = useLocation();
+
+  const [viewMode, setViewMode] = useState<HomeViewMode>('home');
   const [search, setSearch] = useState('');
   const [activeCuisine, setActiveCuisine] = useState('all');
-  const deferredSearch = useDeferredValue(search);
-  const shopsRef = useRef<HTMLDivElement>(null);
+  const [sortBy, setSortBy] = useState<SortMode>('nearest');
+  const [openOnly, setOpenOnly] = useState(false);
+  const [maxPrepMins, setMaxPrepMins] = useState<number | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [recentKeywords, setRecentKeywords] = useState<string[]>([
+    'Burger',
+    'Pizza',
+    'Biryani',
+    'Sandwich',
+  ]);
+  const [offerModalOpen, setOfferModalOpen] = useState(false);
 
-  const shopQuery = useQuery({
-    queryKey: ['customer-shops-home'],
-    queryFn: () => shopApi.listShops(),
-    staleTime: 1000 * 60 * 2,
+  const deferredSearch = useDeferredValue(search);
+  const firstName = user?.fullName?.trim().split(/\s+/)[0] || 'Foodie';
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(RECENT_KEYWORDS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setRecentKeywords(parsed.slice(0, 8));
+        }
+      }
+    } catch {
+      // Keep default keywords
+    }
+  }, []);
+
+  const saveKeyword = (kw: string) => {
+    const clean = kw.trim();
+    if (!clean) return;
+    setRecentKeywords((prev) => {
+      const next = [clean, ...prev.filter((k) => k.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+      try {
+        localStorage.setItem(RECENT_KEYWORDS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
+    });
+  };
+
+  const deliveryFilter = location?.hasPin ? { lat: location.lat, lng: location.lng }
+    : location?.zoneId ? { zoneId: location.zoneId } : {};
+  const unassignedAddress = Boolean(location && !location.hasPin && !location.zoneId);
+  const shopQuery = useInfiniteQuery({
+    queryKey: ['customer-shops-home', deliveryFilter],
+    queryFn: ({ pageParam, signal }) => shopApi.listShopsPage({ offset: pageParam, ...deliveryFilter }, signal),
+    initialPageParam: 0,
+    getNextPageParam: ({ pagination }) => {
+      const next = pagination.offset + pagination.limit;
+      return next < pagination.total ? next : undefined;
+    },
+    enabled: isLocationReady && !unassignedAddress,
+    staleTime: 60_000,
   });
 
   const shops = useMemo<ShopCardData[]>(
-    () => shopQuery.data ?? [],
-    [shopQuery.data],
+    () => unassignedAddress ? [] : shopQuery.data?.pages.flatMap(page => page.shops) ?? [],
+    [shopQuery.data, unassignedAddress],
   );
 
+  // Aggregate real dishes & deals across top active kitchens so Search & Category Browse show real dishes
+  const topShopIds = useMemo(() => shops.slice(0, 5), [shops]);
+  const menuQueries = useQueries({
+    queries: topShopIds.map((s) => ({
+      queryKey: ['shop-menu', s.id],
+      queryFn: () => shopApi.getShopMenu(s.id),
+      staleTime: 1000 * 60 * 3,
+      enabled: shops.length > 0,
+    })),
+  });
+
+  const aggregatedDishes = useMemo<AggregatedDish[]>(() => {
+    const list: AggregatedDish[] = [];
+    topShopIds.forEach((shop, idx) => {
+      const menu = menuQueries[idx]?.data;
+      if (!menu?.categories || !shop.profile) return;
+      const slug = shop.profile.slug || shop.profile.shopName.toLowerCase().replace(/\s+/g, '-');
+      for (const cat of menu.categories) {
+        for (const item of cat.menuItems) {
+          list.push({
+            item,
+            categoryName: cat.name,
+            shopId: shop.id,
+            shopName: shop.profile.shopName,
+            shopSlug: slug,
+          });
+        }
+      }
+    });
+    return list;
+  }, [menuQueries, topShopIds]);
+
+  const activeDeal = useMemo<AggregatedDeal | null>(() => {
+    for (let i = 0; i < topShopIds.length; i++) {
+      const shop = topShopIds[i];
+      const deals = menuQueries[i]?.data?.deals;
+      if (deals?.length && shop.profile) {
+        const slug = shop.profile.slug || shop.profile.shopName.toLowerCase().replace(/\s+/g, '-');
+        return {
+          deal: deals[0],
+          shopId: shop.id,
+          shopName: shop.profile.shopName,
+          shopSlug: slug,
+        };
+      }
+    }
+    return null;
+  }, [menuQueries, topShopIds]);
+
+  // Show Hurry Offers promo modal once per session if a live deal exists
+  useEffect(() => {
+    if (!activeDeal || viewMode !== 'home') return;
+    try {
+      if (sessionStorage.getItem(OFFER_DISMISSED_KEY)) return;
+      const timer = setTimeout(() => setOfferModalOpen(true), 900);
+      return () => clearTimeout(timer);
+    } catch {
+      return;
+    }
+  }, [activeDeal, viewMode]);
+
+  const closeOfferModal = () => {
+    setOfferModalOpen(false);
+    try {
+      sessionStorage.setItem(OFFER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  // Build category pills using cuisine types AND real dish thumbnails when available
   const cuisineFilters = useMemo<CuisineFilter[]>(() => {
     const labels = Array.from(
       new Set(shops.map((s) => normalizeCuisine(s.profile?.cuisineType)).filter(Boolean)),
-    ).slice(0, 6);
+    ).slice(0, 8);
+
     return [
-      { id: 'all', label: 'All', icon: Sparkles },
-      ...labels.map((label) => ({ id: label.toLowerCase(), label, icon: getCuisineIcon(label) })),
+      { id: 'all', label: 'All', icon: Sparkles, tint: 'bg-[#FFEBE4] text-[#FF7622]' },
+      ...labels.map((label) => {
+        const meta = getCuisineMeta(label);
+        const sampleDish = aggregatedDishes.find(
+          (d) =>
+            d.categoryName.toLowerCase().includes(label.toLowerCase()) ||
+            d.item.name.toLowerCase().includes(label.toLowerCase())
+        );
+        return {
+          id: label.toLowerCase(),
+          label,
+          icon: meta.icon,
+          tint: meta.tint,
+          image: sampleDish?.item.image ?? sampleDish?.item.imageUrl ?? undefined,
+        };
+      }),
     ];
-  }, [shops]);
+  }, [aggregatedDishes, shops]);
 
-  const filtered = useMemo(
-    () => filterShops(shops, activeCuisine, deferredSearch),
-    [shops, activeCuisine, deferredSearch],
-  );
+  const hasUserLocation = Boolean(location?.hasPin);
 
-  const featured = useMemo(
-    () =>
-      [...filtered]
-        .sort((a, b) => {
-          const rd = (b.profile?.totalReviews ?? 0) - (a.profile?.totalReviews ?? 0);
-          if (rd !== 0) return rd;
-          return (b.profile?.avgRating ?? 0) - (a.profile?.avgRating ?? 0);
-        })
-        .slice(0, 6),
-    [filtered],
-  );
+  // Location-aware, status-aware restaurant sorting
+  const sortedFilteredShops = useMemo(() => {
+    const list = filterShops(shops, activeCuisine, deferredSearch, openOnly, maxPrepMins);
+    return [...list].sort((a, b) => {
+      // Open shops always before closed shops unless explicitly sorting otherwise
+      const aOpen = a.isOpenNow ?? a.isAcceptingOrders;
+      const bOpen = b.isOpenNow ?? b.isAcceptingOrders;
+      if (aOpen !== bOpen) {
+        return aOpen ? -1 : 1;
+      }
 
-  const fastest = useMemo(
-    () =>
-      [...filtered]
-        .sort((a, b) => {
-          const aPrep = a.settings?.avgPrepTimeMins ?? Infinity;
-          const bPrep = b.settings?.avgPrepTimeMins ?? Infinity;
-          return aPrep - bPrep;
-        })
-        .slice(0, 6),
-    [filtered],
-  );
+      if (sortBy === 'nearest' && hasUserLocation) {
+        const ma = getShopDeliveryMetrics(location, a);
+        const mb = getShopDeliveryMetrics(location, b);
+        if (ma.withinRadius !== mb.withinRadius) return ma.withinRadius ? -1 : 1;
+        if (ma.distanceKm !== null && mb.distanceKm !== null) {
+          return ma.distanceKm - mb.distanceKm;
+        }
+        if (ma.sameCity !== mb.sameCity) return ma.sameCity ? -1 : 1;
+      }
 
-  const isLoading = shopQuery.isLoading;
-  const isError = shopQuery.isError;
-  const isFiltering = activeCuisine !== 'all' || !!deferredSearch;
+      if (sortBy === 'fastest') {
+        return getShopDeliveryMetrics(location, a).etaMinutes - getShopDeliveryMetrics(location, b).etaMinutes;
+      }
+      if (sortBy === 'rating') {
+        return (b.profile?.avgRating ?? 0) - (a.profile?.avgRating ?? 0);
+      }
 
-  const clearFilters = () => {
-    setActiveCuisine('all');
-    setSearch('');
+      const rd = (b.profile?.totalReviews ?? 0) - (a.profile?.totalReviews ?? 0);
+      if (rd !== 0) return rd;
+      return (b.profile?.avgRating ?? 0) - (a.profile?.avgRating ?? 0);
+    });
+  }, [shops, activeCuisine, deferredSearch, openOnly, maxPrepMins, sortBy, hasUserLocation, location]);
+
+  const categoryDishes = useMemo(() => {
+    if (activeCuisine === 'all') return aggregatedDishes;
+    return aggregatedDishes.filter(
+      (d) =>
+        d.categoryName.toLowerCase().includes(activeCuisine) ||
+        d.item.name.toLowerCase().includes(activeCuisine) ||
+        shops
+          .find((s) => s.id === d.shopId)
+          ?.profile?.cuisineType?.toLowerCase()
+          .includes(activeCuisine)
+    );
+  }, [aggregatedDishes, activeCuisine, shops]);
+
+  const isLoading = !isLocationReady || shopQuery.isLoading;
+  const isError = !unassignedAddress && shopQuery.isError && !shopQuery.data;
+  const hasActiveFilters = sortBy !== 'nearest' || openOnly || maxPrepMins != null;
+
+  const handleSelectHomeCategory = (id: string) => {
+    setActiveCuisine(id);
+    if (id !== 'all') {
+      setViewMode('category');
+    }
   };
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <CustomerNavbar />
+      {/* Desktop Navbar on lg+; Mobile native header below lg */}
+      <div className="hidden lg:block">
+        <CustomerNavbar />
+      </div>
 
-      <main className="flex-grow pb-24 md:pb-16">
-        {/* Minimal Search Hero */}
-        <HeroSection search={search} setSearch={setSearch} />
+      {viewMode === 'home' && (
+        <MobileHomeHeader onOpenMenu={() => setDrawerOpen(true)} />
+      )}
+      <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
-        {/* Category pills */}
-        <CuisineChips
-          filters={cuisineFilters}
-          active={activeCuisine}
-          onSelect={setActiveCuisine}
-        />
+      <FilterBottomSheet
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        sortBy={sortBy}
+        setSortBy={setSortBy}
+        openOnly={openOnly}
+        setOpenOnly={setOpenOnly}
+        maxPrepMins={maxPrepMins}
+        setMaxPrepMins={setMaxPrepMins}
+        hasUserLocation={hasUserLocation}
+        onReset={() => {
+          setSortBy('nearest');
+          setOpenOnly(false);
+          setMaxPrepMins(null);
+        }}
+      />
 
-        {/* Shop listings */}
-        <div ref={shopsRef} className="mt-12 space-y-16">
-          {isError ? (
-            <section className="mx-auto max-w-7xl px-4 md:px-10">
-              <div role="alert" className="flex flex-col items-center gap-4 rounded-2xl border border-border/40 bg-muted/30 p-10 text-center">
-                <AlertCircle className="h-10 w-10 text-destructive" />
-                <div>
-                  <p className="text-[16px] font-bold text-foreground">Couldn&apos;t load shops</p>
-                  <p className="mt-1 text-[14px] text-muted-foreground">Check your connection and try again.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => shopQuery.refetch()}
-                  disabled={shopQuery.isFetching}
-                  className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-[14px] font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-4 w-4 ${shopQuery.isFetching ? 'animate-spin' : ''}`} /> Retry
-                </button>
-              </div>
-            </section>
+      <HurryOffersModal
+        open={offerModalOpen}
+        deal={activeDeal}
+        onClose={closeOfferModal}
+      />
+
+      <main className="flex-grow pb-28 lg:pb-16">
+        <AnimatePresence mode="wait">
+          {viewMode === 'search' ? (
+            <SearchView
+              search={search}
+              setSearch={setSearch}
+              recentKeywords={recentKeywords}
+              onSaveKeyword={saveKeyword}
+              shops={shops}
+              dishes={aggregatedDishes}
+              onBack={() => {
+                setSearch('');
+                setViewMode('home');
+              }}
+            />
+          ) : viewMode === 'category' ? (
+            <CategoryBrowseView
+              activeCategory={activeCuisine}
+              categories={cuisineFilters.map(({ id, label }) => ({ id, label }))}
+              onSelectCategory={(id) => setActiveCuisine(id)}
+              onBack={() => {
+                setActiveCuisine('all');
+                setViewMode('home');
+              }}
+              onOpenSearch={() => setViewMode('search')}
+              onOpenFilter={() => setFilterOpen(true)}
+              hasActiveFilters={hasActiveFilters}
+              dishes={categoryDishes}
+              shops={sortedFilteredShops}
+            />
           ) : (
-          <AnimatePresence mode="wait">
-            {isFiltering ? (
-              <motion.div
-                key="filtered"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                <ShopsSection
-                  title="Results"
-                  shops={filtered}
-                  isLoading={isLoading}
-                  onSeeAll={clearFilters}
-                  seeAllLabel="Clear filters"
-                />
-              </motion.div>
-            ) : (
-              <motion.div
-                key="default"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="space-y-16"
-              >
-                {/* Popular restaurants */}
-                <ShopsSection
-                  title="Popular Near You"
-                  shops={featured}
-                  isLoading={isLoading}
-                />
-
-                {/* Quickest section */}
-                <div data-section="fastest">
-                  <ShopsSection
-                    title="Quickest Near You"
-                    shops={fastest}
-                    isLoading={isLoading}
-                  />
+            <motion.div
+              key="home-view"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+            >
+              {/* Greeting + Search Bar (Ref Image 1 Left) */}
+              <section className="mx-auto max-w-7xl px-5 pt-2 pb-4 lg:px-10 lg:pt-8 lg:pb-6">
+                {/* Desktop location chip */}
+                <div className="hidden lg:flex items-center gap-2 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowPrompt(true)}
+                    className="inline-flex items-center gap-2 rounded-full bg-muted px-3.5 py-1.5 text-[13px] font-semibold text-foreground hover:bg-muted/80 transition"
+                  >
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FC6E2A]">
+                      DELIVER TO
+                    </span>
+                    <span>
+                      {location?.area || location?.city || 'Select delivery area'}
+                    </span>
+                    <UiIcon name="polygon" className="h-2.5 w-2.5" />
+                  </button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+
+                {/* Unobtrusive location hint banner if user hasn't picked an area yet */}
+                {isLocationReady && !location && (
+                  <motion.button
+                    type="button"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    onClick={() => setShowPrompt(true)}
+                    className="mb-3 flex w-full max-w-2xl items-center justify-between rounded-[14px] bg-[#FFF5EF] border border-[#FF7622]/20 px-4 py-2.5 text-left hover:border-[#FF7622]/45 transition"
+                  >
+                    <span className="flex items-center gap-2.5 text-[12.5px] font-medium text-[#181C2E]">
+                      <MapPin className="h-4 w-4 shrink-0 text-[#FF7622]" />
+                      <span>Set your area for exact distance &amp; fastest delivery times</span>
+                    </span>
+                    <span className="text-[12px] font-bold text-[#FF7622] shrink-0 ml-2">
+                      Set Area
+                    </span>
+                  </motion.button>
+                )}
+
+                <p className="text-[16px] lg:text-[22px] text-[#1E1D1D] dark:text-foreground">
+                  <span>Hey {firstName}, </span>
+                  <strong className="font-bold">{getGreetingPeriod()}</strong>
+                </p>
+
+                {/* Interactive Search Trigger + Quick Filter */}
+                <div className="mt-4 flex items-center gap-2.5 max-w-2xl">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('search')}
+                    className="flex h-[58px] flex-1 items-center gap-3 rounded-[12px] bg-[#F6F6F6] dark:bg-input px-4 text-left hover:bg-[#EFEFF1] transition-colors"
+                  >
+                    <UiIcon name="search" className="h-[18px] w-[18px] text-[#A0A5BA]" />
+                    <span className="text-[14.5px] text-[#676767] dark:text-muted-foreground">
+                      Search dishes, restaurants
+                    </span>
+                  </button>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.92 }}
+                    onClick={() => setFilterOpen(true)}
+                    aria-label="Filter restaurants"
+                    className={cn(
+                      'relative flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-[12px] transition-colors',
+                      hasActiveFilters
+                        ? 'bg-[#FF7622] text-white shadow-warm'
+                        : 'bg-[#F6F6F6] dark:bg-input text-[#181C2E] dark:text-foreground hover:bg-[#ECF0F4]',
+                    )}
+                  >
+                    <UiIcon name="filter" className="h-5 w-5" />
+                    {hasActiveFilters && (
+                      <span className="absolute top-3 right-3 h-2 w-2 rounded-full bg-[#FFD27C]" />
+                    )}
+                  </motion.button>
+                </div>
+              </section>
+
+              {/* Category Rail */}
+              <CategoryRail
+                filters={cuisineFilters}
+                active={activeCuisine}
+                onSelect={handleSelectHomeCategory}
+                onSeeAll={() => setViewMode('category')}
+              />
+
+              {/* Open Restaurants + Nearest Kitchens */}
+              <div className="mt-3 space-y-9">
+                {isError ? (
+                  <section className="mx-auto max-w-7xl px-5 lg:px-10">
+                    <div
+                      role="alert"
+                      className="flex flex-col items-center gap-4 rounded-[20px] border border-border bg-card p-8 text-center shadow-soft"
+                    >
+                      <AlertCircle className="h-10 w-10 text-destructive" />
+                      <div>
+                        <p className="text-[16px] font-bold text-foreground">
+                          Couldn&apos;t load restaurants
+                        </p>
+                        <p className="mt-1 text-[13px] text-muted-foreground">
+                          Check your connection and try again.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => shopQuery.refetch()}
+                        disabled={shopQuery.isFetching}
+                        className="inline-flex items-center gap-2 rounded-full bg-[#FF7622] px-6 py-2.5 text-[14px] font-bold text-white shadow-warm transition hover:opacity-95 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={cn('h-4 w-4', shopQuery.isFetching && 'animate-spin')}
+                        />
+                        Retry
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <>
+                  <ShopsSection
+                    title="Open Restaurants"
+                    shops={sortedFilteredShops}
+                    isLoading={isLoading}
+                    onSeeAll={() => setViewMode('category')}
+                    seeAllLabel="See All"
+                  />
+                  {!isLoading && shops.length === 0 && location && (
+                    <div className="text-center">
+                      <p className="text-sm">{unassignedAddress ? 'Add a delivery area or map pin to this saved address.' : 'Is ilaqe mein abhi koi restaurant nahi'}</p>
+                      <button type="button" onClick={() => setShowPrompt(true)} className="mt-2 rounded-full border border-border px-4 py-2 font-semibold">Change delivery location</button>
+                    </div>
+                  )}
+                  {!unassignedAddress && shopQuery.hasNextPage && (
+                    <div className="text-center">
+                      <button type="button" disabled={shopQuery.isFetchingNextPage} onClick={() => void shopQuery.fetchNextPage()} className="rounded-full border border-border px-5 py-2 font-semibold">
+                        {shopQuery.isFetchingNextPage ? 'Loading…' : shopQuery.isFetchNextPageError ? 'Retry loading restaurants' : 'Load more restaurants'}
+                      </button>
+                    </div>
+                  )}
+                  </>
+                )}
+              </div>
+            </motion.div>
           )}
-        </div>
+        </AnimatePresence>
       </main>
 
-      <CustomerFooter />
+      <div className="hidden lg:block">
+        <CustomerFooter />
+      </div>
       <MobileBottomNav />
     </div>
   );

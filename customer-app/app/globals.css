@@ -5,82 +5,109 @@
 @source "../components/**/*.{js,ts,jsx,tsx}";
 
 @theme {
-  --font-sans: "Inter", var(--font-sans);
-  --font-display: "Plus Jakarta Sans", var(--font-display);
-  --color-background: hsl(0 0% 100%);
-  --color-foreground: hsl(210 20% 10%);
-  --color-primary: hsl(15 90% 55%);
-  --color-primary-foreground: hsl(0 0% 98%);
-  --color-secondary: hsl(45 90% 60%);
-  --color-secondary-foreground: hsl(210 20% 12%);
-  --color-tertiary: hsl(35 38% 90%);
-  --color-tertiary-foreground: hsl(210 14% 24%);
-  --color-card: hsl(0 0% 100%);
-  --color-card-foreground: hsl(210 20% 10%);
-  --color-border: hsl(15 50% 90%);
-  --color-muted: hsl(35 10% 95%);
-  --color-muted-foreground: hsl(210 10% 40%);
-  --color-destructive: hsl(0 84% 60%);
-  --color-destructive-foreground: hsl(0 0% 98%);
-  --color-popover: hsl(210 15% 95%);
-  --color-popover-foreground: hsl(210 20% 10%);
-  --color-accent: hsl(120 60% 45%);
-  --color-accent-foreground: hsl(0 0% 98%);
-  --color-input: hsl(15 50% 90%);
-  --color-ring: hsl(15 90% 55%);
+  --font-sans: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  --font-display: var(--font-display), "Sen", system-ui, sans-serif;
+
+  /* ── Food Delivery UI Kit Palette (Customized for OrderSlice) ── */
+  --color-background: #ffffff;
+  --color-foreground: #181c2e;
+  --color-primary: #ff7622;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #ffd27c;
+  --color-secondary-foreground: #181c2e;
+  --color-tertiary: #ffebe4;
+  --color-tertiary-foreground: #ff7622;
+  --color-card: #ffffff;
+  --color-card-foreground: #181c2e;
+  --color-border: #e8ecf4;
+  --color-muted: #f0f5fa;
+  --color-muted-foreground: #646982;
+  --color-destructive: #e04444;
+  --color-destructive-foreground: #ffffff;
+  --color-popover: #f0f5fa;
+  --color-popover-foreground: #181c2e;
+  --color-accent: #1ec760;
+  --color-accent-foreground: #ffffff;
+  --color-input: #f6f6f6;
+  --color-ring: #ff7622;
   --radius: 1rem;
-  --shadow-soft: 0 8px 24px -4px hsl(210 20% 10% / 0.04);
-  --shadow-lift: 0 18px 40px -16px hsl(210 20% 10% / 0.12);
-  --shadow-warm: 0 10px 30px -12px hsl(15 90% 55% / 0.25);
+  --shadow-soft: 0 12px 30px rgba(150, 150, 154, 0.14);
+  --shadow-lift: 0 18px 40px -14px rgba(24, 28, 46, 0.18);
+  --shadow-warm: 0 10px 28px -8px rgba(255, 118, 34, 0.35);
 }
 
 .dark {
-  --color-background: hsl(24 9% 6%);
-  --color-foreground: hsl(0 0% 98%);
-  --color-primary-foreground: hsl(24 9% 6%);
-  --color-secondary: hsl(45 20% 20%);
-  --color-secondary-foreground: hsl(0 0% 98%);
-  --color-tertiary: hsl(28 14% 24%);
-  --color-tertiary-foreground: hsl(0 0% 92%);
-  --color-card: hsl(24 9% 12%);
-  --color-card-foreground: hsl(0 0% 98%);
-  --color-border: hsl(15 20% 20%);
-  --color-muted: hsl(24 6% 15%);
-  --color-muted-foreground: hsl(0 0% 70%);
-  --color-popover: hsl(24 9% 12%);
-  --color-popover-foreground: hsl(0 0% 98%);
-  --color-accent: hsl(120 60% 30%);
-  --color-accent-foreground: hsl(0 0% 98%);
-  --color-input: hsl(15 20% 20%);
-  --color-ring: hsl(15 90% 55%);
+  --color-background: #0f111c;
+  --color-foreground: #f8fafc;
+  --color-primary: #ff7622;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #4a391c;
+  --color-secondary-foreground: #ffd27c;
+  --color-tertiary: #2b1a14;
+  --color-tertiary-foreground: #ff9c5f;
+  --color-card: #171a29;
+  --color-card-foreground: #f8fafc;
+  --color-border: #262b40;
+  --color-muted: #1e2235;
+  --color-muted-foreground: #a0a5ba;
+  --color-popover: #171a29;
+  --color-popover-foreground: #f8fafc;
+  --color-accent: #1ec760;
+  --color-accent-foreground: #ffffff;
+  --color-input: #1e2235;
+  --color-ring: #ff7622;
 }
 
 @layer base {
   html {
     background: var(--color-background);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
+    scroll-behavior: smooth;
   }
 
   body {
     min-height: 100vh;
+    min-height: 100dvh;
     color: var(--color-foreground);
     background: var(--color-background);
-    font-family: var(--font-sans), system-ui, sans-serif;
+    font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
   }
 
   h1, h2, h3, h4 {
-    font-family: var(--font-display), Georgia, serif;
-    letter-spacing: -0.01em;
+    font-family: var(--font-display), system-ui, sans-serif;
+    letter-spacing: -0.015em;
   }
 }
 
-@keyframes splash-load {
-  from { transform: scaleX(0.12); opacity: 0.65; }
-  to { transform: scaleX(1); opacity: 1; }
+.orderslice-launch {
+  display: none;
 }
 
-/* ─── Scrollbar Utilities ──────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-order-slice-launch] .orderslice-launch {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    pointer-events: none;
+    background: var(--color-background);
+    animation: orderslice-launch-exit 200ms ease-out 220ms both;
+  }
+
+  @keyframes orderslice-launch-exit {
+    from { opacity: 1; }
+    to { opacity: 0; visibility: hidden; }
+  }
+}
+
+/* ─── Scrollbar & App Utilities ───────────────────────────── */
 @layer utilities {
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
@@ -110,19 +137,19 @@
   }
 
   .font-display {
-    font-family: var(--font-display), Georgia, serif;
+    font-family: var(--font-display), system-ui, sans-serif;
   }
 
   .bg-gradient-sunset {
-    background-image: linear-gradient(135deg, hsl(15 90% 55%) 0%, hsl(45 90% 60%) 100%);
+    background-image: linear-gradient(135deg, #ff7622 0%, #ffd27c 100%);
   }
 
   .bg-gradient-cream {
-    background-image: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(35 10% 97%) 100%);
+    background-image: linear-gradient(180deg, #ffffff 0%, #f0f5fa 100%);
   }
 
   .bg-primary-soft {
-    background-color: hsl(15 50% 95%);
+    background-color: #ffebe4;
   }
 
   .shadow-soft {
@@ -167,4 +194,14 @@ a { text-decoration: none; }
 }
 .animate-bounce-gentle {
   animation: bounce-gentle 0.3s ease-in-out;
+}
+
+/* ─── Data Saver mode: disable non-essential animations ── */
+[data-data-saver="true"] *,
+[data-data-saver="true"] *::before,
+[data-data-saver="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }

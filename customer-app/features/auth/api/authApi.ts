@@ -32,6 +32,10 @@ const getApiErrorMessage = (error: unknown, fallback: string): string => {
 };
 
 export const authApi = {
+  guestCheckout: async (data: { fullName: string; phone: string }): Promise<AuthUser> => {
+    const response = await apiClient.post<LoginResponse>('/auth/guest-checkout', data);
+    return response.data.data.user;
+  },
   login: async (data: LoginPayload): Promise<AuthUser> => {
     try {
       const res = await apiClient.post<LoginResponse>('/auth/login', data);

@@ -49,6 +49,13 @@ export type Order = {
     } | null;
   };
   address?: CustomerAddress | null;
+  deliveryAddressText?: string | null;
+  deliveryLandmark?: string | null;
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
+  deliveryZoneId?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
 };
 
 export type CustomerAddress = {
@@ -61,6 +68,11 @@ export type CustomerAddress = {
   latitude: number | null;
   longitude: number | null;
   isDefault: boolean;
+  zoneId?: string | null;
+  landmark?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  isForSomeoneElse?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -129,6 +141,8 @@ export type PlaceOrderPayload = {
   notes?: string;
   returnUrl?: string;
   idempotencyKey?: string;
+  checkoutUserId?: string;
+  checkoutPhone?: string;
   customerMobile?: string;
   redeemPoints?: number;
 };

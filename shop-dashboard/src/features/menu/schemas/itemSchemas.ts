@@ -26,6 +26,8 @@ export const recipeDraftSchema = z.object({
 export const variantSchema = z
   .object({
     sizeName: z.string().min(1, 'Size name is required').max(30),
+    servesPeople: z.number().int().min(1).max(20).optional(),
+    slices: z.number().int().min(1).max(32).optional(),
     originalPrice: z.number().min(0).optional(),
     sellingPrice: z.number().min(1, 'Selling price must be at least 1').max(999999),
     isAvailable: z.boolean().default(true),
@@ -48,6 +50,8 @@ export const menuItemSchema = z
   .object({
     categoryId: z.string().min(1, 'Category is required'),
     name: z.string().min(2, 'Name must be at least 2 characters').max(200),
+    nameUr: z.string().max(160).optional().or(z.literal('')),
+    spiceLevel: z.number().int().min(0).max(3).optional(),
     description: z.string().max(1000).optional().or(z.literal('')),
     hasVariants: z.boolean().default(false),
     basePrice: z.number().min(0).optional(),

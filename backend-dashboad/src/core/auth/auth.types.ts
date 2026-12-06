@@ -26,6 +26,7 @@ export interface AuthUser {
 
   // Customer-only
   customerId?: string;
+  isGuest?: boolean;
   avatarUrl?:  string | null;
   avatarAssetId?: string | null;
   avatar?: ReturnType<typeof describeImage>;

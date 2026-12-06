@@ -3,80 +3,112 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
+import apiClient from '@/lib/apiClient';
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || !parts[1]) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const json = atob(padded);
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
 
 export default function AuthCallbackPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<'loading' | 'error'>('loading');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const next = params.get('next') || '/';
+    let cancelled = false;
 
-    // Implicit flow — tokens are in URL hash fragment (#access_token=...)
-    const hash = window.location.hash.substring(1);
-    const hashParams = new URLSearchParams(hash);
-    const accessToken = hashParams.get('access_token');
+    const completeLogin = async () => {
+      const params = new URLSearchParams(window.location.search);
+      const rawNext = params.get('next') || '/';
+      const next = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/';
 
-    if (!accessToken) {
-      console.error('No access token in URL hash');
-      setStatus('error');
-      return;
-    }
+      const hash = window.location.hash.startsWith('#')
+        ? window.location.hash.substring(1)
+        : window.location.hash;
+      const hashParams = new URLSearchParams(hash);
 
-    const refreshToken = hashParams.get('refresh_token') ?? '';
+      const oauthError =
+        hashParams.get('error_description') ||
+        hashParams.get('error') ||
+        params.get('error_description') ||
+        params.get('error');
 
-    // Extract user info from JWT payload
-    let email: string | undefined;
-    let fullName: string | undefined;
-    try {
-      const payload = JSON.parse(atob(accessToken.split('.')[1]));
-      email = payload.email;
-      fullName = payload.user_metadata?.full_name ?? payload.user_metadata?.name;
-    } catch { /* backend will fetch from Supabase */ }
+      if (oauthError) {
+        if (!cancelled) setErrorMsg(oauthError);
+        return;
+      }
 
-    // Decode URI components
-    const decodedEmail = email ? decodeURIComponent(email) : undefined;
-    const decodedName = fullName ? decodeURIComponent(fullName) : undefined;
+      const accessToken = hashParams.get('access_token');
+      if (!accessToken) {
+        if (!cancelled) {
+          setErrorMsg('No access token returned from Google sign-in. Please check Supabase Redirect URLs.');
+        }
+        return;
+      }
 
-    // Clean URL — remove hash fragment
-    window.history.replaceState({}, '', window.location.pathname);
+      const refreshToken = hashParams.get('refresh_token') ?? '';
+      const payload = decodeJwtPayload(accessToken);
+      const email = typeof payload?.email === 'string' ? payload.email : undefined;
+      const metadata = payload?.user_metadata as Record<string, unknown> | undefined;
+      const fullName =
+        typeof metadata?.full_name === 'string'
+          ? metadata.full_name
+          : typeof metadata?.name === 'string'
+            ? metadata.name
+            : undefined;
 
-    // Exchange for backend session
-    fetch('/api/v1/customer/auth/social-login', {
-      method: 'POST',
-      credentials: 'include', // accept the backend's HttpOnly Set-Cookie
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: 'google',
-        accessToken,
-        refreshToken,
-        email: decodedEmail,
-        fullName: decodedName,
-      }),
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(await res.text());
-        // The backend sets the session via an HttpOnly Set-Cookie (sent because
-        // credentials are included). We can't (and shouldn't) read or set that
-        // cookie from JS, so we just invalidate the auth-user query to re-fetch
-        // the now-authenticated session, then continue.
+      // Clean URL — remove hash fragment
+      window.history.replaceState({}, '', window.location.pathname);
+
+      try {
+        await apiClient.post('/auth/social-login', {
+          provider: 'google',
+          accessToken,
+          refreshToken,
+          email,
+          fullName,
+        });
+        if (cancelled) return;
         await queryClient.invalidateQueries({ queryKey: ['auth-user'] });
         router.replace(next);
-      })
-      .catch((err) => {
-        console.error('Backend exchange failed:', err);
-        setStatus('error');
-      });
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const apiMessage =
+          (err as { response?: { data?: { message?: string; error?: { message?: string } } } })
+            ?.response?.data?.error?.message ??
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        setErrorMsg(apiMessage || 'Sign in failed. Please try again.');
+      }
+    };
+
+    void Promise.resolve().then(completeLogin);
+
+    return () => {
+      cancelled = true;
+    };
   }, [router, queryClient]);
 
-  if (status === 'error') {
+  if (errorMsg) {
     return (
-      <div className="flex min-h-screen items-center justify-center" suppressHydrationWarning>
-        <div className="text-center">
+      <div className="flex min-h-screen items-center justify-center px-4" suppressHydrationWarning>
+        <div className="max-w-sm text-center space-y-3">
           <p className="text-destructive font-semibold">Sign in failed</p>
-          <button onClick={() => router.replace('/')} className="mt-2 text-sm text-primary underline">
-            Try again
+          <p className="text-xs text-muted-foreground">{errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => router.replace('/')}
+            className="mt-2 inline-block text-sm font-semibold text-primary underline"
+          >
+            Back to home
           </button>
         </div>
       </div>
@@ -84,9 +116,9 @@ export default function AuthCallbackPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center" suppressHydrationWarning>
-      <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      <p className="mt-4 text-sm text-muted-foreground">Completing sign in...</p>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4" suppressHydrationWarning>
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      <p className="text-sm text-muted-foreground">Completing sign in...</p>
     </div>
   );
 }

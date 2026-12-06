@@ -14,6 +14,7 @@ import { shopApi } from '@/features/shops/api/shopApi';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -476,7 +477,10 @@ function StashContent() {
 export default function StashPage() {
   return (
     <div className="min-h-screen bg-background">
-      <CustomerNavbar />
+      <div className="hidden lg:block">
+        <CustomerNavbar />
+      </div>
+      <MobilePageHeader title="Saved Shops" backHref="/" />
       <RequireAuth
         gateIcon={Bookmark}
         gateHeading="Sign in to view your Stash"
@@ -484,7 +488,9 @@ export default function StashPage() {
       >
         <StashContent />
       </RequireAuth>
-      <CustomerFooter />
+      <div className="hidden lg:block">
+        <CustomerFooter />
+      </div>
       <MobileBottomNav />
     </div>
   );

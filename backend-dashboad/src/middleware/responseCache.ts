@@ -77,11 +77,22 @@ export async function invalidateCache(pattern: string): Promise<number> {
   if (!client) return 0;
 
   try {
-    const keys = await client.keys(pattern);
-    if (keys.length === 0) return 0;
-    await client.del(...keys);
-    log.info({ pattern, count: keys.length }, "Cache keys invalidated");
-    return keys.length;
+    // Use non-blocking SCAN instead of KEYS so Redis never stalls under load
+    let cursor = "0";
+    let deletedCount = 0;
+    do {
+      const [nextCursor, keys] = await client.scan(cursor, "MATCH", pattern, "COUNT", 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await client.del(...keys);
+        deletedCount += keys.length;
+      }
+    } while (cursor !== "0");
+
+    if (deletedCount > 0) {
+      log.info({ pattern, count: deletedCount }, "Cache keys invalidated");
+    }
+    return deletedCount;
   } catch (err) {
     log.warn({ err, pattern }, "Cache invalidation failed");
     return 0;

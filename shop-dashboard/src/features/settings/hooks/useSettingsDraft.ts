@@ -6,6 +6,7 @@ export type SettingsDraft = {
   openingTime: string;
   closingTime: string;
   autoAcceptOrders: boolean;
+  showInstructionChips: boolean;
   timezone: string;
   latitude?: number;
   longitude?: number;
@@ -30,6 +31,7 @@ const EMPTY_SETTINGS_DRAFT: SettingsDraft = {
   openingTime: SHOP_DEFAULTS.openingTime,
   closingTime: SHOP_DEFAULTS.closingTime,
   autoAcceptOrders: false,
+  showInstructionChips: true,
   timezone: SHOP_DEFAULTS.timezone,
   latitude: undefined,
   longitude: undefined,
@@ -59,6 +61,7 @@ export function useSettingsDraft(profile: ShopProfilePayload | null) {
       openingTime: profile.openingTime,
       closingTime: profile.closingTime,
       autoAcceptOrders: profile.autoAcceptOrders,
+      showInstructionChips: profile.showInstructionChips ?? true,
       timezone: profile.timezone,
       latitude: profile.latitude,
       longitude: profile.longitude,

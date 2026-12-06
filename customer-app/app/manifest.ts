@@ -7,9 +7,10 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Browse menus, place orders, and track delivery from your favorite local shops in Pakistan.',
     start_url: '/',
     scope: '/',
+    id: '/',
     display: 'standalone',
-    background_color: '#F45925',
-    theme_color: '#F45925',
+    background_color: '#FFFFFF',
+    theme_color: '#FFFFFF',
     orientation: 'portrait-primary',
     categories: ['food', 'shopping'],
     icons: [

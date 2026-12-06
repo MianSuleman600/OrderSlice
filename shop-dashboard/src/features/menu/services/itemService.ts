@@ -8,6 +8,8 @@ import { postImage, type UploadResult, type UploadTransfer } from "@/src/lib/med
 
 type VariantInput = {
   sizeName: string;
+  servesPeople?: number;
+  slices?: number;
   sellingPrice: number;
   originalPrice?: number;
   isAvailable: boolean;
@@ -16,6 +18,8 @@ type VariantInput = {
 type MenuItemInput = {
   categoryId: string;
   name: string;
+  nameUr?: string;
+  spiceLevel?: number;
   description?: string;
   hasVariants: boolean;
   basePrice?: number;
@@ -46,6 +50,8 @@ function toBackendPayload(data: MenuItemInput): Record<string, unknown> {
   return {
     categoryId: data.categoryId,
     name: data.name,
+    nameUr: data.nameUr?.trim() || null,
+    spiceLevel: data.spiceLevel ?? null,
     description: data.description || null,
     sellingPrice: data.hasVariants ? undefined : data.basePrice,
     originalPrice: data.hasVariants ? undefined : (data.originalBasePrice ?? null),
@@ -59,6 +65,8 @@ function toBackendPayload(data: MenuItemInput): Record<string, unknown> {
     variants: data.hasVariants
       ? (data.variants ?? []).map((v: VariantInput) => ({
           sizeName: v.sizeName,
+          servesPeople: v.servesPeople ?? null,
+          slices: v.slices ?? null,
           sellingPrice: v.sellingPrice,
           originalPrice: v.originalPrice ?? null,
           isAvailable: v.isAvailable ?? true,
@@ -82,6 +90,8 @@ const normalizeVariant = (variant: Partial<MenuItemVariant> & { id: string; size
     menuItemId: variant.menuItemId ?? menuItemId ?? '',
     shopId: variant.shopId ?? shopId ?? '',
     sizeName: variant.sizeName,
+    servesPeople: variant.servesPeople ?? null,
+    slices: variant.slices ?? null,
     originalPrice: variant.originalPrice != null ? toNumber(variant.originalPrice) : null,
     sellingPrice: toNumber(variant.sellingPrice),
     isAvailable: variant.isAvailable ?? true,
@@ -99,6 +109,8 @@ const normalizeMenuItem = (item: Partial<MenuItem> & { id: string; shopId: strin
     shopId: item.shopId,
     categoryId: item.categoryId,
     name: item.name,
+    nameUr: item.nameUr ?? null,
+    spiceLevel: item.spiceLevel ?? null,
     description: item.description ?? null,
     imageUrl: item.imageUrl ?? item.images?.find((image) => image.isPrimary)?.imageUrl ?? null,
     imageAssetId: item.imageAssetId ?? null,

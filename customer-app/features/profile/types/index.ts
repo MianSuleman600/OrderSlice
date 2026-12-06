@@ -7,9 +7,14 @@ export type CreateAddressPayload = {
   addressLine1: string;
   addressLine2?: string;
   city: string;
-  latitude?: number;
-  longitude?: number;
+  latitude?: number | null;
+  longitude?: number | null;
   isDefault?: boolean;
+  zoneId?: string | null;
+  landmark?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  isForSomeoneElse?: boolean;
 };
 
 export type UpdateAddressPayload = Partial<CreateAddressPayload>;

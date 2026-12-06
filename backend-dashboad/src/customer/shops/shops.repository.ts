@@ -4,16 +4,18 @@
 
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/prisma.js";
+import { shopsByDistance } from "./shops.distance.js";
 
 export const CustomerShopsRepository = {
   async findActiveShops(
     profileFilter: Record<string, unknown>,
-    { skip, take }: { skip: number; take: number },
+    { skip, take, ids }: { skip: number; take: number; ids?: string[] },
   ) {
     const where = {
       status: "active",
       deletedAt: null,
       profile: profileFilter,
+      ...(ids && { id: { in: ids } }),
     } as Prisma.ShopWhereInput;
 
     return prisma.$transaction([
@@ -31,6 +33,7 @@ export const CustomerShopsRepository = {
               logoAsset: true,
               bannerAsset: true,
               city: true,
+              zoneId: true,
               description: true,
               cuisineType: true,
               avgRating: true,
@@ -39,10 +42,15 @@ export const CustomerShopsRepository = {
           },
           settings: {
             select: {
+              latitude: true,
+              timezone: true,
+              longitude: true,
               openingMinutes: true,
               closingMinutes: true,
               avgPrepTimeMins: true,
               minOrderAmount: true,
+              deliveryFee: true,
+              freeDeliveryMin: true,
               serviceRadiusKm: true,
             },
           },
@@ -50,12 +58,21 @@ export const CustomerShopsRepository = {
         orderBy: [
           { profile: { avgRating: "desc" } },
           { createdAt: "desc" },
+          { id: "asc" },
         ],
         skip,
         take,
       }),
       prisma.shop.count({ where }),
     ]);
+  },
+
+  async findDistancePage(input: Parameters<typeof shopsByDistance>[0]) {
+    const [result] = await prisma.$queryRaw<Array<{
+      total: number;
+      page: Array<{ id: string; distanceKm: number; isOpenNow: boolean }>;
+    }>>(shopsByDistance(input));
+    return result ?? { total: 0, page: [] };
   },
 
   async findShopBySlug(slug: string) {
@@ -73,13 +90,18 @@ export const CustomerShopsRepository = {
             settings: {
               select: {
                 timezone: true,
+                latitude: true,
+                longitude: true,
                 openingMinutes: true,
                 closingMinutes: true,
                 avgPrepTimeMins: true,
                 minOrderAmount: true,
+                deliveryFee: true,
+                freeDeliveryMin: true,
                 serviceRadiusKm: true,
                 autoAcceptOrders: true,
                 allowPreOrders: true,
+                showInstructionChips: true,
               },
             },
           },
@@ -95,8 +117,8 @@ export const CustomerShopsRepository = {
     });
   },
 
-  async findShopMenu(shopId: string) {
-    return prisma.category.findMany({
+  async findShopMenu(shopId: string, listing = false) {
+    const query = {
       where:   { shopId, isActive: true },
       orderBy: { sortOrder: "asc" },
       select: {
@@ -112,6 +134,8 @@ export const CustomerShopsRepository = {
           select: {
             id: true,
             name: true,
+            nameUr: true,
+            spiceLevel: true,
             description: true,
             imageUrl: true,
             imageAsset: true,
@@ -127,6 +151,8 @@ export const CustomerShopsRepository = {
               select: {
                 id: true,
                 sizeName: true,
+                servesPeople: true,
+                slices: true,
                 sellingPrice: true,
                 originalPrice: true,
               },
@@ -151,6 +177,44 @@ export const CustomerShopsRepository = {
                     priceAdjustment: true,
                     isDefault:       true,
                     sortOrder:       true,
+                    ingredient: {
+                      select: {
+                        id:       true,
+                        slug:     true,
+                        nameEn:   true,
+                        nameUr:   true,
+                        imageUrl: true,
+                        isVeg:    true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            recipes: {
+              where:   { isActive: true },
+              orderBy: { createdAt: "asc" },
+              take:    2,
+              select: {
+                ingredients: {
+                  orderBy: { sortOrder: "asc" },
+                  select: {
+                    inventoryItem: {
+                      select: {
+                        name:     true,
+                        category: true,
+                        ingredient: {
+                          select: {
+                            id:       true,
+                            slug:     true,
+                            nameEn:   true,
+                            nameUr:   true,
+                            imageUrl: true,
+                            isVeg:    true,
+                          },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -158,7 +222,28 @@ export const CustomerShopsRepository = {
           },
         },
       },
+    } satisfies Prisma.CategoryFindManyArgs;
+
+    if (!listing) return { listing: false as const, categories: await prisma.category.findMany(query) };
+
+    const { select } = query;
+    const items = select.menuItems;
+    const groups = items.select.modifierGroups;
+    const categories = await prisma.category.findMany({
+      ...query,
+      select: {
+        ...select,
+        menuItems: {
+          ...items,
+          select: {
+            ...items.select,
+            recipes: false,
+            modifierGroups: { ...groups, select: { ...groups.select, options: false } },
+          },
+        },
+      },
     });
+    return { listing: true as const, categories };
   },
 
   async findShopDeals(shopId: string) {

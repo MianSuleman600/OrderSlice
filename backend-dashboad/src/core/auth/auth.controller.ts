@@ -7,6 +7,7 @@ import { zodParse } from "../../utils/zodParse.js";
 import { requestContext } from "./auth.audit.js";
 import { env } from "../../config/env.js";
 import type { UserRole } from "./auth.types.js";
+import { createGuestSession, GUEST_SESSION_TTL, guestCheckoutSchema, isGuestToken, resolveGuestPrincipal, revokeGuestSession } from "./guestCustomer.js";
 import {
   loginSchema,
   registerOwnerSchema,
@@ -58,7 +59,7 @@ function setTokenCookies(res: Response, role: UserRole, access: string, refresh:
   res.cookie(REFRESH_COOKIE_BY_ROLE[role], refresh, { ...COOKIE_BASE, maxAge: TTL_REFRESH_MS });
 }
 
-function clearTokenCookies(res: Response, role: UserRole): void {
+export function clearTokenCookies(res: Response, role: UserRole): void {
   res.clearCookie(ACCESS_COOKIE_BY_ROLE[role], { ...COOKIE_BASE });
   res.clearCookie(REFRESH_COOKIE_BY_ROLE[role], { ...COOKIE_BASE });
 
@@ -68,6 +69,27 @@ function clearTokenCookies(res: Response, role: UserRole): void {
 }
 
 export function createAuthController(role: UserRole) {
+  const guestCheckout = async (req: Request, res: Response): Promise<Response> => {
+    if (role !== "customer") throw new AppError("Forbidden", 403);
+    const input = zodParse(guestCheckoutSchema, req.body);
+    const currentToken = readAccessCookie(req, role);
+    if (currentToken) {
+      try {
+        const current = isGuestToken(currentToken)
+          ? await resolveGuestPrincipal(currentToken)
+          : await AuthService.getAuthUser(currentToken, role);
+        if (current.isGuest) return res.json({ success: true, data: { user: current } });
+        throw new AppError("You already have a signed-in account", 409);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.statusCode !== 401) throw error;
+      }
+    }
+    const { user, token } = await createGuestSession(input);
+    res.clearCookie(REFRESH_COOKIE_BY_ROLE.customer, COOKIE_BASE);
+    res.cookie(ACCESS_COOKIE_BY_ROLE.customer, token, { ...COOKIE_BASE, maxAge: GUEST_SESSION_TTL });
+    return res.status(201).json({ success: true, data: { user } });
+  };
+
   const login = async (req: Request, res: Response): Promise<Response> => {
     const body = zodParse(loginSchema, req.body);
     const result = await AuthService.login(body, role, requestContext(req));
@@ -190,12 +212,21 @@ export function createAuthController(role: UserRole) {
     const token = readAccessCookie(req, role);
     if (!token) throw new AppError("Unauthorized", 401);
 
-    const user = await AuthService.getAuthUser(token, role);
+    try {
+      const user = role === "customer" && isGuestToken(token)
+        ? await resolveGuestPrincipal(token)
+        : await AuthService.getAuthUser(token, role);
 
-    return res.status(200).json({
-      success: true,
-      data: { user },
-    });
+      return res.status(200).json({
+        success: true,
+        data: { user },
+      });
+    } catch (err) {
+      if (err instanceof AppError && err.statusCode === 403) {
+        clearTokenCookies(res, role);
+      }
+      throw err;
+    }
   };
 
   const forgotPassword = async (req: Request, res: Response): Promise<Response> => {
@@ -242,7 +273,9 @@ export function createAuthController(role: UserRole) {
     const token = readAccessCookie(req, role);
     const scope = req.query["scope"] === "global" ? "global" : "local";
 
-    if (token) {
+    if (token && role === "customer" && isGuestToken(token)) {
+      await revokeGuestSession(token);
+    } else if (token) {
       await AuthService.logout(token, scope, requestContext(req));
     }
 
@@ -257,6 +290,7 @@ export function createAuthController(role: UserRole) {
   };
 
   return {
+    guestCheckout,
     login,
     register,
     socialLogin,

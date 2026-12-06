@@ -19,6 +19,7 @@ import type { OrderStatus } from '@/features/orders/types';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
 import OrderReviewCard from '@/features/feedback/components/OrderReviewCard';
 import ConfirmDeliveryCard from '@/features/orders/components/ConfirmDeliveryCard';
@@ -113,20 +114,26 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <CustomerNavbar />
+      <div className="hidden lg:block">
+        <CustomerNavbar />
+      </div>
+      <MobilePageHeader
+        title={isLoading ? 'Tracking Order' : (order?.shop?.profile?.shopName ?? 'Track Order')}
+        backHref="/orders"
+      />
       <RequireAuth
         gateIcon={ShoppingBag}
         gateHeading="Sign in to view your order"
         gateBody="You need an account to track and manage your orders."
       >
-        <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-4 sm:px-6">
-        {/* Back + title */}
-        <div className="mb-4 flex items-center gap-3">
+        <main className="mx-auto w-full max-w-2xl flex-1 px-5 pb-32 pt-3 lg:pt-6">
+        {/* Desktop Back + title */}
+        <div className="hidden lg:flex mb-4 items-center gap-3">
           <button onClick={() => router.back()} aria-label="Go back" className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition hover:text-foreground">
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div>
-            <h1 className="text-lg font-bold text-foreground">
+            <h1 className="font-display text-lg font-bold text-foreground">
               {isLoading ? '...' : (order?.shop?.profile?.shopName ?? 'Order Details')}
             </h1>
             {order && (
@@ -298,16 +305,17 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
 
             <OrderCommentSection orderId={orderId} shopName={order.shop?.profile?.shopName} />
 
-            {(order.address || order.notes) && (
+            {(order.deliveryAddressText || order.address || order.notes) && (
               <div className="grid gap-4 sm:grid-cols-2">
-                {order.address && (
+                {(order.deliveryAddressText || order.address) && (
                   <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
                     <div className="mb-2 flex items-center gap-2">
                       <MapPin className="h-4 w-4 text-primary" />
                       <h3 className="text-sm font-semibold text-muted-foreground">Delivery Address</h3>
                     </div>
-                    <p className="font-semibold text-foreground">{order.address.label}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{order.address.addressLine1}, {order.address.city}</p>
+                    <p className="font-semibold text-foreground">{order.deliveryAddressText ?? `${order.address?.addressLine1}, ${order.address?.city}`}</p>
+                    {order.deliveryLandmark && <p className="mt-1 text-sm text-muted-foreground">Landmark: {order.deliveryLandmark}</p>}
+                    {order.recipientName && <p className="mt-1 text-sm text-muted-foreground">For {order.recipientName} · {order.recipientPhone}</p>}
                   </div>
                 )}
                 {order.notes && (
@@ -358,7 +366,9 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
         )}
         </main>
       </RequireAuth>
-      <CustomerFooter />
+      <div className="hidden lg:block">
+        <CustomerFooter />
+      </div>
       <MobileBottomNav />
     </div>
   );

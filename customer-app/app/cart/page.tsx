@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/src/providers/CartContext';
 import { useAddresses } from '@/features/profile/hooks/useAddresses';
+import { useCustomer } from '@/features/auth/hooks/useCustomer';
+import { useLocation } from '@/src/providers/LocationContext';
 import { usePlaceOrder } from '@/features/orders/hooks/useOrders';
 import { useLoyaltyBalance } from '@/features/loyalty/hooks/useLoyalty';
 import type { OrderType, PaymentType } from '@/features/orders/types';
@@ -16,10 +18,12 @@ import TablePicker from '@/features/tables/components/TablePicker';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
 import EmptyState from '@/src/components/EmptyState';
 import { cn, formatCurrency } from '@/lib/utils';
 import apiClient from '@/lib/apiClient';
+import { getDefaultPaymentMethod } from '@/src/lib/defaultPayment';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -105,6 +109,7 @@ function getAvailablePaymentTypes(
 type CartItemType = {
   id: string; name: string; sizeName?: string | null; notes?: string | null;
   unitPrice: string | number; quantity: number;
+  selectedModifiers?: Array<{ optionName?: string; name?: string; priceAdjustment?: number }> | null;
 };
 
 function CartItemRow({ item, onUpdateQty, onRemove, isUpdating }: {
@@ -173,6 +178,11 @@ function CartItemRow({ item, onUpdateQty, onRemove, isUpdating }: {
           {item.sizeName && (
             <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.sizeName}</p>
           )}
+          {Array.isArray(item.selectedModifiers) && item.selectedModifiers.length > 0 && (
+            <p className="mt-0.5 text-xs text-[#FF7622] font-medium">
+              + {item.selectedModifiers.map((m) => m.optionName || m.name).filter(Boolean).join(', ')}
+            </p>
+          )}
           {item.notes && (
             <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{item.notes}</p>
           )}
@@ -230,27 +240,31 @@ function CartContent() {
     cart, cartCount, cartTotal, updateItemQty, removeItem, clearCart, isLoading: cartLoading,
   } = useCart();
   const { data: addresses } = useAddresses();
+  const { user } = useCustomer();
+  const { selectedAddress, selectAddress } = useLocation();
   const placeOrder = usePlaceOrder();
 
   const isOnline = useOnlineStatus();
   const [showCheckout, setShowCheckout] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>('delivery');
-  const [paymentType, setPaymentType] = useState<PaymentType>('cash');
-  const [selectedAddress, setSelectedAddress] = useState('');
+  const [paymentType, setPaymentType] = useState<PaymentType>(() => getDefaultPaymentMethod() ?? 'cash');
   const [orderNotes, setOrderNotes] = useState('');
   const [customerMobile, setCustomerMobile] = useState('');
+  const [contactPhone, setContactPhone] = useState<string | null>(null);
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [gatewayAvailability, setGatewayAvailability] = useState<Record<string, boolean>>({});
-  const [gwLoading, setGwLoading] = useState(true);
+  const [loadedShopId, setLoadedShopId] = useState<string | null>(null);
 
   const checkoutSectionRef = useRef<HTMLDivElement>(null);
 
   const minOrder = Number(cart?.shop?.settings?.minOrderAmount ?? 0);
   const belowMin = cartTotal < minOrder && minOrder > 0;
   const shortfall = useMemo(() => Math.max(0, minOrder - cartTotal), [cartTotal, minOrder]);
-  const defaultAddress = addresses?.find((a) => a.isDefault);
-  const resolvedAddressId = selectedAddress || defaultAddress?.id || '';
+  const resolvedAddressId = selectedAddress?.id ?? '';
+  const checkoutError = placeOrder.error as { response?: { data?: { code?: string; error?: { code?: string } } } } | null;
+  const errorCode = checkoutError?.response?.data?.error?.code ?? checkoutError?.response?.data?.code;
+  const outOfArea = errorCode === 'OUT_OF_DELIVERY_AREA' || errorCode === 'OUTSIDE_SERVICE_AREA';
 
   const deliveryFeeSetting = Number(cart?.shop?.settings?.deliveryFee ?? 50);
   const freeDeliveryMin = Number(cart?.shop?.settings?.freeDeliveryMin ?? 0);
@@ -283,14 +297,16 @@ function CartContent() {
     [cart?.shop?.settings?.enabledPaymentMethods, gatewayAvailability],
   );
 
+  const gwLoading = Boolean(cart?.shop?.id && loadedShopId !== cart.shop.id);
+
   useEffect(() => {
-    if (!cart?.shop?.id) return;
+    const shopId = cart?.shop?.id;
+    if (!shopId) return;
     let cancelled = false;
-    setGwLoading(true);
-    apiClient.get(`/shops/${cart.shop.id}/gateway-availability`)
-      .then((res: any) => {
+    apiClient.get(`/shops/${shopId}/gateway-availability`)
+      .then((res: { data?: { data?: Array<{ provider: string; available: boolean }> } }) => {
         if (cancelled) return;
-        const data = res?.data?.data ?? res?.data ?? [];
+        const data = res?.data?.data ?? [];
         const availability: Record<string, boolean> = {};
         for (const item of data) {
           availability[item.provider] = item.available;
@@ -301,29 +317,34 @@ function CartContent() {
         if (!cancelled) setGatewayAvailability({});
       })
       .finally(() => {
-        if (!cancelled) setGwLoading(false);
+        if (!cancelled) setLoadedShopId(shopId);
       });
     return () => { cancelled = true; };
   }, [cart?.shop?.id]);
 
-  useEffect(() => {
-    if (availablePaymentTypes.length > 0 && !availablePaymentTypes.some((pt) => pt.key === paymentType)) {
-      setPaymentType(availablePaymentTypes[0].key);
+  const resolvedPaymentType = useMemo<PaymentType>(() => {
+    if (availablePaymentTypes.some((pt) => pt.key === paymentType)) {
+      return paymentType;
     }
-  }, [availablePaymentTypes, paymentType]);
+    if (!gwLoading && availablePaymentTypes.length > 0) {
+      return availablePaymentTypes[0].key;
+    }
+    return paymentType;
+  }, [availablePaymentTypes, gwLoading, paymentType]);
 
-  useEffect(() => {
-    if (orderType !== 'dine_in') setSelectedTable(null);
-  }, [orderType]);
+  const effectiveSelectedTable = orderType === 'dine_in' ? selectedTable : null;
 
-  const needsMobile = paymentType === 'jazzcash' || paymentType === 'easypaisa';
+  const needsMobile = resolvedPaymentType === 'jazzcash' || resolvedPaymentType === 'easypaisa';
+  const buyerPhone = (contactPhone ?? user?.phone ?? '').trim();
+  const validBuyerPhone = /^(03|\+923)\d{9}$/.test(buyerPhone.replace(/[\s()-]/g, ''));
   const checkoutDisabled =
     belowMin ||
     !cart?.shop?.isAcceptingOrders ||
     placeOrder.isPending ||
     !isOnline ||
     (orderType === 'delivery' && !resolvedAddressId) ||
-    (orderType === 'dine_in' && !selectedTable) ||
+    (orderType === 'delivery' && resolvedPaymentType === 'cash' && !validBuyerPhone) ||
+    (orderType === 'dine_in' && !effectiveSelectedTable) ||
     (needsMobile && !customerMobile.trim());
 
   const handleShowCheckout = useCallback(() => {
@@ -344,20 +365,34 @@ function CartContent() {
     if (!cart || checkoutDisabled) return;
     setShowConfirmDialog(false);
     placeOrder.mutate({
-      orderType, paymentType,
+      orderType, paymentType: resolvedPaymentType,
       addressId: orderType === 'delivery' ? resolvedAddressId || undefined : undefined,
-      tableNumber: orderType === 'dine_in' && selectedTable ? selectedTable : undefined,
+      tableNumber: orderType === 'dine_in' && effectiveSelectedTable ? effectiveSelectedTable : undefined,
       notes: orderNotes.trim() || undefined,
       customerMobile: customerMobile.trim() || undefined,
+      checkoutPhone: validBuyerPhone ? buyerPhone : undefined,
       redeemPoints: usePoints && loyaltyRedeem ? loyaltyRedeem.effectivePoints : undefined,
     });
-  }, [cart, checkoutDisabled, orderType, paymentType, resolvedAddressId, orderNotes, customerMobile, placeOrder, usePoints, loyaltyRedeem, selectedTable]);
+  }, [cart, checkoutDisabled, orderType, resolvedPaymentType, resolvedAddressId, orderNotes, customerMobile, buyerPhone, validBuyerPhone, placeOrder, usePoints, loyaltyRedeem, effectiveSelectedTable]);
 
   return (
     <div className="min-h-screen bg-background">
-      <CustomerNavbar />
+      <div className="hidden lg:block">
+        <CustomerNavbar />
+      </div>
+      <MobilePageHeader
+        title="My Cart"
+        backHref="/"
+        right={
+          cartCount > 0 ? (
+            <span className="rounded-full bg-[#FFEBE4] px-3 py-1 text-[12px] font-bold text-[#FF7622]">
+              {cartCount} item{cartCount !== 1 ? 's' : ''}
+            </span>
+          ) : undefined
+        }
+      />
 
-      <main className="mx-auto w-full max-w-3xl px-4 pb-36 pt-4 sm:px-6">
+      <main className="mx-auto w-full max-w-3xl px-5 pb-36 pt-3 lg:pt-6">
 
         {/* Offline banner */}
         {!isOnline && (
@@ -367,8 +402,8 @@ function CartContent() {
           </div>
         )}
 
-        {/* Header */}
-        <div className="mb-5 flex items-center gap-3">
+        {/* Desktop Header */}
+        <div className="hidden lg:flex mb-5 items-center gap-3">
           <Link
             href="/"
             className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition hover:text-foreground"
@@ -377,7 +412,7 @@ function CartContent() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-foreground">Your Cart</h1>
+            <h1 className="font-display text-xl font-bold text-foreground">Your Cart</h1>
             {cartCount > 0 && (
               <p className="text-sm text-muted-foreground">
                 {cartCount} item{cartCount !== 1 ? 's' : ''} · Rs. {cartTotal.toLocaleString()}
@@ -634,8 +669,11 @@ function CartContent() {
 
                 {/* Delivery Address */}
                 {orderType === 'delivery' && (
-                  <div className="mb-5">
+                  <div className="mb-5" id="checkout-addresses">
                     <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Delivery Address</label>
+                    {outOfArea && <p role="alert" className="mb-2 rounded-xl bg-orange-500/10 p-3 text-sm font-medium">
+                      This restaurant is too far from that address. Choose another address below or <Link href="/profile#addresses" className="underline">change your saved address</Link>.
+                    </p>}
                     {addresses && addresses.length > 0 ? (
                       <div className="space-y-2">
                         {addresses.map((address) => {
@@ -643,7 +681,7 @@ function CartContent() {
                           return (
                             <button
                               key={address.id}
-                              onClick={() => setSelectedAddress(address.id)}
+                              onClick={() => { selectAddress(address); placeOrder.reset(); }}
                               aria-pressed={active}
                               className={cn(
                                 'w-full rounded-xl border-2 p-3.5 text-left transition-all',
@@ -659,6 +697,8 @@ function CartContent() {
                                     )}
                                   </p>
                                   <p className="mt-0.5 text-xs text-muted-foreground">{address.addressLine1}, {address.city}</p>
+                                  {address.landmark && <p className="mt-1 text-xs text-muted-foreground">Landmark: {address.landmark}</p>}
+                                  {address.isForSomeoneElse && <p className="mt-1 text-xs text-muted-foreground">For {address.recipientName} · {address.recipientPhone}</p>}
                                 </div>
                                 {active && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
                               </div>
@@ -668,7 +708,7 @@ function CartContent() {
                       </div>
                     ) : (
                       <Link
-                        href="/profile"
+                        href="/profile#addresses"
                         className="flex items-center justify-between rounded-xl border border-dashed border-primary/30 bg-primary/5 p-4 transition hover:bg-primary/10"
                       >
                         <div>
@@ -681,12 +721,22 @@ function CartContent() {
                   </div>
                 )}
 
+                <label className="mb-4 grid gap-1 text-sm font-semibold">
+                  Phone for the shop {orderType === 'delivery' && resolvedPaymentType === 'cash' ? '(required)' : '(optional)'}
+                  <input type="tel" autoComplete="tel" maxLength={30} value={buyerPhone} placeholder="03XXXXXXXXX"
+                    onChange={event => { setContactPhone(event.target.value); placeOrder.reset(); }} className="min-h-11 rounded-xl border border-border bg-background px-3 font-normal" />
+                </label>
+                {(errorCode === 'COD_DISABLED' || errorCode === 'COD_ALREADY_ACTIVE') && (
+                  <p role="alert" className="mb-3 rounded-xl bg-orange-500/10 p-3 text-sm">
+                    {errorCode === 'COD_DISABLED' ? 'Cash on delivery is unavailable for this number. Choose another payment method below.' : 'This number already has an active cash delivery. Check Orders or choose another payment method.'}
+                  </p>
+                )}
                 {/* Payment Method */}
                 <div className="mb-5">
                   <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payment Method</label>
                   <div className="space-y-2">
                     {availablePaymentTypes.map((pt) => {
-                      const active = paymentType === pt.key;
+                      const active = resolvedPaymentType === pt.key;
                       const brand = PAYMENT_BRAND[pt.key];
                       const Icon = brand?.icon ?? CreditCard;
                       return (
@@ -716,7 +766,7 @@ function CartContent() {
                   </div>
 
                   {/* Mobile number for digital payments */}
-                  {(paymentType === 'jazzcash' || paymentType === 'easypaisa') && (
+                  {(resolvedPaymentType === 'jazzcash' || resolvedPaymentType === 'easypaisa') && (
                     <div className="mt-3">
                       <label htmlFor="customer-mobile" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         <Smartphone className="h-3.5 w-3.5" /> Mobile Number <span className="text-destructive">*</span>
@@ -756,11 +806,11 @@ function CartContent() {
                 <button
                   onClick={handlePlaceOrder}
                   disabled={checkoutDisabled}
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 disabled:opacity-50"
+                  className="flex w-full h-[54px] items-center justify-center gap-2 rounded-[14px] bg-[#FF7622] text-[15px] font-bold uppercase tracking-wide text-white shadow-warm transition hover:bg-[#e86717] active:scale-[0.98] disabled:opacity-50"
                 >
                   {placeOrder.isPending ? (
                     <>
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground/40 border-t-primary-foreground" />
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                       Placing order…
                     </>
                   ) : (
@@ -773,7 +823,9 @@ function CartContent() {
         )}
       </main>
 
-      <CustomerFooter />
+      <div className="hidden lg:block">
+        <CustomerFooter />
+      </div>
       <MobileBottomNav />
 
       {/* ── Checkout Confirmation Dialog ──────────────────────────────────── */}
@@ -812,9 +864,14 @@ function CartContent() {
               <span>
                 {orderType === 'delivery' ? 'Delivery' : orderType === 'takeaway' ? 'Takeaway' : 'Dine In'}
                 {' · '}
-                {PAYMENT_BRAND[paymentType]?.label ?? paymentType}
+                {PAYMENT_BRAND[resolvedPaymentType]?.label ?? resolvedPaymentType}
               </span>
             </div>
+            {orderType === 'delivery' && selectedAddress && <p className="mt-2 text-xs text-muted-foreground">
+              {selectedAddress.label} · {selectedAddress.addressLine1}
+              {selectedAddress.landmark && ` · ${selectedAddress.landmark}`}
+              {selectedAddress.isForSomeoneElse && ` · For ${selectedAddress.recipientName} (${selectedAddress.recipientPhone})`}
+            </p>}
             <div className="mt-4 flex gap-3">
               <button
                 onClick={() => setShowConfirmDialog(false)}

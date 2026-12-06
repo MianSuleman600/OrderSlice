@@ -1,6 +1,7 @@
 // app/layout.tsx
-import { ReactNode } from 'react';
-import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
+import type { ReactNode } from 'react';
+import type { Metadata, Viewport } from 'next';
+import { Inter, Sen } from 'next/font/google';
 import QueryProvider from '@/src/providers/QueryProvider';
 import { CartProvider } from '@/src/providers/CartContext';
 import { LocationProvider } from '@/src/providers/LocationContext';
@@ -8,9 +9,11 @@ import { AuthModalProvider } from '@/src/providers/AuthModalProvider';
 import { ThemeProvider } from 'next-themes';
 import { Toaster } from 'react-hot-toast';
 import SplashScreenGate from '@/src/components/SplashScreenGate';
+import { PwaInstallProvider } from '@/src/components/PwaInstall';
 import OAuthHashCatcher from '@/src/components/OAuthHashCatcher';
 import { NotificationProvider } from '@/src/providers/NotificationProvider';
 import { NotificationPermissionPrompt } from '@/src/components/NotificationPermissionPrompt';
+import { DataSaverProvider } from '@/src/providers/DataSaverContext';
 import './globals.css';
 
 const inter = Inter({
@@ -18,17 +21,18 @@ const inter = Inter({
   variable: '--font-sans',
 });
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const sen = Sen({
   subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
   variable: '--font-display',
 });
 
-export const metadata = {
+export const metadata: Metadata = {
   title: {
     default: 'OrderSlice — Order Food Online',
     template: '%s | OrderSlice',
   },
-  description: 'Browse menus, place orders, and track delivery from your favorite local pizza shops in Pakistan.',
+  description: 'Browse menus, place orders, and track delivery from your favorite local pizza & fast-food shops in Pakistan.',
   icons: {
     icon: [
       { url: '/icons/icon-192.svg', type: 'image/svg+xml', sizes: 'any' },
@@ -39,12 +43,18 @@ export const metadata = {
   appleWebApp: {
     capable: true,
     title: 'OrderSlice',
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
   },
   applicationName: 'OrderSlice',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: dark)',  color: '#1a0a05' },
-    { media: '(prefers-color-scheme: light)', color: '#F45925' },
+    { media: '(prefers-color-scheme: dark)', color: '#0F111C' },
+    { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
   ],
 };
 
@@ -52,9 +62,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <meta name="theme-color" content="#F45925" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -69,7 +76,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           }}
         />
       </head>
-      <body className={`${inter.variable} ${plusJakartaSans.variable} antialiased safe-top safe-bottom`}>
+      <body className={`${inter.variable} ${sen.variable} antialiased safe-top safe-bottom`}>
         <OAuthHashCatcher />
         <QueryProvider>
           <ThemeProvider
@@ -78,19 +85,33 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             enableSystem
             disableTransitionOnChange
           >
-            <SplashScreenGate>
-              <AuthModalProvider>
-                <CartProvider>
-                  <NotificationProvider>
-                    <LocationProvider>
-                      {children}
-                      <NotificationPermissionPrompt />
-                    </LocationProvider>
-                  </NotificationProvider>
-                </CartProvider>
-              </AuthModalProvider>
-            </SplashScreenGate>
-            <Toaster position="top-center" />
+            <DataSaverProvider>
+              <SplashScreenGate>
+                <PwaInstallProvider>
+                  <AuthModalProvider>
+                    <CartProvider>
+                      <NotificationProvider>
+                        <LocationProvider>
+                          {children}
+                          <NotificationPermissionPrompt />
+                        </LocationProvider>
+                      </NotificationProvider>
+                    </CartProvider>
+                  </AuthModalProvider>
+                </PwaInstallProvider>
+              </SplashScreenGate>
+            </DataSaverProvider>
+            <Toaster
+              position="top-center"
+              toastOptions={{
+                style: {
+                  borderRadius: '14px',
+                  fontFamily: 'var(--font-display), sans-serif',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                },
+              }}
+            />
           </ThemeProvider>
         </QueryProvider>
       </body>

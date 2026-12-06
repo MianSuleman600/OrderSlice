@@ -337,7 +337,7 @@ function UserMenu({ user, onLogout, isLoggingOut, onClose }: {
 
 // ─── Main Navbar ──────────────────────────────────────────────────────────────
 
-export default function CustomerNavbar() {
+export default function CustomerNavbar({ showShopSearch = true }: { showShopSearch?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -528,7 +528,7 @@ export default function CustomerNavbar() {
                 <SearchBar />
               </div>
             </>
-          ) : (
+          ) : showShopSearch && (
             <>
               {/* Desktop search (shop menu scope) */}
               <div className="ml-auto hidden flex-1 items-center justify-center lg:flex">
@@ -571,7 +571,7 @@ export default function CustomerNavbar() {
           )}
 
           {/* Right actions */}
-          <div className="ml-auto flex items-center gap-1 lg:ml-3">
+          <div className={cn('ml-auto flex items-center gap-1', (showShopSearch || !isDecisionMode) && 'lg:ml-3')}>
 
             {isShopRoute && (
               <div className="flex items-center gap-1 mr-1 lg:border-r lg:border-border/50 lg:pr-3 lg:mr-2">

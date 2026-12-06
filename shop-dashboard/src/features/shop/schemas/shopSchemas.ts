@@ -46,6 +46,7 @@ const shopProfileBaseSchema = z.object({
   longitude: z.number().min(-180).max(180).optional(),
   serviceRadiusKm: z.number().min(0.5).max(50).default(8),
   autoAcceptOrders: z.boolean().default(false),
+  showInstructionChips: z.boolean().default(true),
   isAcceptingOrders: z.boolean().default(true),
   ordersPausedAt: z.string().nullable().optional(),
   // Payment settings

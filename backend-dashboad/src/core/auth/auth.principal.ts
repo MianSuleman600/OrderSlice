@@ -4,6 +4,7 @@ import { AppError } from "../../utils/AppError.js";
 import { auditLog } from "./auth.audit.js";
 import { findUserByIdentity } from "./auth.identity.js";
 import type { AuthUser, UserRole } from "./auth.types.js";
+import { isGuestToken, resolveGuestPrincipal } from "./guestCustomer.js";
 
 export const ACCESS_COOKIE_BY_ROLE: Record<UserRole, string> = {
   admin: "admin_access_token",
@@ -46,6 +47,10 @@ export async function resolveAccessPrincipal(
   expectedRole: UserRole,
   context?: { ipAddress?: string | undefined; userAgent?: string | undefined },
 ): Promise<AuthUser> {
+  if (isGuestToken(token)) {
+    if (expectedRole !== "customer") throw new AppError("Unauthorized", 401);
+    return resolveGuestPrincipal(token);
+  }
   const { data, error } = await supabaseAdmin.auth.getUser(token);
   if (error || !data.user) {
     throw new AppError("Session expired — please sign in again", 401);

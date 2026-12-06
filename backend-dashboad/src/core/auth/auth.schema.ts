@@ -1,6 +1,7 @@
 // src/core/auth/auth.schema.ts
 
 import { z } from "zod";
+import { normalizePakistaniMobile } from "../../customer/addresses/deliveryAddress.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared field validators
@@ -96,7 +97,8 @@ export const registerCustomerSchema = z.object({
     .regex(/^[\p{L}\p{M}'\- ]+$/u, "Full name contains invalid characters"),
   phone: z
     .string()
-    .regex(/^\+?[1-9]\d{6,14}$/, "Invalid phone number format")
+     .regex(/^(?:03\d{9}|\+?[1-9]\d{6,14})$/, "Invalid phone number format")
+     .transform(value => normalizePakistaniMobile(value) ?? value)
     .optional(),
 });
 

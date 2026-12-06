@@ -1,6 +1,7 @@
 /**
  * CartService — unit tests
- * Covers: addItem (price, shop-switch, variants, modifiers), updateItem, removeItem, clearCart
+ * Covers: addItem (shop hours/paused, price, variants, modifiers, duplicate/min/max),
+ * updateItem, removeItem, clearCart
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -15,10 +16,9 @@ vi.mock("../../customer/cart/cart.repository.js", () => ({
     findMenuItem:               vi.fn(),
     findVariant:                vi.fn(),
     findMenuItemModifierGroups: vi.fn(),
-    upsertCart:                 vi.fn(),
-    findCartItem:               vi.fn(),
+    findDeal:                   vi.fn(),
+    saveCartItem:               vi.fn(),
     findCartItemById:           vi.fn(),
-    createCartItem:             vi.fn(),
     updateCartItemQuantity:     vi.fn(),
     deleteCartItem:             vi.fn(),
     deleteCartItemsByShop:      vi.fn(),
@@ -33,9 +33,28 @@ const CUSTOMER_ID = "customer-1";
 const SHOP_ID     = "shop-1";
 const ITEM_ID     = "item-1";
 
-function activeShop()  { return { status: "active", isAcceptingOrders: true }; }
+function activeShop(settings?: Record<string, unknown>) {
+  return {
+    status: "active",
+    isAcceptingOrders: true,
+    settings: settings ?? {
+      openingMinutes: 0,
+      closingMinutes: 0, // 0 == 0 means open 24h in isShopOpenNow
+      timezone: "Asia/Karachi",
+      allowPreOrders: false,
+    },
+  } as any;
+}
+
 function activeItem(hasVariants = false, price = 500) {
-  return { id: ITEM_ID, name: "Margherita", isActive: true, hasVariants, sellingPrice: price };
+  return {
+    id: ITEM_ID,
+    name: "Margherita",
+    isActive: true,
+    deletedAt: null,
+    hasVariants,
+    sellingPrice: price,
+  } as any;
 }
 
 // ── addItem tests ──────────────────────────────────────────────────────────────
@@ -45,13 +64,11 @@ describe("CartService.addItem", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    const mod  = await import("../../customer/cart/cart.service.js");
+    const mod = await import("../../customer/cart/cart.service.js");
     CartService = mod.default;
 
     vi.mocked(CartRepository.findMenuItemModifierGroups).mockResolvedValue([]);
-    vi.mocked(CartRepository.findByCustomerSimple).mockResolvedValue(null);
-    vi.mocked(CartRepository.upsertCart).mockResolvedValue({ id: "cart-1", shopId: SHOP_ID } as any);
-    vi.mocked(CartRepository.findCartItem).mockResolvedValue(null);
+    vi.mocked(CartRepository.saveCartItem).mockResolvedValue({ id: "ci-1", quantity: 1 } as any);
   });
 
   it("throws 404 when shop is not found", async () => {
@@ -63,11 +80,43 @@ describe("CartService.addItem", () => {
   });
 
   it("throws 404 when shop is inactive", async () => {
-    vi.mocked(CartRepository.findShop).mockResolvedValue({ status: "inactive", isAcceptingOrders: false });
+    vi.mocked(CartRepository.findShop).mockResolvedValue({ status: "inactive", isAcceptingOrders: false, settings: null } as any);
 
     await expect(
       CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1 }),
     ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("throws 409 SHOP_NOT_ACCEPTING when shop paused orders", async () => {
+    vi.mocked(CartRepository.findShop).mockResolvedValue({
+      status: "active",
+      isAcceptingOrders: false,
+      settings: null,
+    } as any);
+
+    await expect(
+      CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1 }),
+    ).rejects.toMatchObject({ statusCode: 409, code: "SHOP_NOT_ACCEPTING" });
+  });
+
+  it("throws 409 SHOP_CLOSED when shop is outside operating hours and allowPreOrders is false", async () => {
+    const now = new Date();
+    const curMins = ((now.getUTCHours() + 5) % 24) * 60 + now.getUTCMinutes();
+    const closedStart = (curMins + 60) % 1440;
+    const closedEnd = (curMins + 120) % 1440;
+
+    vi.mocked(CartRepository.findShop).mockResolvedValue(
+      activeShop({
+        openingMinutes: closedStart,
+        closingMinutes: closedEnd,
+        timezone: "Asia/Karachi",
+        allowPreOrders: false,
+      }),
+    );
+
+    await expect(
+      CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1 }),
+    ).rejects.toMatchObject({ statusCode: 409, code: "SHOP_CLOSED" });
   });
 
   it("throws 404 when menu item not found", async () => {
@@ -79,15 +128,16 @@ describe("CartService.addItem", () => {
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it("throws 409 when menu item is not active", async () => {
+  it("throws 409 ITEM_UNAVAILABLE when menu item is inactive or soft-deleted", async () => {
     vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
     vi.mocked(CartRepository.findMenuItem).mockResolvedValue({
-      ...activeItem(), isActive: false,
+      ...activeItem(),
+      isActive: false,
     });
 
     await expect(
       CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1 }),
-    ).rejects.toMatchObject({ statusCode: 409 });
+    ).rejects.toMatchObject({ statusCode: 409, code: "ITEM_UNAVAILABLE" });
   });
 
   it("throws 400 when item has variants but no variantId provided", async () => {
@@ -99,41 +149,22 @@ describe("CartService.addItem", () => {
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/variant/i) });
   });
 
-  it("creates cart item with server-side price (client price ignored)", async () => {
+  it("saves cart item with server-side price and notes", async () => {
     vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
     vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem(false, 800));
-    vi.mocked(CartRepository.createCartItem).mockResolvedValue({ id: "ci-1" } as any);
 
-    await CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 2 });
+    await CartService.addItem(CUSTOMER_ID, {
+      shopId: SHOP_ID,
+      menuItemId: ITEM_ID,
+      quantity: 2,
+      notes: "Kam mirch",
+    });
 
-    expect(CartRepository.createCartItem).toHaveBeenCalledWith(
-      expect.objectContaining({ unitPrice: 800, quantity: 2 }),
+    expect(CartRepository.saveCartItem).toHaveBeenCalledWith(
+      CUSTOMER_ID,
+      SHOP_ID,
+      expect.objectContaining({ unitPrice: 800, quantity: 2, notes: "Kam mirch" }),
     );
-  });
-
-  it("merges quantity when same item already in cart (no modifiers)", async () => {
-    vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
-    vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem());
-    vi.mocked(CartRepository.findCartItem).mockResolvedValue({ id: "ci-existing", quantity: 2 } as any);
-    vi.mocked(CartRepository.updateCartItemQuantity).mockResolvedValue({ id: "ci-existing", quantity: 3 } as any);
-
-    await CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1 });
-
-    expect(CartRepository.updateCartItemQuantity).toHaveBeenCalledWith("ci-existing", 3);
-    expect(CartRepository.createCartItem).not.toHaveBeenCalled();
-  });
-
-  it("clears previous shop cart when customer switches shops", async () => {
-    vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
-    vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem());
-    vi.mocked(CartRepository.findByCustomerSimple).mockResolvedValue({
-      id: "old-cart", shopId: "old-shop",
-    } as any);
-    vi.mocked(CartRepository.createCartItem).mockResolvedValue({ id: "ci-1" } as any);
-
-    await CartService.addItem(CUSTOMER_ID, { shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1 });
-
-    expect(CartRepository.deleteCart).toHaveBeenCalledWith("old-cart");
   });
 
   it("uses variant price when variantId provided", async () => {
@@ -141,30 +172,31 @@ describe("CartService.addItem", () => {
     vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem(true, 500));
     vi.mocked(CartRepository.findVariant).mockResolvedValue({
       id: "v1", sizeName: "Large", isAvailable: true, sellingPrice: 900,
-    });
-    vi.mocked(CartRepository.createCartItem).mockResolvedValue({ id: "ci-1" } as any);
+    } as any);
 
     await CartService.addItem(CUSTOMER_ID, {
       shopId: SHOP_ID, menuItemId: ITEM_ID, variantId: "v1", quantity: 1,
     });
 
-    expect(CartRepository.createCartItem).toHaveBeenCalledWith(
+    expect(CartRepository.saveCartItem).toHaveBeenCalledWith(
+      CUSTOMER_ID,
+      SHOP_ID,
       expect.objectContaining({ unitPrice: 900, sizeName: "Large" }),
     );
   });
 
-  it("throws 409 when variant is unavailable", async () => {
+  it("throws 409 VARIANT_UNAVAILABLE when variant is unavailable", async () => {
     vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
     vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem(true));
     vi.mocked(CartRepository.findVariant).mockResolvedValue({
       id: "v1", sizeName: "Large", isAvailable: false, sellingPrice: 900,
-    });
+    } as any);
 
     await expect(
       CartService.addItem(CUSTOMER_ID, {
         shopId: SHOP_ID, menuItemId: ITEM_ID, variantId: "v1", quantity: 1,
       }),
-    ).rejects.toMatchObject({ statusCode: 409 });
+    ).rejects.toMatchObject({ statusCode: 409, code: "VARIANT_UNAVAILABLE" });
   });
 
   it("adds modifier price adjustment to unit price", async () => {
@@ -178,17 +210,84 @@ describe("CartService.addItem", () => {
         ],
       },
     ] as any);
-    vi.mocked(CartRepository.createCartItem).mockResolvedValue({ id: "ci-1" } as any);
 
     await CartService.addItem(CUSTOMER_ID, {
       shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1,
       selectedModifiers: [{ groupId: "grp-1", optionId: "opt-1" }],
     });
 
-    // 600 base + 100 topping = 700
-    expect(CartRepository.createCartItem).toHaveBeenCalledWith(
+    expect(CartRepository.saveCartItem).toHaveBeenCalledWith(
+      CUSTOMER_ID,
+      SHOP_ID,
       expect.objectContaining({ unitPrice: 700 }),
     );
+  });
+
+  it("throws 400 when duplicate modifier option is submitted", async () => {
+    vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
+    vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem(false, 600));
+    vi.mocked(CartRepository.findMenuItemModifierGroups).mockResolvedValue([
+      {
+        id: "grp-1", name: "Toppings", isRequired: false, minSelect: 0, maxSelect: 3,
+        options: [
+          { id: "opt-1", name: "Extra Cheese", isAvailable: true, priceAdjustment: 100 },
+        ],
+      },
+    ] as any);
+
+    await expect(
+      CartService.addItem(CUSTOMER_ID, {
+        shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1,
+        selectedModifiers: [
+          { groupId: "grp-1", optionId: "opt-1" },
+          { groupId: "grp-1", optionId: "opt-1" },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it("throws 400 when maxSelect is exceeded", async () => {
+    vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
+    vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem(false, 600));
+    vi.mocked(CartRepository.findMenuItemModifierGroups).mockResolvedValue([
+      {
+        id: "grp-1", name: "Toppings", isRequired: false, minSelect: 0, maxSelect: 1,
+        options: [
+          { id: "opt-1", name: "Cheese", isAvailable: true, priceAdjustment: 100 },
+          { id: "opt-2", name: "Olives", isAvailable: true, priceAdjustment: 60 },
+        ],
+      },
+    ] as any);
+
+    await expect(
+      CartService.addItem(CUSTOMER_ID, {
+        shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1,
+        selectedModifiers: [
+          { groupId: "grp-1", optionId: "opt-1" },
+          { groupId: "grp-1", optionId: "opt-2" },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/at most 1/i) });
+  });
+
+  it("throws 409 when modifier option is unavailable", async () => {
+    vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
+    vi.mocked(CartRepository.findMenuItem).mockResolvedValue(activeItem(false, 600));
+    vi.mocked(CartRepository.findMenuItemModifierGroups).mockResolvedValue([
+      {
+        id: "grp-1", name: "Toppings", isRequired: false, minSelect: 0, maxSelect: 2,
+        options: [
+          { id: "opt-1", name: "Mushroom", isAvailable: false, priceAdjustment: 120 },
+        ],
+      },
+    ] as any);
+
+    await expect(
+      CartService.addItem(CUSTOMER_ID, {
+        shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1,
+        selectedModifiers: [{ groupId: "grp-1", optionId: "opt-1" }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 
   it("throws 400 when required modifier group has no selection", async () => {
@@ -204,7 +303,7 @@ describe("CartService.addItem", () => {
     await expect(
       CartService.addItem(CUSTOMER_ID, {
         shopId: SHOP_ID, menuItemId: ITEM_ID, quantity: 1,
-        selectedModifiers: [], // required group not selected
+        selectedModifiers: [],
       }),
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/Size/i) });
   });
@@ -217,7 +316,7 @@ describe("CartService.updateItem", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    const mod  = await import("../../customer/cart/cart.service.js");
+    const mod = await import("../../customer/cart/cart.service.js");
     CartService = mod.default;
   });
 
@@ -258,7 +357,7 @@ describe("CartService.updateItem", () => {
   it("deletes entire cart when last item is removed", async () => {
     vi.mocked(CartRepository.findByCustomerSimple).mockResolvedValue({ id: "cart-1", shopId: SHOP_ID } as any);
     vi.mocked(CartRepository.findCartItemById).mockResolvedValue({ id: "ci-1" } as any);
-    vi.mocked(CartRepository.countCartItems).mockResolvedValue(0); // cart now empty
+    vi.mocked(CartRepository.countCartItems).mockResolvedValue(0);
 
     await CartService.updateItem(CUSTOMER_ID, "ci-1", 0);
     expect(CartRepository.deleteCart).toHaveBeenCalledWith("cart-1");
@@ -272,7 +371,7 @@ describe("CartService.removeItem", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    const mod  = await import("../../customer/cart/cart.service.js");
+    const mod = await import("../../customer/cart/cart.service.js");
     CartService = mod.default;
   });
 
@@ -309,7 +408,7 @@ describe("CartService.clearCart", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    const mod  = await import("../../customer/cart/cart.service.js");
+    const mod = await import("../../customer/cart/cart.service.js");
     CartService = mod.default;
   });
 

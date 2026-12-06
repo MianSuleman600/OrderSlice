@@ -2,19 +2,23 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ShoppingBag } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { useCart } from '@/src/providers/CartContext';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { shopApi } from '@/features/shops/api/shopApi';
-import { getNavLinks } from '@/src/config/navigation';
+import { UiIcon, type UiIconName } from '@/src/components/icons/UiIcon';
 
-// Core customer flow tabs — the 4 slots around the floating Cart button.
-// Stash is a future feature (no backend) and is intentionally excluded.
-const LEFT_TABS = getNavLinks(['discover', 'orders']);
-const RIGHT_TABS = getNavLinks(['saved', 'profile']);
+const LEFT_TABS: Array<{ href: string; icon: UiIconName; label: string }> = [
+  { href: '/', icon: 'home', label: 'Home' },
+  { href: '/orders', icon: 'watch', label: 'Orders' },
+];
+
+const RIGHT_TABS: Array<{ href: string; icon: UiIconName; label: string }> = [
+  { href: '/stash', icon: 'heart', label: 'Saved' },
+  { href: '/profile', icon: 'user', label: 'Profile' },
+];
 
 const HIDDEN_PATHS = ['/login', '/register', '/verify', '/splash'];
 
@@ -22,34 +26,34 @@ const HIDDEN_PATHS = ['/login', '/register', '/verify', '/splash'];
 
 function NavTab({
   href,
-  icon: Icon,
+  icon,
   label,
   isActive,
   badge,
 }: {
   href: string;
-  icon: React.ElementType;
+  icon: UiIconName;
   label: string;
   isActive: boolean;
   badge?: number;
 }) {
   return (
-    <Link href={href} className="group relative flex flex-col items-center gap-1 px-1" aria-label={label}>
-      {/* Icon */}
+    <Link href={href} className="group relative flex flex-col items-center gap-1 px-1.5" aria-label={label}>
       <motion.div
-        animate={isActive ? { y: -1 } : { y: 0 }}
-        transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+        whileTap={{ scale: 0.88 }}
+        animate={isActive ? { y: -1.5 } : { y: 0 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 28 }}
         className="relative flex items-center justify-center"
       >
-        <Icon
+        <UiIcon
+          name={icon}
+          filled={isActive && icon === 'heart'}
           className={cn(
-            'h-[22px] w-[22px] transition-colors duration-200',
+            'h-[21px] w-[21px] transition-colors duration-200',
             isActive
-              ? 'text-primary'
-              : 'text-muted-foreground group-hover:text-foreground',
+              ? 'text-[#FF7622]'
+              : 'text-[#646982] dark:text-muted-foreground group-hover:text-foreground',
           )}
-          strokeWidth={isActive ? 2.5 : 2}
-          aria-hidden
         />
 
         {/* Badge */}
@@ -61,37 +65,27 @@ function NavTab({
               animate={{ scale: 1 }}
               exit={{ scale: 0 }}
               transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-              className="absolute -right-1.5 -top-1 flex min-h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-black ring-1.5 ring-card"
-              style={{
-                background: 'var(--color-primary)',
-                color: 'var(--color-primary-foreground)',
-              }}
+              className="absolute -right-2 -top-1.5 flex min-h-[16px] min-w-[16px] items-center justify-center rounded-full bg-[#FF7622] px-1 text-[9px] font-extrabold text-white ring-2 ring-card"
             >
               {badge > 99 ? '99+' : badge}
             </motion.span>
           )}
         </AnimatePresence>
 
-        {/* Active dot */}
-        <AnimatePresence>
-          {isActive && (
-            <motion.span
-              key="dot"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-              className="absolute -bottom-3 h-1 w-1 rounded-full bg-primary"
-            />
-          )}
-        </AnimatePresence>
+        {/* Active shared-layout pill */}
+        {isActive && (
+          <motion.span
+            layoutId="bottom-nav-active-dot"
+            transition={{ type: 'spring', stiffness: 450, damping: 30 }}
+            className="absolute -bottom-2.5 h-1 w-4 rounded-full bg-[#FF7622]"
+          />
+        )}
       </motion.div>
 
-      {/* Label */}
       <span
         className={cn(
-          'text-[11px] font-bold uppercase tracking-wide transition-colors duration-200',
-          isActive ? 'text-primary' : 'text-muted-foreground',
+          'text-[10px] font-bold uppercase tracking-wider transition-colors duration-200',
+          isActive ? 'text-[#FF7622]' : 'text-[#646982] dark:text-muted-foreground',
         )}
       >
         {label}
@@ -124,21 +118,14 @@ export default function MobileBottomNav() {
 
   return (
     <>
-      {/* Spacer so page content clears the nav */}
       <div className="h-24 lg:hidden" aria-hidden />
 
       <nav
-        className="fixed bottom-4 left-0 right-0 z-50 px-4 lg:hidden print:hidden"
+        className="fixed bottom-3.5 left-0 right-0 z-50 px-4 lg:hidden print:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div
-          className="relative mx-auto flex max-w-sm items-center justify-between rounded-[28px] px-7 py-3"
-          style={{
-            background: 'var(--color-card)',
-            border: '0.5px solid hsl(15 50% 90% / 0.8)',
-            boxShadow:
-              '0 20px 48px rgba(15,23,42,0.12), 0 4px 12px rgba(15,23,42,0.06)',
-          }}
+          className="relative mx-auto flex max-w-sm items-center justify-between rounded-[28px] bg-card/95 backdrop-blur-lg px-6 py-3 border border-border/70 shadow-[0_18px_44px_rgba(24,28,46,0.14)]"
         >
           {/* Left tabs */}
           <div className="flex items-end gap-6">
@@ -147,33 +134,26 @@ export default function MobileBottomNav() {
                 key={tab.href}
                 href={tab.href}
                 icon={tab.icon}
-                label={tab.shortLabel}
+                label={tab.label}
                 isActive={isActive(tab.href)}
               />
             ))}
           </div>
 
-          {/* Floating cart (center, lifts above the pill) */}
+          {/* Center floating cart FAB */}
           <Link
             href="/cart"
             className="absolute left-1/2 -top-6 -translate-x-1/2"
             aria-label={cartCount > 0 ? `Cart · ${cartCount} items` : 'Cart'}
           >
             <motion.div
-              whileHover={{ scale: 1.07 }}
-              whileTap={{ scale: 0.93 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 22 }}
-              className="relative flex h-[58px] w-[58px] items-center justify-center rounded-[22px] text-primary-foreground"
-              style={{
-                background:
-                  'linear-gradient(145deg, hsl(15 90% 58%), hsl(20 95% 52%))',
-                boxShadow:
-                  '0 14px 28px hsl(15 90% 55% / 0.38), 0 4px 10px hsl(15 90% 55% / 0.22), inset 0 1px 0 hsl(0 0% 100% / 0.22)',
-              }}
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.92 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+              className="relative flex h-[56px] w-[56px] items-center justify-center rounded-full bg-[#FF7622] text-white shadow-[0_12px_26px_rgba(255,118,34,0.42)] ring-4 ring-background"
             >
-              <ShoppingBag className="h-[22px] w-[22px]" strokeWidth={2.5} />
+              <UiIcon name="bag" className="h-6 w-6" />
 
-              {/* Cart badge */}
               <AnimatePresence>
                 {cartCount > 0 && (
                   <motion.div
@@ -182,11 +162,7 @@ export default function MobileBottomNav() {
                     animate={{ scale: 1, opacity: 1 }}
                     exit={{ scale: 0, opacity: 0 }}
                     transition={{ type: 'spring', stiffness: 600, damping: 28 }}
-                    className="absolute -right-1.5 -top-1.5 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-black ring-2 ring-card"
-                    style={{
-                      background: 'hsl(45 90% 58%)',
-                      color: 'hsl(35 70% 18%)',
-                    }}
+                    className="absolute -right-1 -top-1 flex min-h-[20px] min-w-[20px] items-center justify-center rounded-full bg-[#181C2E] px-1 text-[10px] font-extrabold text-[#FFD27C] ring-2 ring-background"
                   >
                     {cartCount > 99 ? '99+' : cartCount}
                   </motion.div>
@@ -194,8 +170,7 @@ export default function MobileBottomNav() {
               </AnimatePresence>
             </motion.div>
 
-            {/* Cart label sits below the floating button */}
-            <p className="mt-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+            <p className="mt-1 text-center text-[10px] font-bold uppercase tracking-wider text-[#646982] dark:text-muted-foreground">
               Cart
             </p>
           </Link>
@@ -207,7 +182,7 @@ export default function MobileBottomNav() {
                 key={tab.href}
                 href={tab.href}
                 icon={tab.icon}
-                label={tab.shortLabel}
+                label={tab.label}
                 isActive={isActive(tab.href)}
                 badge={tab.href === '/stash' ? savedCount : undefined}
               />

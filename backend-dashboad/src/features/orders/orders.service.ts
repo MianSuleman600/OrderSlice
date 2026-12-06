@@ -618,6 +618,9 @@ class OrdersService {
         if (!order) throw new AppError("Order not found", 404);
 
         const currentStatus = order.status as OrderStatus;
+        if (data.noShow && (currentStatus !== OrderStatus.dispatched || order.orderType !== "delivery" || order.paymentType !== "cash" || !order.checkoutPhone)) {
+          throw new AppError("Only a dispatched cash delivery can be marked as a no-show", 422);
+        }
         const allowed       = ALLOWED_TRANSITIONS[currentStatus] ?? [];
 
         if (!allowed.includes(nextStatus)) {
@@ -684,6 +687,7 @@ class OrdersService {
           where:   { id: orderId },
           data:    {
             status: nextStatus,
+            ...(data.noShow && { isCustomerNoShow: true }),
             ...(nextStatus === OrderStatus.rejected && data.rejectionReason
               ? { rejectionReason: data.rejectionReason }
               : {}),

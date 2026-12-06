@@ -6,6 +6,7 @@ const optionSchema = z.object({
   isDefault:       z.boolean().default(false),
   isAvailable:     z.boolean().default(true),
   sortOrder:       z.number().int().default(0),
+  ingredientId:    z.string().uuid().nullable().optional(),
 });
 
 export const createModifierGroupSchema = z.object({
@@ -40,6 +41,7 @@ export const updateModifierOptionSchema = z.object({
   isDefault:       z.boolean().optional(),
   isAvailable:     z.boolean().optional(),
   sortOrder:       z.number().int().optional(),
+  ingredientId:    z.string().uuid().nullable().optional(),
 });
 
 export type CreateModifierGroupDTO  = z.infer<typeof createModifierGroupSchema>;

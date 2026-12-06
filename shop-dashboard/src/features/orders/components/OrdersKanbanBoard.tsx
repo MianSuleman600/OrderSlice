@@ -197,6 +197,11 @@ function SortableOrderCard({ order, onStatusChange, isUpdating, onViewDetails }:
       {/* Customer */}
       <div className="mb-2 pl-5">
         <p className="text-sm font-bold text-foreground truncate">{order.customerName}</p>
+        {order.needsShopConfirmation && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Call to confirm</p>}
+        {order.isCustomerNoShow && <p className="text-xs font-semibold text-destructive">Customer no-show</p>}
+        {order.needsShopConfirmation && order.recipientPhone && order.recipientPhone !== order.customerPhone && (
+          <a className="block text-xs underline" href={`tel:${order.recipientPhone}`}>Recipient: {order.recipientPhone}</a>
+        )}
         {order.customerPhone && (
           <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <Phone className="h-2.5 w-2.5" />
@@ -214,6 +219,20 @@ function SortableOrderCard({ order, onStatusChange, isUpdating, onViewDetails }:
           {order.items.length} item{order.items.length !== 1 ? 's' : ''}
         </p>
       </div>
+
+      {/* Customer Special Notes (Kitchen Alert) */}
+      {(order.notes || order.items.some((i) => i.notes)) && (
+        <div className="mb-2.5 ml-5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200 space-y-0.5">
+          {order.notes && <p className="line-clamp-2">Note: {order.notes}</p>}
+          {order.items
+            .filter((i) => i.notes)
+            .map((i) => (
+              <p key={i.id} className="line-clamp-2">
+                {i.name}: {i.notes}
+              </p>
+            ))}
+        </div>
+      )}
 
       {/* Footer */}
       <div className="flex items-center justify-between gap-2 pl-5">

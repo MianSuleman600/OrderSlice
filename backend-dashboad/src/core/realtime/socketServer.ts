@@ -33,7 +33,9 @@ export function initSocketServer(httpServer: HTTPServer) {
     import('@socket.io/redis-adapter')
       .then(async ({ createAdapter }) => {
         const subClient = redisClient.duplicate();
-        await subClient.connect();
+        if (subClient.status === 'wait') {
+          await subClient.connect();
+        }
         io!.adapter(createAdapter(redisClient, subClient));
         log.info('Socket.io Redis adapter enabled (multi-instance ready)');
       })
@@ -75,6 +77,8 @@ export function initSocketServer(httpServer: HTTPServer) {
         socket.data.authorizedRoom = 'admin';
       } else if (role === 'owner' && user.shopId) {
         socket.data.authorizedRoom = `shop:${user.shopId}`;
+      } else if (role === 'customer' && user.isGuest && user.customerId) {
+        socket.data.authorizedRoom = `customer:${user.customerId}`;
       } else if (role === 'customer' && user.emailVerified) {
         const customer = await findCustomerAccess(user.id);
         if (customer?.status === 'active') {

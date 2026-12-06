@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { toast } from 'react-hot-toast';
 import {
   ChevronLeft,
@@ -22,10 +23,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useOrder } from '../hooks/useOrders';
+import { ordersService } from '../services/ordersService';
 
 export function OrderClientPage({ orderId }: { orderId: string }) {
   const { shop } = useShop();
-  const { data: order, isLoading, error } = useOrder(orderId);
+  const { data: order, isLoading, error, refetch } = useOrder(orderId);
+  const [markingNoShow, setMarkingNoShow] = useState(false);
 
   const shopForReceipt = shop
     ? {
@@ -118,6 +121,21 @@ export function OrderClientPage({ orderId }: { orderId: string }) {
       </div>
 
       <div className="print:hidden">
+        {order.status === 'dispatched' && order.orderType === 'delivery' && order.paymentType === 'cash' && order.customerPhone && (
+          <Button variant="outline" className="mb-3" disabled={markingNoShow} onClick={async () => {
+            if (!window.confirm('Mark this delivery as a customer no-show and cancel the order?')) return;
+            setMarkingNoShow(true);
+            try {
+              await ordersService.updateOrderStatus(order.id, 'cancelled', true);
+              toast.success('Order marked as a no-show.');
+              await refetch();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Could not mark the no-show.');
+            } finally {
+              setMarkingNoShow(false);
+            }
+          }}>Mark customer no-show</Button>
+        )}
         <OrderDetails order={{ ...order, address: order.deliveryAddress }} />
       </div>
 

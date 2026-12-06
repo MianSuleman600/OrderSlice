@@ -1,4 +1,6 @@
 import { prisma } from "../../config/prisma.js";
+import { guestEmailSuffix } from "./guestCustomer.js";
+import { AppError } from "../../utils/AppError.js";
 
 /**
  * Find a User by provider identity.
@@ -44,6 +46,7 @@ export async function findOrCreateUser(
   email: string,
   role: "customer" | "owner" | "admin",
 ): Promise<{ id: string; email: string; role: string; isNew: boolean }> {
+  if (email.trim().toLowerCase().endsWith(guestEmailSuffix)) throw new AppError("Email is reserved", 400);
   // 1. Identity lookup
   const existing = await findUserByIdentity(provider, providerUserId);
   if (existing) return { ...existing, isNew: false };

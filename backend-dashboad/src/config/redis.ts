@@ -39,17 +39,23 @@ export async function initRedis(): Promise<RedisClient | null> {
 
     let reconnectCount = 0;
     client.on("error", (err: Error) => {
-      // AggregateError (ioredis multi-host) has empty .message — check String() too
+      // AggregateError (ioredis multi-host) has empty .message — check name and String() too
       const msg = err?.message || String(err);
-      if (!msg.includes("ECONNREFUSED") && !msg.includes("ETIMEDOUT") && msg !== "[object AggregateError]") {
+      if (
+        err?.name !== "AggregateError" &&
+        msg !== "AggregateError" &&
+        msg !== "[object AggregateError]" &&
+        !msg.includes("ECONNREFUSED") &&
+        !msg.includes("ETIMEDOUT")
+      ) {
         log.error({ err: msg }, "Redis error");
       }
     });
 
     client.on("reconnecting", () => {
       reconnectCount++;
-      // Log first attempt + every 10th to avoid flooding in dev with no Redis
-      if (reconnectCount === 1 || reconnectCount % 10 === 0) {
+      // Log first attempt + every 50th to avoid flooding in dev with no Redis
+      if (reconnectCount === 1 || reconnectCount % 50 === 0) {
         log.info({ attempt: reconnectCount }, "Reconnecting to Redis...");
       }
     });

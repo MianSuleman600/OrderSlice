@@ -41,14 +41,21 @@ function openQueueDb() {
 
 async function addToQueue(entry) {
   const db = await openQueueDb();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, 'readwrite');
-    tx.objectStore(IDB_STORE).add(entry);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
-  db.close();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const request = store.get(entry.id);
+      request.onsuccess = () => {
+        if (!request.result) store.add(entry);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function notifyClientsQueued() {
@@ -121,7 +128,10 @@ self.addEventListener('fetch', event => {
     event.respondWith(placeOrderWithQueue(request));
   } else if (request.method === 'GET') {
     if (url.pathname.startsWith('/api/')) {
-      if (isPublicShopApi(url.pathname) && !request.headers.has('authorization')) event.respondWith(publicNetworkFirst(event));
+      const hasDeliveryPin = url.searchParams.has('lat') || url.searchParams.has('lng');
+      if (isPublicShopApi(url.pathname) && !hasDeliveryPin && !request.headers.has('authorization')) {
+        event.respondWith(publicNetworkFirst(event));
+      }
     } else if (request.mode === 'navigate') {
       if (isPublicPage(url.pathname)) event.respondWith(publicNetworkFirst(event));
     } else if (!request.headers.has('range') && isStatic(request, url.pathname)) {
@@ -226,9 +236,12 @@ async function placeOrderWithQueue(request) {
   } catch {
     try {
       const body = await request.json();
-      const idempotencyKey = body.idempotencyKey || crypto.randomUUID();
+      const { idempotencyKey, checkoutUserId } = body;
+      if (!idempotencyKey || !checkoutUserId) {
+        return jsonResponse({ success: false, error: { message: 'Reconnect and check Orders before trying again' } }, 503);
+      }
       await addToQueue({
-        id: crypto.randomUUID(),
+        id: idempotencyKey,
         action: { type: 'placeOrder', payload: { ...body, idempotencyKey }, idempotencyKey },
         createdAt: new Date().toISOString(),
         retries: 0,

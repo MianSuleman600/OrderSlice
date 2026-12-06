@@ -8,6 +8,8 @@ export const ItemBadgeEnum = z.enum(["featured", "bestseller", "new"]);
 // ── Variant ────────────────────────────────────────────────────────────────────
 export const variantSchema = z.object({
   sizeName:      z.string().min(1).max(50),
+  servesPeople:  z.number().int().min(1).max(20).optional().nullable(),
+  slices:        z.number().int().min(1).max(32).optional().nullable(),
   sellingPrice:  z.number().positive(),
   originalPrice: z.number().positive().optional().nullable(),
   isAvailable:   z.boolean().default(true),
@@ -19,6 +21,8 @@ export const variantUpdateSchema = variantSchema.partial();
 export const menuItemCreateSchema = z.object({
   categoryId:      z.string().uuid(),
   name:            z.string().min(1).max(120),
+  nameUr:          z.string().trim().max(160).optional().nullable(),
+  spiceLevel:      z.number().int().min(0).max(3).optional().nullable(),
   description:     z.string().max(1000).optional().nullable(),
   imageUrl:        legacyImageUrlField,
   imageAssetId:    mediaAssetIdField,
@@ -55,6 +59,8 @@ export const menuItemCreateSchema = z.object({
 export const menuItemUpdateSchema = z.object({
   categoryId:      z.string().uuid().optional(),
   name:            z.string().min(1).max(120).optional(),
+  nameUr:          z.string().trim().max(160).nullable().optional(),
+  spiceLevel:      z.number().int().min(0).max(3).nullable().optional(),
   description:     z.string().max(1000).optional().nullable(),
   imageUrl:        legacyImageUrlField,
   imageAssetId:    mediaAssetIdField,

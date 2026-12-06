@@ -42,6 +42,8 @@ export interface ItemVariant {
   menuItemId: string;
   shopId: string;
   sizeName: string;
+  servesPeople?: number | null;
+  slices?: number | null;
   originalPrice?: number | null;
   sellingPrice: number;
   isAvailable: boolean;
@@ -57,6 +59,15 @@ export interface ItemImage {
   displayOrder: number;
 }
 
+export interface IngredientLibraryItem {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameUr: string;
+  imageUrl: string;
+  isVeg: boolean | null;
+}
+
 export interface ModifierOption {
   id:              string;
   name:            string;
@@ -64,6 +75,8 @@ export interface ModifierOption {
   isDefault:       boolean;
   isAvailable:     boolean;
   sortOrder:       number;
+  ingredientId?:   string | null;
+  ingredient?:     IngredientLibraryItem | null;
 }
 
 export interface ModifierGroup {
@@ -84,6 +97,8 @@ export interface MenuItem {
   shopId: string;
   categoryId: string;
   name: string;
+  nameUr?: string | null;
+  spiceLevel?: number | null;
   description?: string | null;
   imageUrl: string | null;
   image?: ImageData;

@@ -2,11 +2,33 @@ import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import { triggerAuthModal } from "./authModalService";
 
 const _apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+const REFRESH_URL = _apiBase ? `${_apiBase}/api/v1/customer/auth/refresh` : "/api/v1/customer/auth/refresh";
 
 const apiClient: AxiosInstance = axios.create({
   baseURL: _apiBase ? `${_apiBase}/api/v1/customer` : "/api/v1/customer",
   withCredentials: true,
   headers: { "Content-Type": "application/json" },
+});
+
+// Track CSRF token from response header or cookie for future mutations
+let cachedCsrfToken: string | null = null;
+
+function readCsrfCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+apiClient.interceptors.request.use((config) => {
+  const method = (config.method ?? "get").toUpperCase();
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const token = cachedCsrfToken ?? readCsrfCookie();
+    if (token) {
+      config.headers = config.headers ?? {};
+      config.headers["x-csrf-token"] = token;
+    }
+  }
+  return config;
 });
 
 // ─── Token Refresh Interceptor ──────────────────────────────────────────────
@@ -29,7 +51,13 @@ function onRefreshFailed(error: unknown): void {
 
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const headerToken = response.headers?.["x-csrf-token"];
+    if (typeof headerToken === "string" && headerToken) {
+      cachedCsrfToken = headerToken;
+    }
+    return response;
+  },
   async (error: unknown) => {
     const err = error as {
       config?: AxiosRequestConfig & { _retry?: boolean };
@@ -68,7 +96,7 @@ apiClient.interceptors.response.use(
     config._retry = true;
 
     try {
-      await axios.post("/api/v1/customer/auth/refresh", {}, { withCredentials: true });
+      await axios.post(REFRESH_URL, {}, { withCredentials: true });
       onRefreshed();
       return apiClient(config);
     } catch (refreshError) {

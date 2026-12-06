@@ -5,14 +5,7 @@ import { checkShopGatewayAvailability } from "../../features/payments/gateway.ad
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 export async function listShops(req: Request, res: Response) {
-  const { search, cuisineType, limit, offset } = listShopsQuerySchema.parse(req.query);
-
-  const query: { search?: string; cuisineType?: string; limit: number; offset: number } = {
-    limit,
-    offset,
-  };
-  if (search)      query.search = search;
-  if (cuisineType) query.cuisineType = cuisineType;
+  const query = listShopsQuerySchema.parse(req.query);
 
   const { shops, pagination } = await customerShopService.listShops(query);
 
@@ -33,7 +26,7 @@ export async function getShopBySlug(req: Request, res: Response) {
 
 export async function getShopMenu(req: Request, res: Response) {
   const { shopId } = shopIdParamsSchema.parse(req.params);
-  const { categories, deals } = await customerShopService.getShopMenu(shopId);
+  const { categories, deals } = await customerShopService.getShopMenu(shopId, req.query.view === "listing");
 
   res.json({ success: true, data: { categories, deals } });
 }

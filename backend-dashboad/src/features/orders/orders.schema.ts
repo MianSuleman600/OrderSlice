@@ -87,8 +87,12 @@ export const updateOrderStatusSchema = z
   .object({
     status:          z.nativeEnum(OrderStatus),
     rejectionReason: z.string().trim().max(500).optional(),
+    noShow: z.literal(true).optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.noShow && data.status !== OrderStatus.cancelled) {
+      ctx.addIssue({ code: "custom", path: ["noShow"], message: "A no-show must cancel the order" });
+    }
     if (data.status === OrderStatus.rejected && !data.rejectionReason) {
       ctx.addIssue({
         code:    z.ZodIssueCode.custom,

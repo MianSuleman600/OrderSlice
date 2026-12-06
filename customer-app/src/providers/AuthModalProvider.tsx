@@ -15,6 +15,7 @@ import { useAuth } from '@/features/auth/hooks/useAuth';
 import toast from 'react-hot-toast';
 import { registerAuthModalHandler, unregisterAuthModalHandler, setAuthModalOpen } from '@/lib/authModalService';
 import SocialLoginButtons from '@/src/components/SocialLoginButtons';
+import { GuestCheckoutForm } from '@/src/components/GuestCheckoutForm';
 import { cn } from '@/lib/utils';
 
 type AuthView = 'login' | 'register' | 'forgot-password' | 'verify-otp';
@@ -267,6 +268,7 @@ function LoginForm({
   };
 
   return (
+    <div className="flex flex-col gap-4">
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
       <div className="text-center">
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10">
@@ -354,8 +356,10 @@ function LoginForm({
       >
         {isLoading ? 'Signing in...' : 'Sign In'}
       </button>
+    </form>
 
       <SocialLoginButtons onSuccess={onSuccess} />
+      <GuestCheckoutForm onSuccess={onSuccess} />
 
       <div className="flex flex-col items-center gap-2 pt-1">
         <button
@@ -366,7 +370,7 @@ function LoginForm({
           Don&apos;t have an account? <span className="text-primary font-semibold">Create one</span>
         </button>
       </div>
-    </form>
+    </div>
   );
 }
 

@@ -134,6 +134,61 @@ export function BasicInfoTab({ form, categories }: BasicInfoTabProps) {
           )}
         />
 
+        {/* Urdu Name & Spice Level */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="nameUr"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Urdu Name (اردو)
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    dir="rtl"
+                    lang="ur"
+                    placeholder="مثال: چکن تکہ پیزا"
+                    className="h-10 bg-muted/50 border-border focus-visible:ring-1 focus-visible:ring-primary"
+                    {...field}
+                    value={field.value ?? ''}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="spiceLevel"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Spice Level (0–3)
+                </FormLabel>
+                <Select
+                  onValueChange={(v) => field.onChange(Number(v))}
+                  value={String(field.value ?? 0)}
+                >
+                  <FormControl>
+                    <SelectTrigger className="h-10 bg-muted/50 border-border focus:ring-1 focus:ring-primary">
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    <SelectItem value="0">0 — Not Spicy</SelectItem>
+                    <SelectItem value="1">1 — Mild 🌶️</SelectItem>
+                    <SelectItem value="2">2 — Medium 🌶️🌶️</SelectItem>
+                    <SelectItem value="3">3 — Spicy 🌶️🌶️🌶️</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
         {/* Description */}
         <FormField
           control={form.control}

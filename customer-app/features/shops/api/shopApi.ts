@@ -25,18 +25,35 @@ export type ShopProfile = {
 };
 
 export type ShopSettings = {
+  latitude?: number | null;
+  longitude?: number | null;
   openingMinutes: number | null;
   closingMinutes: number | null;
   avgPrepTimeMins: number | null;
   minOrderAmount: number | null;
+  deliveryFee?: string | number | null;
+  freeDeliveryMin?: string | number | null;
   serviceRadiusKm: number | null;
 };
 
 export type ShopListItem = {
   id: string;
   isAcceptingOrders: boolean;
+  isOpenNow?: boolean;
+  distanceKm?: number | null;
+  deliveryFee?: string | number | null;
+  estimatedDeliveryMinutes?: number | null;
   profile: ShopProfile | null;
   settings: ShopSettings | null;
+};
+
+export type IngredientSummary = {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameUr: string;
+  imageUrl: string;
+  isVeg: boolean | null;
 };
 
 export type ShopDetail = {
@@ -56,21 +73,29 @@ export type ShopDetail = {
   avgRating: number;
   totalReviews: number;
   isAcceptingOrders: boolean;
+  isOpenNow?: boolean;
   settings: {
     timezone: string;
+    latitude?: number | null;
+    longitude?: number | null;
     openingMinutes: number | null;
     closingMinutes: number | null;
     avgPrepTimeMins: number | null;
     minOrderAmount: number | null;
+    deliveryFee?: string | number | null;
+    freeDeliveryMin?: string | number | null;
     serviceRadiusKm: number | null;
     autoAcceptOrders: boolean;
     allowPreOrders: boolean;
+    showInstructionChips?: boolean;
   } | null;
 };
 
 export type MenuItemVariant = {
   id: string;
   sizeName: string;
+  servesPeople?: number | null;
+  slices?: number | null;
   sellingPrice: string;
   originalPrice: string | null;
 };
@@ -81,6 +106,7 @@ export type ModifierOption = {
   priceAdjustment: string;
   isDefault:       boolean;
   sortOrder:       number;
+  ingredient?:     IngredientSummary | null;
 };
 
 export type ModifierGroup = {
@@ -94,9 +120,20 @@ export type ModifierGroup = {
   options:     ModifierOption[];
 };
 
+export type MenuItemIngredient = {
+  name: string;
+  nameUr?: string | null;
+  category: string;
+  slug?: string | null;
+  imageUrl?: string | null;
+  isVeg?: boolean | null;
+};
+
 export type MenuItemData = {
   id: string;
   name: string;
+  nameUr?: string | null;
+  spiceLevel?: number | null;
   description: string | null;
   imageUrl: string | null;
   image?: ImageData;
@@ -108,6 +145,7 @@ export type MenuItemData = {
   originalPrice: string | null;
   variants: MenuItemVariant[];
   modifierGroups: ModifierGroup[];
+  ingredients?: MenuItemIngredient[];
   isPopular?: boolean;
   isVegetarian?: boolean;
 };
@@ -167,6 +205,14 @@ export type DealData = {
 };
 
 export const shopApi = {
+  listShopsPage: async (params: { offset: number; zoneId?: string; lat?: number; lng?: number }, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<{ data: {
+      shops: ShopListItem[];
+      pagination: { limit: number; offset: number; total: number };
+    } }>('/shops', { params: { ...params, limit: 20 }, signal, baseURL: '/api/v1/customer' });
+    return data.data;
+  },
+
   listShops: async (search?: string, cuisineType?: string): Promise<ShopListItem[]> => {
     const params: Record<string, string> = {};
     if (search) params.search = search;
@@ -189,6 +235,17 @@ export const shopApi = {
     const res = await apiClient.get<{ success: boolean; data: { categories: MenuCategory[]; deals: DealData[] } }>(
       `/shops/${shopId}/menu`, { baseURL: '/api/v1/customer' }
     );
+    return res.data.data;
+  },
+
+  getShopMenuListing: async (shopId: string, signal?: AbortSignal) => {
+    type ListingItem = Omit<MenuItemData, 'modifierGroups'> & {
+      modifierGroups: Pick<ModifierGroup, 'id' | 'isRequired' | 'minSelect'>[];
+    };
+    const res = await apiClient.get<{ data: {
+      categories: Array<Omit<MenuCategory, 'menuItems'> & { menuItems: ListingItem[] }>;
+      deals: DealData[];
+    } }>(`/shops/${shopId}/menu`, { baseURL: '/api/v1/customer', params: { view: 'listing' }, signal });
     return res.data.data;
   },
 

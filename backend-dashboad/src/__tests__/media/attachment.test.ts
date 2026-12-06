@@ -154,6 +154,25 @@ describe("catalog image attachment", () => {
     });
   });
 
+  it("skips recipe and modifier option queries for shop listings only", async () => {
+    shop.findUnique.mockResolvedValue({ status: "active" });
+    category.findMany.mockResolvedValue([]);
+    deal.findMany.mockResolvedValue([]);
+
+    await publicShops.getShopMenu(shopA, true);
+    await publicShops.getShopMenu(shopA);
+
+    const listing = category.findMany.mock.calls[0]?.[0].select.menuItems.select;
+    const full = category.findMany.mock.calls[1]?.[0].select.menuItems.select;
+    expect(listing.recipes).toBe(false);
+    expect(listing.modifierGroups.select.options).toBe(false);
+    expect(listing.modifierGroups.select.minSelect).toBe(true);
+    expect(listing.variants.select.sellingPrice).toBe(true);
+    expect(full.recipes.select.ingredients).toBeDefined();
+    expect(full.modifierGroups.select.options).toBeDefined();
+    expect(deal.findMany).toHaveBeenCalledTimes(2);
+  });
+
   it("validates notification assets against the shop even without recipients", async () => {
     media.findUnique.mockResolvedValueOnce({ ...asset, ownerId: shopB });
     const result = await request(server).post("/api/v1/notifications/send-to-customers")

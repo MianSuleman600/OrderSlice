@@ -1,6 +1,7 @@
 // src/core/auth/auth.routes.ts
 
 import { Router }               from "express";
+import rateLimit from "express-rate-limit";
 import { asyncHandler }         from "../../utils/asyncHandler.js";
 import { createAuthController } from "./auth.controller.js";
 import type { UserRole }        from "./auth.types.js";
@@ -14,6 +15,14 @@ import {
   generalAuthRateLimit,
 } from "./auth.rateLimit.js";
 
+const guestCheckoutLimit = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 5,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { success: false, message: "Too many guest checkout attempts. Please try again in a few minutes." },
+});
+
 export function createAuthRouter(role: UserRole): Router {
   const router = Router();
   const ctrl   = createAuthController(role);
@@ -21,6 +30,7 @@ export function createAuthRouter(role: UserRole): Router {
   // Catch-all IP limiter applied to every auth endpoint before the
   // tighter per-endpoint limiters below.
   router.use(generalAuthRateLimit);
+  if (role === "customer") router.post("/guest-checkout", guestCheckoutLimit, asyncHandler(ctrl.guestCheckout));
 
   router.post("/login",                loginRateLimit,          asyncHandler(ctrl.login));
   router.post("/social-login",         loginRateLimit,          asyncHandler(ctrl.socialLogin));

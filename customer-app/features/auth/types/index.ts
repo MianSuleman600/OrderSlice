@@ -14,6 +14,7 @@ export type AuthUser = {
   role: 'admin' | 'owner' | 'customer';
   fullName: string | null;
   emailVerified: boolean;
+  isGuest?: boolean;
   customerId?: string;
   phone?: string | null;
   avatarUrl?: string | null;

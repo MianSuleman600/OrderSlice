@@ -62,7 +62,23 @@ export const CustomerOrdersRepository = {
     if (menuItemIds.length === 0) return [];
     return tx.menuItem.findMany({
       where:  { shopId, id: { in: menuItemIds } },
-      select: { ...orderImageSelect, id: true, name: true, hasVariants: true, isActive: true, sellingPrice: true },
+      select: { ...orderImageSelect, id: true, name: true, hasVariants: true, isActive: true, deletedAt: true, sellingPrice: true },
+    });
+  },
+
+  /** Load active modifier groups and options for items in this cart for server-side re-pricing. */
+  async findModifierGroupsByMenuItemIdsInTx(tx: Prisma.TransactionClient, shopId: string, menuItemIds: string[]) {
+    if (menuItemIds.length === 0) return [];
+    return tx.modifierGroup.findMany({
+      where:  { shopId, isActive: true, menuItemId: { in: menuItemIds } },
+      select: {
+        id: true,
+        menuItemId: true,
+        name: true,
+        options: {
+          select: { id: true, name: true, priceAdjustment: true, isAvailable: true },
+        },
+      },
     });
   },
 

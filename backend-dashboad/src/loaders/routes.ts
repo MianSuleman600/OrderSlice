@@ -3,7 +3,7 @@
 // Centralized route mounting — all routes in one place.
 // Replaces the 17+ app.use() calls that were scattered in app.ts.
 
-import type { Express } from "express";
+import { Router, type Express } from "express";
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "../config/swagger.js";
 import { env } from "../config/env.js";
@@ -82,25 +82,28 @@ export function setupRoutes(app: Express): void {
   app.use("/api/v1/admin", publicPlanTiersRouter);
   app.use("/api/v1/admin", authenticate, requireRole("admin"), adminRouter);
 
-  // ── Owner routes (authenticated + shop context) ────────────────────────────
+  // ── Owner routes (authenticated + shop context, single mount) ─────────────
   const ownerAuth = [authenticate, requireRole("owner"), requireShop] as const;
+  const ownerV1Router = Router();
 
-  app.use("/api/v1/inventory",   ...ownerAuth, inventoryRouter);
-  app.use("/api/v1",             ...ownerAuth, bannerRouter);
-  app.use("/api/v1",             ...ownerAuth, dealRouter);
-  app.use("/api/v1",             ...ownerAuth, commentsRouter);
-  app.use("/api/v1",             ...ownerAuth, notificationsRouter);
-  app.use("/api/v1",             ...ownerAuth, shopRouter);
-  app.use("/api/v1",             ...ownerAuth, reportsRouter);
-  app.use("/api/v1",             ...ownerAuth, transactionsRouter);
-  app.use("/api/v1/recipes",     ...ownerAuth, recipeRouter);
-  app.use("/api/v1",             ...ownerAuth, categoryRouter);
-  app.use("/api/v1/menu-items",  ...ownerAuth, menuItemRouter);
-  app.use("/api/v1/orders",      ...ownerAuth, orderRouter);
-  app.use("/api/v1",             ...ownerAuth, uploadRouter);
-  app.use("/api/v1/owner",       ...ownerAuth, paymentOwnerRouter);
-  app.use("/api/v1",             ...ownerAuth, supportRouter);
-  app.use("/api/v1",             ...ownerAuth, tablesRouter);
+  ownerV1Router.use("/inventory",  inventoryRouter);
+  ownerV1Router.use("/recipes",    recipeRouter);
+  ownerV1Router.use("/menu-items", menuItemRouter);
+  ownerV1Router.use("/orders",     orderRouter);
+  ownerV1Router.use("/owner",      paymentOwnerRouter);
+  ownerV1Router.use(bannerRouter);
+  ownerV1Router.use(dealRouter);
+  ownerV1Router.use(commentsRouter);
+  ownerV1Router.use(notificationsRouter);
+  ownerV1Router.use(shopRouter);
+  ownerV1Router.use(reportsRouter);
+  ownerV1Router.use(transactionsRouter);
+  ownerV1Router.use(categoryRouter);
+  ownerV1Router.use(uploadRouter);
+  ownerV1Router.use(supportRouter);
+  ownerV1Router.use(tablesRouter);
+
+  app.use("/api/v1", ...ownerAuth, ownerV1Router);
 
   // ── API Docs — dev/test only, never exposed in production ─────────────────
   if (!env.isProd) {

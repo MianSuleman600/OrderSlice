@@ -5,12 +5,14 @@ import { captureOrderImages, describeOrderItems, orderImageSelect } from "../../
 // Enforces shop settings (service window, payment methods, geofence, etc.)
 
 import { createHash } from "node:crypto";
-import { Prisma } from "../../../generated/prisma/client.js";
+import { Prisma, type PaymentType } from "../../../generated/prisma/client.js";
 import { CustomerOrdersRepository } from "./orders.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { emitNewOrder, emitOrderStatus } from "../../core/realtime/orderEmitter.js";
 import { isShopOpenNow } from "../../utils/time.utils.js";
-import { isWithinServiceRadius } from "../../utils/geo.utils.js";
+import { assertDeliveryRadius, deliveryRecipient, normalizePakistaniMobile } from "../addresses/deliveryAddress.js";
+import { guestEmailSuffix } from "../../core/auth/guestCustomer.js";
+import { inspectCheckout, isDeliveryCash } from "./checkoutProtection.js";
 import { prisma } from "../../config/prisma.js";
 import paymentService from "../../features/payments/payment.service.js";
 import groupOrderService from "./group.service.js";
@@ -51,12 +53,13 @@ class CustomerOrderService {
       actorUserId: string;
       addressId?: string;
       orderType: "delivery" | "takeaway" | "dine_in" | "online";
-      paymentType?: string;
+      paymentType?: PaymentType;
       tableNumber?: string;
       notes?: string;
       returnUrl?: string;
       idempotencyKey?: string;
       customerMobile?: string;
+      checkoutPhone?: string;
       redeemPoints?: number;
     }
   ) {
@@ -65,6 +68,7 @@ class CustomerOrderService {
       ? createHash("sha256").update(JSON.stringify([
           data.orderType, data.addressId, data.paymentType, data.tableNumber,
           data.notes, data.returnUrl, data.customerMobile, data.redeemPoints,
+          ...(data.checkoutPhone === undefined ? [] : [normalizePakistaniMobile(data.checkoutPhone)]),
         ])).digest("hex")
       : null;
 
@@ -180,7 +184,7 @@ class CustomerOrderService {
     ];
     const dealIds = [...new Set(cart.items.flatMap((ci) => (ci.dealId ? [ci.dealId] : [])))];
 
-    const [menuItems, variants, deals] = await Promise.all([
+    const [menuItems, variants, deals, modifierGroups] = await Promise.all([
       CustomerOrdersRepository.findMenuItemsInTx(prisma, cart.shopId, menuItemIds),
       CustomerOrdersRepository.findVariantsInTx(prisma, cart.shopId, variantIds),
       dealIds.length > 0
@@ -189,15 +193,30 @@ class CustomerOrderService {
             select: { id: true, title: true, dealPrice: true, ...orderImageSelect },
           })
         : Promise.resolve([]),
+      menuItemIds.length > 0 && CustomerOrdersRepository.findModifierGroupsByMenuItemIdsInTx
+        ? CustomerOrdersRepository.findModifierGroupsByMenuItemIdsInTx(prisma, cart.shopId, menuItemIds)
+        : Promise.resolve([]),
     ]);
     const menuItemById = new Map(menuItems.map((m) => [m.id, m]));
     const variantById  = new Map(variants.map((v) => [v.id, v]));
     const dealById     = new Map(deals.map((d) => [d.id, d]));
+    const modifierOptionByKey = new Map<string, { priceAdjustment: number; isAvailable: boolean; name: string }>();
+    for (const group of modifierGroups) {
+      for (const opt of group.options) {
+        modifierOptionByKey.set(`${group.menuItemId}:${opt.id}`, {
+          priceAdjustment: Number(opt.priceAdjustment),
+          isAvailable: opt.isAvailable,
+          name: opt.name,
+        });
+      }
+    }
 
     const orderItemsWithCommission = cart.items.map((ci) => {
       const menuItem = menuItemById.get(ci.menuItemId);
       if (!menuItem)          throw new AppError(`Menu item not found: ${ci.menuItemId}`, 404);
-      if (!menuItem.isActive) throw new AppError(`Menu item unavailable: ${menuItem.name}`, 409);
+      if (!menuItem.isActive || (menuItem as { deletedAt?: Date | null }).deletedAt) {
+        throw new AppError(`Menu item unavailable: ${menuItem.name}`, 409);
+      }
 
       let name:      string        = menuItem.name;
       let sizeName:  string | null = null;
@@ -229,6 +248,22 @@ class CustomerOrderService {
         unitPrice = Number(menuItem.sellingPrice);
       }
 
+      const parsedModifiers = parseSelectedModifiers(ci.selectedModifiers);
+      if (!ci.dealId && parsedModifiers.length > 0 && modifierOptionByKey.size > 0) {
+        let modDelta = new Prisma.Decimal(0);
+        for (const mod of parsedModifiers) {
+          const liveOpt = modifierOptionByKey.get(`${ci.menuItemId}:${mod.modifierId}`);
+          if (!liveOpt) {
+            throw new AppError(`Modifier no longer valid for ${menuItem.name}`, 409);
+          }
+          if (!liveOpt.isAvailable) {
+            throw new AppError(`Option "${liveOpt.name}" is no longer available`, 409);
+          }
+          modDelta = modDelta.add(new Prisma.Decimal(liveOpt.priceAdjustment).mul(mod.quantity ?? 1));
+        }
+        unitPrice = new Prisma.Decimal(unitPrice).add(modDelta).toDecimalPlaces(2).toNumber();
+      }
+
       if (unitPrice < 0) {
         throw new AppError(`Invalid price for item: ${name}`, 422);
       }
@@ -247,7 +282,7 @@ class CustomerOrderService {
         notes: ci.notes,
         // Customer-selected recipe modifiers captured at checkout, so inventory
         // reserve/consume can account for modifier-driven ingredient deltas.
-        selectedModifiers: parseSelectedModifiers(ci.selectedModifiers),
+        selectedModifiers: parsedModifiers,
       };
     });
 
@@ -309,29 +344,20 @@ class CustomerOrderService {
     const totalAmount = Math.round((preDiscountTotal - loyaltyDiscount) * 100) / 100;
 
     // 3. If delivery, validate address + geofence
-    if (data.orderType === "delivery" && data.addressId) {
-      const address = await CustomerOrdersRepository.findAddress(customerId, data.addressId);
+    const deliveryAddress = data.orderType === "delivery" && data.addressId
+      ? await CustomerOrdersRepository.findAddress(customerId, data.addressId)
+      : null;
+    if (data.orderType === "delivery") {
+      const address = deliveryAddress;
       if (!address) throw new AppError("Delivery address not found", 404);
 
-      // ── Enforce: Delivery Geofence ───────────────────────────────────────
-      if (settings) {
-        const inRange = isWithinServiceRadius(
-          settings.latitude,
-          settings.longitude,
-          address.latitude,
-          address.longitude,
-          settings.serviceRadiusKm,
-        );
-
-        if (!inRange) {
-          throw new AppError(
-            `Delivery address is outside the shop's service area (${settings.serviceRadiusKm} km radius).`,
-            400,
-            "OUTSIDE_SERVICE_AREA",
-          );
-        }
-      }
+      if (settings) assertDeliveryRadius(settings, address);
     }
+    const recipient = deliveryAddress ? deliveryRecipient(deliveryAddress) : null;
+    const customerContact = await prisma.customer.findUnique({ where: { id: customerId }, select: { profile: { select: { phone: true } } } });
+    const checkoutPhone = normalizePakistaniMobile(data.checkoutPhone ?? customerContact?.profile.phone ?? data.customerMobile);
+    if (data.checkoutPhone && !checkoutPhone) throw new AppError("Enter a valid Pakistani mobile number", 422, "INVALID_CHECKOUT_PHONE");
+    const cod = isDeliveryCash(data.orderType, data.paymentType);
 
     // 4. Subscription gate — shop must be active + within its monthly order limit
     //    (expired/cancelled → blocked; past_due → grace, allowed).
@@ -346,11 +372,21 @@ class CustomerOrderService {
     let order: Awaited<ReturnType<typeof CustomerOrdersRepository.createOrderInTx>>;
     try {
       order = await CustomerOrdersRepository.transaction(async (tx) => {
+      const needsShopConfirmation = await inspectCheckout(tx, customerId, checkoutPhone, cod);
       const newOrder = await CustomerOrdersRepository.createOrderInTx(tx, {
         shop:       { connect: { id: cart.shopId } },
         customer:   { connect: { id: customerId } },
-        ...(data.orderType === "delivery" && data.addressId
-          ? { address: { connect: { id: data.addressId } } }
+        ...(deliveryAddress
+          ? {
+              address: { connect: { id: deliveryAddress.id } },
+              deliveryAddressText: [deliveryAddress.addressLine1, deliveryAddress.addressLine2, deliveryAddress.city].filter(Boolean).join(", "),
+              deliveryLandmark: deliveryAddress.landmark,
+              deliveryLat: deliveryAddress.latitude,
+              deliveryLng: deliveryAddress.longitude,
+              ...(deliveryAddress.zoneId && { deliveryZone: { connect: { id: deliveryAddress.zoneId } } }),
+              recipientName: recipient?.recipientName ?? null,
+              recipientPhone: recipient?.recipientPhone ?? null,
+            }
           : {}),
         status: "new",
         orderType: data.orderType,
@@ -358,8 +394,10 @@ class CustomerOrderService {
         taxAmount,
         deliveryFee,
         platformFee,
+        checkoutPhone,
+        needsShopConfirmation,
         ...(idempotencyKey ? { idempotencyKey, idempotencyFingerprint: fingerprint } : {}),
-        paymentType: (data.paymentType ?? null) as any,
+        paymentType: data.paymentType ?? (cod ? "cash" : null),
         tableNumber: data.tableNumber ?? null,
         notes: data.notes ?? null,
       });
@@ -470,7 +508,7 @@ class CustomerOrderService {
       }
 
       // ── Auto-accept logic ──────────────────────────────────────────────
-      if (settings?.autoAcceptOrders) {
+      if (settings?.autoAcceptOrders && !needsShopConfirmation) {
         const oneHourAgo = new Date(Date.now() - 3_600_000);
         const recentOrderCount = await tx.order.count({
           where: {
@@ -510,7 +548,8 @@ class CustomerOrderService {
       return newOrder;
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      if ((err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") ||
+          (err instanceof AppError && err.code === "COD_ALREADY_ACTIVE")) {
         const completedOrder = await replayOrder();
         if (completedOrder) return completedOrder;
       }
@@ -535,7 +574,7 @@ class CustomerOrderService {
           include: { profile: { include: { user: { select: { email: true } } } } },
         });
         const customerEmail = customerRecord?.profile?.user?.email;
-        if (customerEmail) {
+        if (customerEmail && !customerEmail.endsWith(guestEmailSuffix)) {
           await sendOrderConfirmationEmail({
             to:          customerEmail,
             orderId:     order.id,
@@ -594,7 +633,7 @@ class CustomerOrderService {
           provider: data.paymentType as "jazzcash" | "easypaisa",
           returnUrl: data.returnUrl ?? `${process.env.FRONTEND_URL ?? "http://localhost:3003"}/orders/${order.id}`,
           customerMobile: data.customerMobile,
-          customerEmail: customerRecord?.profile?.user?.email ?? undefined,
+          customerEmail: customerRecord?.profile?.user?.email.endsWith(guestEmailSuffix) ? undefined : customerRecord?.profile?.user?.email,
         });
         // txnRef is already appended to the returnUrl by payment service
       } catch {

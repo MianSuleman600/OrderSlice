@@ -1,5 +1,5 @@
 import apiClient from "@/lib/apiClient";
-import type { ModifierGroup, ModifierOption } from "../types";
+import type { IngredientLibraryItem, ModifierGroup, ModifierOption } from "../types";
 
 const base = (menuItemId: string) => `/menu-items/${menuItemId}/modifier-groups`;
 
@@ -17,6 +17,7 @@ type CreateGroupPayload = {
     isDefault: boolean;
     isAvailable: boolean;
     sortOrder?: number;
+    ingredientId?: string | null;
   }>;
 };
 
@@ -28,6 +29,7 @@ type OptionPayload = {
   isDefault?: boolean;
   isAvailable?: boolean;
   sortOrder?: number;
+  ingredientId?: string | null;
 };
 
 export const modifierGroupService = {
@@ -68,5 +70,13 @@ export const modifierGroupService = {
 
   async removeOption(menuItemId: string, groupId: string, optionId: string): Promise<void> {
     await apiClient.delete(`${base(menuItemId)}/${groupId}/options/${optionId}`);
+  },
+
+  async listIngredientLibrary(q?: string): Promise<IngredientLibraryItem[]> {
+    const res = await apiClient.get<{ success: boolean; data: { ingredients: IngredientLibraryItem[] } }>(
+      "/customer/ingredients",
+      { params: q ? { q } : undefined },
+    );
+    return res.data?.data?.ingredients ?? [];
   },
 };
