@@ -19,39 +19,44 @@ export type RedisClient = Redis;
 let _client: RedisClient | null = null;
 
 export async function initRedis(): Promise<RedisClient | null> {
+  const url = env.redis.url?.trim();
+  const host = env.redis.host?.trim();
+  if (!url && !host) return null;
+
+  const options = {
+    lazyConnect: true,
+    connectTimeout: 5_000,
+    maxRetriesPerRequest: 3,
+    enableOfflineQueue: false,
+  };
+  let client: RedisClient | undefined;
+
   try {
-    const client: RedisClient = env.redis.url
-      ? new Redis(env.redis.url, {
-          lazyConnect:          true,
-          connectTimeout:       5_000,
-          maxRetriesPerRequest: 3,
-          enableOfflineQueue:   false,
-        })
+    client = url
+      ? new Redis(url, options)
       : new Redis({
-          host:                 env.redis.host,
-          port:                 env.redis.port,
-          password:             env.redis.password,
-          lazyConnect:          true,
-          connectTimeout:       5_000,
-          maxRetriesPerRequest: 3,
-          enableOfflineQueue:   false,
+          ...options,
+          host,
+          port: env.redis.port,
+          password: env.redis.password,
         });
 
     let reconnectCount = 0;
     client.on("error", (err: Error) => {
-      // AggregateError (ioredis multi-host) has empty .message — check String() too
-      const msg = err?.message || String(err);
-      if (!msg.includes("ECONNREFUSED") && !msg.includes("ETIMEDOUT") && msg !== "[object AggregateError]") {
-        log.error({ err: msg }, "Redis error");
-      }
+      if (_client !== client || reconnectCount !== 0) return;
+      log.warn({ errorType: err.name }, "Redis connection interrupted");
     });
 
     client.on("reconnecting", () => {
+      if (_client !== client) return;
       reconnectCount++;
-      // Log first attempt + every 10th to avoid flooding in dev with no Redis
-      if (reconnectCount === 1 || reconnectCount % 10 === 0) {
+      if (reconnectCount === 1 || reconnectCount % 50 === 0) {
         log.info({ attempt: reconnectCount }, "Reconnecting to Redis...");
       }
+    });
+
+    client.on("ready", () => {
+      reconnectCount = 0;
     });
 
     await client.connect();
@@ -61,8 +66,10 @@ export async function initRedis(): Promise<RedisClient | null> {
     log.info("Connected");
     return client;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    log.warn({ msg }, "Redis not available — in-memory fallbacks active");
+    // A failed initial connection schedules retries even after connect() rejects.
+    client?.disconnect();
+    const errorType = err instanceof Error ? err.name : "UnknownError";
+    log.warn({ errorType }, "Redis not available — in-memory fallbacks active");
     return null;
   }
 }

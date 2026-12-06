@@ -55,7 +55,7 @@ const envSchema = z.object({
 
   // ── Redis (optional — rate limiter falls back to in-memory) ───────────────
   REDIS_URL:      z.string().optional(),
-  REDIS_HOST:     z.string().default("localhost"),
+  REDIS_HOST:     z.string().optional(),
   REDIS_PORT:     z.coerce.number().default(6379),
   REDIS_PASSWORD: z.string().optional(),
 
