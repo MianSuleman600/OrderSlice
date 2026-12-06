@@ -271,7 +271,7 @@ export function createAuthController(role: UserRole) {
 
   const logout = async (req: Request, res: Response): Promise<Response> => {
     const token = readAccessCookie(req, role);
-    const scope = req.query["scope"] === "global" ? "global" : "local";
+    const scope = req.query["scope"] === "local" ? "local" : "global";
 
     if (token && role === "customer" && isGuestToken(token)) {
       await revokeGuestSession(token);

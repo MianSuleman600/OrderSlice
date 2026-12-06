@@ -66,6 +66,17 @@ vi.mock("../../services/quota.service.js", () => ({
 
 import { findOrCreateUser } from "../../core/auth/auth.identity.js";
 
+it("requires a provider-verified session before resolving a social identity", async () => {
+  const { supabaseAdmin } = await import("../../config/supabaseClient.js");
+  const { socialLogin } = await import("../../core/auth/auth.service.js");
+  vi.mocked(supabaseAdmin.auth.getUser).mockResolvedValueOnce({
+    data: { user: null }, error: null,
+  } as unknown as Awaited<ReturnType<typeof supabaseAdmin.auth.getUser>>);
+  await expect(socialLogin({ provider: "google", accessToken: "test-session" })).rejects.toThrow();
+  expect(supabaseAdmin.auth.getUser).toHaveBeenCalledWith("test-session");
+  expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+});
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function supabaseError(code: string, message = "error") {

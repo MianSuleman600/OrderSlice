@@ -625,6 +625,7 @@ async function resolveSocialLoginTokens(
       refresh_token: data.refreshToken,
     });
     if (!refreshErr && refreshed?.session) {
+      if (refreshed.session.user.id !== supabaseUserId) throw new AppError("Session mismatch", 401);
       return {
         accessToken:  refreshed.session.access_token,
         refreshToken: refreshed.session.refresh_token,
@@ -648,59 +649,14 @@ export async function socialLogin(
   data:    SocialLoginDTO,
   context?: { ipAddress?: string | undefined; userAgent?: string | undefined },
 ): Promise<LoginResponse> {
-  // Decode the JWT from the OAuth callback to extract the user ID
-  // We avoid supabaseAdmin.auth.getUser() because the implicit-flow JWT's
-  // session_id does not always match an active session in Supabase, leading
-  // to session_not_found errors. Instead we decode locally and fetch by ID.
-  let supabaseUserId: string;
-  let jwtExp: number | undefined;
-  try {
-    const parts = data.accessToken.split('.');
-    if (parts.length !== 3) throw new AppError("Invalid access token format", 401);
-    const payload = JSON.parse(
-      Buffer.from(parts[1]!, 'base64url').toString('utf-8'),
-    );
-    supabaseUserId = payload.sub;
-    jwtExp = payload.exp;
-  } catch {
-    throw new AppError("Invalid access token format", 401);
+  const { data: verified, error } = await supabaseAdmin.auth.getUser(data.accessToken);
+  const user = verified?.user;
+  if (error || !user?.email || !user.email_confirmed_at ||
+      !user.identities?.some(identity => identity.provider === data.provider)) {
+    throw new AppError("Social login verification failed. Please sign in again.", 401);
   }
-
-  if (!supabaseUserId) {
-    throw new AppError("Access token does not contain a user ID", 401);
-  }
-
-  // Verify the token hasn't expired
-  if (jwtExp && jwtExp * 1000 < Date.now()) {
-    throw new AppError("Access token has expired — please sign in again", 401);
-  }
-
-  // Fetch the user from Supabase by ID (uses service-role key, no session needed)
-  const { data: userData, error: getUserError } = await supabaseAdmin.auth.admin.getUserById(supabaseUserId);
-
-  if (getUserError || !userData?.user) {
-    console.error("[AUTH] socialLogin: getUserById failed", {
-      error:        getUserError,
-      errorCode:    (getUserError as { code?: string })?.code,
-      errorMessage: (getUserError as { message?: string })?.message,
-      provider:     data.provider,
-      userId:       supabaseUserId,
-    });
-    auditLog("auth.social_login.failure", {
-      ipAddress: context?.ipAddress,
-      userAgent: context?.userAgent,
-      metadata:  { provider: data.provider, errorCode: (getUserError as { code?: string })?.code },
-    });
-    throw new AppError("Social login verification failed. Please try again.", 401);
-  }
-
-  const user = userData.user;
-  const email = user.email ?? data.email ?? "";
-
-  if (!email) {
-    throw new AppError("Email is required for social login", 400);
-  }
-
+  const supabaseUserId = user.id;
+  const email = user.email;
   // ── Identity-based user resolution ─────────────────────────────────────────
   // Identities are keyed on the SUPABASE user id under the "supabase" provider
   // in EVERY flow (login/otp/register/getAuthUser/refresh). The upstream OAuth
@@ -1656,7 +1612,7 @@ export async function logout(
     }
 
     const { error: signOutError } = await supabaseAdmin.auth.admin.signOut(
-      data.user.id,
+      accessToken,
       scope,
     );
 
