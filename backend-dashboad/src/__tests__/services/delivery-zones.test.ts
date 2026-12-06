@@ -43,6 +43,11 @@ describe("delivery zone selection", () => {
 describe("delivery checkout", () => {
   const shop = { latitude: 31.458, longitude: 72.963, serviceRadiusKm: 5 };
 
+  it("requires both pins for delivery", () => {
+    expect(() => assertDeliveryRadius(null, shop)).toThrow();
+    expect(() => assertDeliveryRadius(shop, { latitude: null, longitude: null })).toThrow();
+  });
+
   it("rejects an out-of-area delivery pin, but permits an in-range pin", () => {
     expect(() => assertDeliveryRadius(shop, { latitude: 31.49, longitude: 72.963 })).not.toThrow();
     expect(() => assertDeliveryRadius(shop, { latitude: 31.52, longitude: 72.963 })).toThrow(

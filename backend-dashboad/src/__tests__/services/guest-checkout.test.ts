@@ -60,6 +60,7 @@ describe("cash delivery policy", () => {
     await expect(inspectCheckout(tx, "customer-b", phone, true)).resolves.toBe(true);
     expect(lock).toHaveBeenCalledTimes(2);
     expect(groupBy.mock.calls[0]?.[0].where).toMatchObject({ checkoutPhone: phone, paymentType: "cash" });
+    expect(groupBy.mock.calls[1]?.[0].where).toMatchObject({ customerId: "customer-b", paymentType: "cash" });
     expect(findFirst.mock.calls[0]?.[0].where).toEqual({ customerId: "customer-b" });
   });
 

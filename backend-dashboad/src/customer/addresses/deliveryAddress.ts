@@ -2,9 +2,13 @@ import { AppError } from "../../utils/AppError.js";
 import { isWithinServiceRadius } from "../../utils/geo.utils.js";
 
 export function assertDeliveryRadius(
-  shop: { latitude: number | null; longitude: number | null; serviceRadiusKm: number },
+  shop: { latitude: number | null; longitude: number | null; serviceRadiusKm: number } | null,
   address: { latitude: number | null; longitude: number | null },
 ) {
+  if (!shop || shop.latitude == null || shop.longitude == null ||
+      address.latitude == null || address.longitude == null) {
+    throw new AppError("A shop pin and delivery pin are required to verify delivery.", 422, "DELIVERY_PIN_REQUIRED");
+  }
   if (!isWithinServiceRadius(shop.latitude, shop.longitude, address.latitude, address.longitude, shop.serviceRadiusKm)) {
     throw new AppError(
       `Delivery address is outside the shop's service area (${shop.serviceRadiusKm} km radius).`,

@@ -351,7 +351,7 @@ class CustomerOrderService {
       const address = deliveryAddress;
       if (!address) throw new AppError("Delivery address not found", 404);
 
-      if (settings) assertDeliveryRadius(settings, address);
+      assertDeliveryRadius(settings ?? null, address);
     }
     const recipient = deliveryAddress ? deliveryRecipient(deliveryAddress) : null;
     const customerContact = await prisma.customer.findUnique({ where: { id: customerId }, select: { profile: { select: { phone: true } } } });
