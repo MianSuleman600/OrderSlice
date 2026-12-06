@@ -10,20 +10,18 @@ import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js
  * units (paisa/cents = rupees × 100). When that field is present on a
  * signature-verified payload, it MUST equal the amount we stored for this
  * transaction — otherwise a partial/over settlement would silently flip the
- * order to "paid". If the field is absent or unparseable we return true (the
- * signature already covers payload integrity, so we don't block a legitimate
- * settlement just because the gateway omitted the echo).
+ * order to "paid". An absent or malformed amount cannot authorize settlement.
  */
 function gatewayAmountMatches(
   storedAmount: { toString(): string } | number,
   reported: unknown,
   unit: "minor" | "major" = "minor",
 ): boolean {
-  if (reported === undefined || reported === null || reported === "") {
-    return true;
-  }
+  if (typeof reported !== "number" && typeof reported !== "string") return false;
+  const pattern = unit === "minor" ? /^\d+$/ : /^\d+(\.\d{1,2})?$/;
+  if (!pattern.test(String(reported))) return false;
   const num = Number(reported);
-  if (!Number.isFinite(num)) return true;
+  if (!Number.isFinite(num)) return false;
   // Normalise both sides to minor units (paisa). JazzCash reports paisa
   // ("minor"); EasyPaisa reports rupees ("major").
   const reportedMinor = unit === "minor" ? Math.round(num) : Math.round(num * 100);
