@@ -1,3 +1,4 @@
+import { matchesSettlement } from "../features/payments/settlement.js";
 import { prisma } from "../config/prisma.js";
 import { runMediaGc } from "../jobs/mediaGc.js";
 import { syncInventoryAlertNotifications } from "../features/inventory/inventory.service.js";
@@ -500,7 +501,7 @@ async function reconcileStalePendingPayments(): Promise<void> {
         status: { in: ["pending", "processing"] },
         createdAt: { lt: reconcileCutoff },
       },
-      select: { id: true, shopId: true, provider: true, transactionId: true, orderId: true, createdAt: true },
+      select: { id: true, shopId: true, provider: true, transactionId: true, orderId: true, createdAt: true, amount: true, currency: true },
       take: 200,
     });
 
@@ -518,7 +519,7 @@ async function reconcileStalePendingPayments(): Promise<void> {
           const adapter = GatewayAdapterRegistry.get(txn.provider);
           const credentials = await resolveCredentials(txn.shopId, txn.provider);
           const status = await adapter.checkStatus(txn.transactionId, credentials);
-          isSettled = status.isSettled;
+          isSettled = status.isSettled && matchesSettlement(txn, status.gatewayData);
         }
 
         if (isSettled) {

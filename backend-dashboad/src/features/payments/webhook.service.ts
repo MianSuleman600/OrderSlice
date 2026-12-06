@@ -5,30 +5,7 @@ import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
-/**
- * Defense-in-depth amount check. Gateways echo the settled amount in MINOR
- * units (paisa/cents = rupees × 100). When that field is present on a
- * signature-verified payload, it MUST equal the amount we stored for this
- * transaction — otherwise a partial/over settlement would silently flip the
- * order to "paid". An absent or malformed amount cannot authorize settlement.
- */
-function gatewayAmountMatches(
-  storedAmount: { toString(): string } | number,
-  reported: unknown,
-  unit: "minor" | "major" = "minor",
-): boolean {
-  if (typeof reported !== "number" && typeof reported !== "string") return false;
-  const pattern = unit === "minor" ? /^\d+$/ : /^\d+(\.\d{1,2})?$/;
-  if (!pattern.test(String(reported))) return false;
-  const num = Number(reported);
-  if (!Number.isFinite(num)) return false;
-  // Normalise both sides to minor units (paisa). JazzCash reports paisa
-  // ("minor"); EasyPaisa reports rupees ("major").
-  const reportedMinor = unit === "minor" ? Math.round(num) : Math.round(num * 100);
-  const expectedMinor = Math.round(Number(storedAmount.toString()) * 100);
-  return reportedMinor === expectedMinor;
-}
-
+import { gatewayAmountMatches, matchesSettlement } from "./settlement.js";
 /**
  * Keeps a webhook-settled transaction's linked Order paymentStatus in sync.
  * Only touches paymentStatus (never the kitchen order.status). Idempotent, and
@@ -63,7 +40,7 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
 
   try {
     const transaction = await PaymentRepository.getTransactionByGatewayId(pp_TxnRefNo);
-    if (!transaction) {
+    if (!transaction || transaction.provider !== "jazzcash") {
       return res.status(404).json({ success: false, message: "Transaction not found" });
     }
 
@@ -90,7 +67,7 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
       // Use the Inquiry API to resolve which case we're in.
       const statusResult = await adapter.checkStatus(pp_TxnRefNo, credentials);
 
-      if (statusResult.isSettled) {
+      if (statusResult.isSettled && matchesSettlement(transaction, statusResult.gatewayData)) {
         // Case A resolved: HMAC issue but payment actually succeeded — mark paid.
         await PaymentRepository.updateTransaction(transaction.id, {
           status: "succeeded",
@@ -101,26 +78,11 @@ export async function handleJazzCashWebhook(req: Request, res: Response) {
         return res.status(200).json({ success: true });
       }
 
-      // Inquiry confirms not settled.
-      if (pp_ResponseCode && pp_ResponseCode !== "000") {
-        // Case B: HMAC was valid but payment was declined (e.g. 999, insufficient balance).
-        // Inquiry agrees it's not settled → genuine decline. Mark failed, return 200
-        // so JazzCash stops retrying this IPN.
-        await PaymentRepository.updateTransaction(transaction.id, {
-          status: "failed",
-          errorMessage: pp_ResponseMessage ?? "Payment failed",
-          gatewayResponse: req.body as any,
-        });
-        await syncOrderPaymentStatus(transaction.orderId, "failed");
-        return res.status(200).json({ success: true });
-      }
-
-      // Case A: HMAC mismatch with no clear response code — reject as untrusted.
       return res.status(403).json({ success: false, message: "Signature verification failed" });
     }
 
     // Signature matched — reconcile the authenticated amount before settling.
-    if (pp_ResponseCode === "000" && !gatewayAmountMatches(transaction.amount, pp_Amount)) {
+    if (pp_ResponseCode === "000" && (req.body.pp_TxnCurrency !== transaction.currency || !gatewayAmountMatches(transaction.amount, pp_Amount))) {
       console.error(
         `[JazzCash webhook] AMOUNT MISMATCH for txn ${pp_TxnRefNo}: gateway pp_Amount=${pp_Amount} (paisa) vs stored=${transaction.amount} (Rs). Refusing to mark paid.`,
       );
@@ -172,7 +134,7 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
 
   try {
     const transaction = await PaymentRepository.getTransactionByGatewayId(orderRef);
-    if (!transaction) {
+    if (!transaction || transaction.provider !== "easypaisa") {
       return res.status(404).json({ status: "FAIL", message: "Transaction not found" });
     }
 
@@ -198,7 +160,7 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
     if (!isLocallyVerified) {
       // Fallback: check status via S2S API
       const statusResult = await adapter.checkStatus(orderRef, credentials);
-      if (!statusResult.isSettled) {
+      if (!statusResult.isSettled || !matchesSettlement(transaction, statusResult.gatewayData)) {
         return res.status(403).json({ status: "FAIL", message: "Invalid signature or payment failed" });
       }
 
@@ -215,7 +177,7 @@ export async function handleEasyPaisaWebhook(req: Request, res: Response) {
     const isSuccess = status === "PAID" || status === "success" || status === "OK";
 
     // Reconcile the reported amount before settling (EasyPaisa reports rupees).
-    if (isSuccess && !gatewayAmountMatches(transaction.amount, reportedAmount, "major")) {
+    if (isSuccess && (b.currency !== transaction.currency || !gatewayAmountMatches(transaction.amount, reportedAmount, "major"))) {
       console.error(
         `[EasyPaisa webhook] AMOUNT MISMATCH for txn ${orderRef}: gateway amount=${reportedAmount} (cents) vs stored=${transaction.amount} (Rs). Refusing to mark paid.`,
       );
@@ -269,7 +231,7 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
   // We no longer read ppmpf_2 because JazzCash rejects URLs-with-query-params in
   // that field (pp_ResponseCode=110) and then excludes it from its own hash, causing
   // a guaranteed HMAC mismatch. The order path is reconstructed from the transaction.
-  const fallbackBase = firstStr(req.query.redirect) || env.frontend.url || "https://order-slice-losz.vercel.app";
+  const fallbackBase = env.frontend.url;
 
   const finish = (status: "success" | "failed" | "pending" | "error", orderId?: string | null) => {
     // Redirect to the specific order page when orderId is available so the customer
@@ -301,7 +263,7 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
     return finish("error");
   }
 
-  if (!transaction) return finish("error");
+  if (!transaction || transaction.provider !== provider) return finish("error");
   if (transaction.status === "succeeded") return finish("success", transaction.orderId);
 
   // Gateway result params arrive in the body (form POST) and/or query (redirect).
@@ -322,6 +284,10 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
     );
 
     if (verified) {
+      const gatewayRef = provider === "jazzcash" ? rawData.pp_TxnRefNo : (rawData.order_id ?? rawData.orderRef ?? rawData.orderRefNumber ?? rawData.orderRefNum);
+      if (!transaction.transactionId || gatewayRef !== transaction.transactionId) return finish("error");
+      const currency = rawData.pp_TxnCurrency ?? rawData.currency;
+      if (currency !== transaction.currency) return finish("pending", transaction.orderId);
       // JazzCash echoes pp_Amount in paisa ("minor"); EasyPaisa in rupees ("major").
       const reported = provider === "jazzcash" ? rawData.pp_Amount : (rawData.transaction_amount ?? rawData.amount);
       const unit = provider === "jazzcash" ? "minor" : "major";
@@ -348,11 +314,11 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
     // Mirror what the webhook handler does: fall back to the Inquiry API before
     // permanently marking failed, so a misconfigured salt doesn't strand customers.
     if (provider === "jazzcash") {
-      const gatewayTxnId = firstStr(rawData.pp_TxnRefNo) || transaction.transactionId || undefined;
+      const gatewayTxnId = transaction.transactionId;
       if (gatewayTxnId) {
         try {
           const statusResult = await adapter.checkStatus(gatewayTxnId, credentials);
-          if (statusResult.isSettled) {
+          if (statusResult.isSettled && matchesSettlement(transaction, statusResult.gatewayData)) {
             console.log(`[jazzcash return] Inquiry API confirmed payment settled despite local HMAC mismatch — marking succeeded. txn=${transaction.id}`);
             await PaymentRepository.updateTransaction(transaction.id, {
               status: "succeeded",
@@ -366,14 +332,7 @@ async function processGatewayReturn(provider: PaymentGatewayProvider, req: Reque
           console.error(`[jazzcash return] Inquiry API fallback failed:`, inquiryErr);
         }
       }
-      // Inquiry confirmed not settled (or inquiry unavailable) → genuinely failed.
-      await PaymentRepository.updateTransaction(transaction.id, {
-        status: "failed",
-        errorMessage: firstStr(rawData.pp_ResponseMessage) ?? "Payment was not completed",
-        gatewayResponse: rawData as any,
-      });
-      await syncOrderPaymentStatus(transaction.orderId, "failed");
-      return finish("failed", transaction.orderId);
+      return finish("pending", transaction.orderId);
     }
     // For EasyPaisa the IPN webhook is authoritative → leave pending; the IPN (or
     // the reconciliation cron) will settle it. The customer still sees a result.

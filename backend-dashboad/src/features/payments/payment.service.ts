@@ -1,3 +1,4 @@
+import { matchesSettlement } from "./settlement.js";
 import { PaymentRepository } from "./payment.repository.js";
 import { encrypt, decrypt, safeDecrypt } from "./encryption.service.js";
 import { GatewayAdapterRegistry, resolveCredentials, checkShopGatewayAvailability } from "./gateway.adapter.js";
@@ -218,16 +219,10 @@ export class PaymentService {
         credentials,
       );
 
-      if (!isLocallyVerified) {
+      if (!isLocallyVerified || !matchesSettlement(transaction, providerData ?? {})) {
         const statusResult = await adapter.checkStatus(transaction.transactionId!, credentials);
-        if (!statusResult.isSettled) {
-          await PaymentRepository.updateTransaction(transaction.id, {
-            status: "failed",
-            errorMessage: "Payment verification failed: signature mismatch",
-            gatewayResponse: providerData as any,
-          });
-          await this.syncOrderPaymentStatus(transaction.orderId, "failed");
-          return PaymentRepository.getTransaction(transaction.id);
+        if (!statusResult.isSettled || !matchesSettlement(transaction, statusResult.gatewayData)) {
+          return transaction;
         }
 
         await PaymentRepository.updateTransaction(transaction.id, {
@@ -246,11 +241,6 @@ export class PaymentService {
       });
       await this.syncOrderPaymentStatus(transaction.orderId, "paid");
     } catch (error) {
-      await PaymentRepository.updateTransaction(transaction.id, {
-        status: "failed",
-        errorMessage: error instanceof Error ? error.message : "Confirmation failed",
-      });
-      await this.syncOrderPaymentStatus(transaction.orderId, "failed");
       throw error;
     }
 
