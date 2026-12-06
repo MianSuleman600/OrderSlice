@@ -4,16 +4,18 @@
 
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/prisma.js";
+import { shopsByDistance } from "./shops.distance.js";
 
 export const CustomerShopsRepository = {
   async findActiveShops(
     profileFilter: Record<string, unknown>,
-    { skip, take }: { skip: number; take: number },
+    { skip, take, ids }: { skip: number; take: number; ids?: string[] },
   ) {
     const where = {
       status: "active",
       deletedAt: null,
       profile: profileFilter,
+      ...(ids && { id: { in: ids } }),
     } as Prisma.ShopWhereInput;
 
     return prisma.$transaction([
@@ -31,6 +33,7 @@ export const CustomerShopsRepository = {
               logoAsset: true,
               bannerAsset: true,
               city: true,
+              zoneId: true,
               description: true,
               cuisineType: true,
               avgRating: true,
@@ -39,10 +42,15 @@ export const CustomerShopsRepository = {
           },
           settings: {
             select: {
+              latitude: true,
+              timezone: true,
+              longitude: true,
               openingMinutes: true,
               closingMinutes: true,
               avgPrepTimeMins: true,
               minOrderAmount: true,
+              deliveryFee: true,
+              freeDeliveryMin: true,
               serviceRadiusKm: true,
             },
           },
@@ -50,12 +58,21 @@ export const CustomerShopsRepository = {
         orderBy: [
           { profile: { avgRating: "desc" } },
           { createdAt: "desc" },
+          { id: "asc" },
         ],
         skip,
         take,
       }),
       prisma.shop.count({ where }),
     ]);
+  },
+
+  async findDistancePage(input: Parameters<typeof shopsByDistance>[0]) {
+    const [result] = await prisma.$queryRaw<Array<{
+      total: number;
+      page: Array<{ id: string; distanceKm: number; isOpenNow: boolean }>;
+    }>>(shopsByDistance(input));
+    return result ?? { total: 0, page: [] };
   },
 
   async findShopBySlug(slug: string) {

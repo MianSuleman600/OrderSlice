@@ -9,37 +9,14 @@ export async function listAddresses(req: Request, res: Response) {
 }
 
 export async function createAddress(req: Request, res: Response) {
-  const { label, addressLine1, addressLine2, city, latitude, longitude, isDefault } =
-    createAddressSchema.parse(req.body);
-
-  const address = await addressService.create(getCustomerId(req), {
-    label,
-    addressLine1,
-    city,
-    ...(addressLine2 != null && { addressLine2 }),
-    ...(latitude     != null && { latitude }),
-    ...(longitude    != null && { longitude }),
-    ...(isDefault    != null && { isDefault }),
-  });
+  const address = await addressService.create(getCustomerId(req), createAddressSchema.parse(req.body));
 
   res.status(201).json({ success: true, data: { address } });
 }
 
 export async function updateAddress(req: Request, res: Response) {
   const { addressId } = addressParamsSchema.parse(req.params);
-  const { label, addressLine1, addressLine2, city, latitude, longitude, isDefault } =
-    updateAddressSchema.parse(req.body);
-
-  const data: Record<string, unknown> = {};
-  if (label        != null) data.label = label;
-  if (addressLine1 != null) data.addressLine1 = addressLine1;
-  if (addressLine2 != null) data.addressLine2 = addressLine2;
-  if (city         != null) data.city = city;
-  if (latitude     != null) data.latitude = latitude;
-  if (longitude    != null) data.longitude = longitude;
-  if (isDefault    != null) data.isDefault = isDefault;
-
-  const address = await addressService.update(getCustomerId(req), addressId, data);
+  const address = await addressService.update(getCustomerId(req), addressId, updateAddressSchema.parse(req.body));
   res.json({ success: true, data: { address } });
 }
 

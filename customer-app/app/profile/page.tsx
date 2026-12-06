@@ -2,6 +2,8 @@
 
 import { AppImage, type ImageData } from '@/src/components/media/AppImage';
 
+import { DeliveryZonePicker } from '@/src/components/DeliveryZonePicker';
+import { useDeliveryZones } from '@/src/lib/deliveryZones';
 import { useEffect, useState, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -27,10 +29,10 @@ import { UploadFeedback, takePhoto } from '@/src/lib/media/ImageUploader';
 import { IMAGE_ACCEPT, isImageUploadBusy, postImage, uploadLabel, useImageUpload, type ImageUploadState, type UploadResult } from '@/src/lib/media/useImageUpload';
 
 type AddressFormData = {
-  label: string; addressLine1: string; addressLine2: string; city: string; isDefault: boolean;
+  label: string; addressLine1: string; addressLine2: string; city: string; zoneId: string | null; isDefault: boolean;
 };
 
-const EMPTY_FORM: AddressFormData = { label: 'Home', addressLine1: '', addressLine2: '', city: '', isDefault: false };
+const EMPTY_FORM: AddressFormData = { label: 'Home', addressLine1: '', addressLine2: '', city: '', zoneId: null, isDefault: false };
 
 // ─── Confirm Modal ─────────────────────────────────────────────────────────────
 
@@ -58,6 +60,7 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
   form: AddressFormData; setForm: (f: AddressFormData) => void; editId: string | null;
   onSave: () => void; onClose: () => void; isSaving: boolean;
 }) {
+  const { data: zones } = useDeliveryZones();
   return (
     <>
       <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-sm" onClick={onClose} />
@@ -101,6 +104,7 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
               className="h-4 w-4 rounded border-neutral-300 accent-orange-500" />
             <span className="text-sm font-medium text-neutral-700">Set as default address</span>
           </label>
+          {!!zones?.length && <DeliveryZonePicker zones={zones} value={form.zoneId} onChange={zone => setForm({ ...form, zoneId: zone?.id ?? null })} />}
           <button onClick={onSave} disabled={isSaving}
             className="w-full rounded-xl bg-orange-500 py-3 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600 disabled:opacity-60">
             {isSaving ? 'Saving…' : editId ? 'Update Address' : 'Save Address'}
@@ -212,11 +216,11 @@ function ProfileContent() {
 
   function openAddForm() { setEditId(null); setForm(EMPTY_FORM); setShowForm(true); }
   function openEditForm(addr: NonNullable<typeof addresses>[number]) {
-    setEditId(addr.id); setForm({ label: addr.label, addressLine1: addr.addressLine1, addressLine2: addr.addressLine2 ?? '', city: addr.city, isDefault: addr.isDefault }); setShowForm(true);
+    setEditId(addr.id); setForm({ label: addr.label, addressLine1: addr.addressLine1, addressLine2: addr.addressLine2 ?? '', city: addr.city, zoneId: addr.zoneId ?? null, isDefault: addr.isDefault }); setShowForm(true);
   }
   function handleSave() {
     if (!form.addressLine1.trim() || !form.city.trim()) return;
-    const payload = { label: form.label.trim() || 'Home', addressLine1: form.addressLine1.trim(), addressLine2: form.addressLine2.trim() || undefined, city: form.city.trim(), isDefault: form.isDefault };
+    const payload = { label: form.label.trim() || 'Home', addressLine1: form.addressLine1.trim(), addressLine2: form.addressLine2.trim() || undefined, city: form.city.trim(), zoneId: form.zoneId, isDefault: form.isDefault };
     if (editId) { updateAddress.mutate({ id: editId, data: payload }, { onSuccess: () => { setShowForm(false); setEditId(null); } }); return; }
     createAddress.mutate(payload, { onSuccess: () => setShowForm(false) });
   }
@@ -312,7 +316,7 @@ function ProfileContent() {
             <UploadFeedback state={avatarUpload} disabled={isUpdating} />
 
             {/* Addresses */}
-            <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
+            <div id="addresses" className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-semibold text-neutral-900">Saved Addresses</h3>

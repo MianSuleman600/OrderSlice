@@ -99,6 +99,35 @@ model Customer {
 }
 
 /// Saved delivery addresses — customer selects one at checkout.
+enum DeliveryZoneLevel {
+  DISTRICT
+  TOWN
+  AREA
+}
+
+model DeliveryZone {
+  id        String            @id @default(uuid())
+  name      String
+  nameUr    String?
+  slug      String            @unique
+  level     DeliveryZoneLevel
+  parentId  String?
+  parent    DeliveryZone?     @relation("DeliveryZoneHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children  DeliveryZone[]    @relation("DeliveryZoneHierarchy")
+  centerLat Float?
+  centerLng Float?
+  isActive  Boolean           @default(false)
+  sortOrder Int               @default(0)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  shops     ShopProfile[]
+  addresses CustomerAddress[]
+  orders    Order[]
+
+  @@index([parentId])
+  @@index([isActive])
+}
+
 model CustomerAddress {
   id           String   @id @default(uuid())
   customerId   String
@@ -108,6 +137,12 @@ model CustomerAddress {
   city         String
   latitude     Float?
   longitude    Float?
+  zoneId       String?
+  zone         DeliveryZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  landmark     String?
+  recipientName String?
+  recipientPhone String?
+  isForSomeoneElse Boolean @default(false)
   isDefault    Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -116,6 +151,7 @@ model CustomerAddress {
 
   @@index([customerId])
   @@index([customerId, isDefault])
+  @@index([zoneId])
 }
 
 /// Customer-saved/favorite shops
@@ -260,6 +296,8 @@ model ShopProfile {
   supportEmail String?
   city         String?
   addressLine1 String?
+  zoneId       String?
+  zone         DeliveryZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
   description  String?
   cuisineType  String?
   avgRating    Float    @default(0)
@@ -274,6 +312,7 @@ model ShopProfile {
 
   @@index([logoAssetId])
   @@index([bannerAssetId])
+  @@index([zoneId])
 }
 
 model ShopSettings {
@@ -304,6 +343,9 @@ model ShopSettings {
   deliveryFee                  Decimal  @default(50) @db.Decimal(12, 2)
   freeDeliveryMin              Decimal  @default(0) @db.Decimal(12, 2)
   shop                         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([latitude])
+  @@index([longitude])
 }
 
 model Category {
@@ -592,6 +634,14 @@ model Order {
   tableId             String?
   /// Delivery address chosen at checkout (null for dine-in / takeaway).
   addressId           String?
+  deliveryAddressText String?
+  deliveryLandmark    String?
+  deliveryLat         Float?
+  deliveryLng         Float?
+  deliveryZoneId      String?
+  deliveryZone        DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  recipientName       String?
+  recipientPhone      String?
   groupOrderId        String?
   groupOrder          GroupOrder?          @relation(fields: [groupOrderId], references: [id])
   address             CustomerAddress?     @relation(fields: [addressId], references: [id])
@@ -619,6 +669,7 @@ model Order {
   @@index([shopId, createdAt])
   @@index([groupOrderId])
   @@index([deletedAt])
+  @@index([deliveryZoneId])
 }
 
 model GroupOrder {

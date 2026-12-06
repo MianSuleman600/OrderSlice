@@ -3,12 +3,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { addressApi } from '../api/addressApi';
+import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import type { CreateAddressPayload, UpdateAddressPayload } from '../types';
 
-export function useAddresses() {
+export function useAddresses(enabled = true) {
+  const { user } = useCustomer();
   return useQuery({
-    queryKey: ['customer-addresses'],
+    queryKey: ['customer-addresses', user?.id],
     queryFn: addressApi.list,
+    enabled: enabled && Boolean(user),
     staleTime: 1000 * 60 * 5,
   });
 }

@@ -19,10 +19,19 @@ import customerCommentsRouter from "./comments/comments.route.js";
 
 import { customerMediaReports } from "../features/Upload/mediaReports.route.js";
 
+import { listActiveZones } from "./zones/zones.service.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
+
 const router = Router();
 
 // ── PUBLIC routes (no auth) ────────────────────────────────────────────────
 router.use(customerShopRouter);
+router.get("/zones", asyncHandler(async (_req, res) => {
+  const zones = await listActiveZones();
+  res.set("Cache-Control", zones.length ? "public, max-age=60, s-maxage=300" : "no-store");
+  res.json({ success: true, data: { zones } });
+}));
+
 
 // ── AUTHENTICATED routes (customer role + verified email) ──────────────────
 const authMiddleware = [authenticate, requireRole("customer"), requireVerifiedCustomer];

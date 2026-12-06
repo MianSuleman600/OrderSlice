@@ -3,6 +3,7 @@
 export type { CustomerAddress } from '@/features/orders/types';
 
 export type CreateAddressPayload = {
+  zoneId?: string | null;
   label: string;
   addressLine1: string;
   addressLine2?: string;

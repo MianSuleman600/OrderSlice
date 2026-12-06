@@ -6,6 +6,9 @@
 import { CustomerShopsRepository } from "./shops.repository.js";
 import { describeImage, withBranding, withImage } from "../../features/Upload/media.view.js";
 import { AppError } from "../../utils/AppError.js";
+import { isShopOpenNow } from "../../utils/time.utils.js";
+import { listActiveZones } from "../zones/zones.service.js";
+import { zoneDescendants } from "../zones/deliveryZones.js";
 
 class CustomerShopService {
   /**
@@ -13,17 +16,20 @@ class CustomerShopService {
    * No auth required — this is the customer discovery feed.
    */
   async listShops(query: {
-    search?: string;
-    cuisineType?: string;
-    limit?: number;
-    offset?: number;
+    search?: string | undefined;
+    cuisineType?: string | undefined;
+    limit?: number | undefined;
+    offset?: number | undefined;
+    lat?: number | undefined;
+    lng?: number | undefined;
+    zoneId?: string | undefined;
   }) {
-    const { search, cuisineType } = query;
+    const { search, cuisineType, lat, lng, zoneId } = query;
     const limit  = query.limit  ?? 20;
     const offset = query.offset ?? 0;
 
     // Build profile filter separately to satisfy exactOptionalPropertyTypes
-    const profileFilter: Record<string, unknown> = { isNot: null };
+    const profileFilter: Record<string, unknown> = {};
     if (search) {
       profileFilter.OR = [
         { shopName: { contains: search, mode: "insensitive" } },
@@ -35,12 +41,34 @@ class CustomerShopService {
       profileFilter.cuisineType = { contains: cuisineType, mode: "insensitive" };
     }
 
-    const [shops, total] = await CustomerShopsRepository.findActiveShops(profileFilter, {
-      skip: offset,
+    const ranked = lat !== undefined && lng !== undefined
+      ? await CustomerShopsRepository.findDistancePage({ lat, lng, search, cuisineType, limit, offset })
+      : null;
+    if (zoneId && !ranked) profileFilter.zoneId = { in: zoneDescendants(await listActiveZones(), zoneId) };
+
+    const [shops, total] = await CustomerShopsRepository.findActiveShops(
+      Object.keys(profileFilter).length ? { is: profileFilter } : { isNot: null }, {
+      skip: ranked ? 0 : offset,
       take: limit,
+      ...(ranked && { ids: ranked.page.map(shop => shop.id) }),
     });
 
-    return { shops: shops.map(shop => ({ ...shop, profile: shop.profile ? withBranding(shop.profile) : null })), pagination: { limit, offset, total } };
+    const present = (shop: (typeof shops)[number], rank?: NonNullable<typeof ranked>["page"][number]) => ({
+      ...shop,
+      profile: shop.profile ? withBranding(shop.profile) : null,
+      distanceKm: rank?.distanceKm ?? null,
+      isOpenNow: rank?.isOpenNow ?? (shop.isAcceptingOrders && isShopOpenNow(shop.settings?.openingMinutes, shop.settings?.closingMinutes, shop.settings?.timezone)),
+      deliveryFee: shop.settings?.deliveryFee ?? null,
+      estimatedDeliveryMinutes: shop.settings
+        ? shop.settings.avgPrepTimeMins + (rank ? Math.min(45, Math.max(4, Math.round(rank.distanceKm * 2.5))) : 0)
+        : null,
+    });
+    const byId = new Map(shops.map(shop => [shop.id, shop]));
+    const results = ranked ? ranked.page.flatMap(rank => {
+      const shop = byId.get(rank.id);
+      return shop ? [present(shop, rank)] : [];
+    }) : shops.map(shop => present(shop));
+    return { shops: results, pagination: { limit, offset, total: ranked?.total ?? total } };
   }
 
   /**

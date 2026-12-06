@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/src/providers/CartContext';
 import { useAddresses } from '@/features/profile/hooks/useAddresses';
+import { useLocation } from '@/src/providers/LocationContext';
 import { usePlaceOrder } from '@/features/orders/hooks/useOrders';
 import { useLoyaltyBalance } from '@/features/loyalty/hooks/useLoyalty';
 import type { OrderType, PaymentType } from '@/features/orders/types';
@@ -237,7 +238,7 @@ function CartContent() {
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>('delivery');
   const [paymentType, setPaymentType] = useState<PaymentType>('cash');
-  const [selectedAddress, setSelectedAddress] = useState('');
+  const { selectedAddress, selectAddress } = useLocation();
   const [orderNotes, setOrderNotes] = useState('');
   const [customerMobile, setCustomerMobile] = useState('');
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
@@ -249,8 +250,7 @@ function CartContent() {
   const minOrder = Number(cart?.shop?.settings?.minOrderAmount ?? 0);
   const belowMin = cartTotal < minOrder && minOrder > 0;
   const shortfall = useMemo(() => Math.max(0, minOrder - cartTotal), [cartTotal, minOrder]);
-  const defaultAddress = addresses?.find((a) => a.isDefault);
-  const resolvedAddressId = selectedAddress || defaultAddress?.id || '';
+  const resolvedAddressId = selectedAddress?.id ?? '';
 
   const deliveryFeeSetting = Number(cart?.shop?.settings?.deliveryFee ?? 50);
   const freeDeliveryMin = Number(cart?.shop?.settings?.freeDeliveryMin ?? 0);
@@ -643,7 +643,7 @@ function CartContent() {
                           return (
                             <button
                               key={address.id}
-                              onClick={() => setSelectedAddress(address.id)}
+                              onClick={() => selectAddress(address)}
                               aria-pressed={active}
                               className={cn(
                                 'w-full rounded-xl border-2 p-3.5 text-left transition-all',

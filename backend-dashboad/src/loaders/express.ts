@@ -8,6 +8,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import morgan from "morgan";
+import { logRequestUrl } from "../utils/logRequestUrl.js";
 import { randomUUID } from "crypto";
 import { env } from "../config/env.js";
 import { requestTimeout } from "../middleware/timeout.js";
@@ -164,6 +165,7 @@ export function setupExpress(app: Express): void {
   });
 
   // ── Request logging ────────────────────────────────────────────────────────
+  morgan.token<Request>("url", req => logRequestUrl(req.originalUrl || req.url || ""));
   app.use(morgan(env.isDev ? "dev" : "combined"));
 
   // ── Global timeout ─────────────────────────────────────────────────────────

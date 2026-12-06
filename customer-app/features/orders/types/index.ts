@@ -52,6 +52,7 @@ export type Order = {
 };
 
 export type CustomerAddress = {
+  zoneId?: string | null;
   id: string;
   customerId: string;
   label: string;

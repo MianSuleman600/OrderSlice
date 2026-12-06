@@ -1,7 +1,7 @@
 'use client';
 
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   Beef,
   Coffee,
@@ -263,15 +263,25 @@ export default function HomePageClient() {
   const deferredSearch = useDeferredValue(search);
   const shopsRef = useRef<HTMLDivElement>(null);
 
-  const shopQuery = useQuery({
-    queryKey: ['customer-shops-home'],
-    queryFn: () => shopApi.listShops(),
+  const { location, isLocationReady, setShowPrompt } = useLocation();
+  const deliveryFilter = location?.hasPin ? { lat: location.lat, lng: location.lng }
+    : location?.zoneId ? { zoneId: location.zoneId } : {};
+  const unassignedAddress = Boolean(location && !location.hasPin && !location.zoneId);
+  const shopQuery = useInfiniteQuery({
+    queryKey: ['customer-shops-home', deliveryFilter],
+    queryFn: ({ pageParam, signal }) => shopApi.listShopsPage({ offset: pageParam, ...deliveryFilter }, signal),
+    initialPageParam: 0,
+    getNextPageParam: ({ pagination }) => {
+      const nextOffset = pagination.offset + pagination.limit;
+      return nextOffset < pagination.total ? nextOffset : undefined;
+    },
+    enabled: isLocationReady && !unassignedAddress,
     staleTime: 1000 * 60 * 2,
   });
 
   const shops = useMemo<ShopCardData[]>(
-    () => shopQuery.data ?? [],
-    [shopQuery.data],
+    () => unassignedAddress ? [] : shopQuery.data?.pages.flatMap(page => page.shops) ?? [],
+    [shopQuery.data, unassignedAddress],
   );
 
   const cuisineFilters = useMemo<CuisineFilter[]>(() => {
@@ -313,8 +323,8 @@ export default function HomePageClient() {
     [filtered],
   );
 
-  const isLoading = shopQuery.isLoading;
-  const isError = shopQuery.isError;
+  const isLoading = !isLocationReady || shopQuery.isLoading;
+  const isError = !unassignedAddress && shopQuery.isError && !shopQuery.data;
   const isFiltering = activeCuisine !== 'all' || !!deferredSearch;
 
   const clearFilters = () => {
@@ -400,6 +410,19 @@ export default function HomePageClient() {
               </motion.div>
             )}
           </AnimatePresence>
+          )}
+          {!isLoading && !isError && location && shops.length === 0 && (
+            <div className="text-center">
+              <p className="text-sm">{unassignedAddress ? 'Add a delivery area or map pin to this saved address.' : 'Is ilaqe mein abhi koi restaurant nahi'}</p>
+              <button type="button" onClick={() => setShowPrompt(true)} className="mt-2 rounded-full border border-border px-4 py-2 font-semibold">Change delivery location</button>
+            </div>
+          )}
+          {!unassignedAddress && shopQuery.hasNextPage && (
+            <div className="text-center">
+              <button type="button" disabled={shopQuery.isFetchingNextPage} onClick={() => void shopQuery.fetchNextPage()} className="rounded-full border border-border px-5 py-2 font-semibold">
+                {shopQuery.isFetchingNextPage ? 'Loading…' : shopQuery.isFetchNextPageError ? 'Retry loading restaurants' : 'Load more restaurants'}
+              </button>
+            </div>
           )}
         </div>
       </main>

@@ -10,8 +10,15 @@ import { cacheResponse } from "../../middleware/responseCache.js";
 
 const router = Router();
 
-// List all active shops (discovery feed) — cached 30 s
-router.get("/shops", cacheResponse(30), asyncHandler(ctrl.listShops));
+// Coordinate searches can include a private delivery pin.
+const cachePublicShopList = cacheResponse(30);
+router.get("/shops", (req, res, next) => {
+  if (req.query.lat !== undefined || req.query.lng !== undefined) {
+    res.set("Cache-Control", "private, no-store");
+    return next();
+  }
+  return cachePublicShopList(req, res, next);
+}, asyncHandler(ctrl.listShops));
 
 // Get shop detail by slug — cached 60 s (profile changes rarely)
 router.get("/shops/:slug", cacheResponse(60), asyncHandler(ctrl.getShopBySlug));

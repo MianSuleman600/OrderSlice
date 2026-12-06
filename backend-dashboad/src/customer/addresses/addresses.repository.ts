@@ -3,6 +3,7 @@
 // Data-access layer for customer addresses.
 
 import { prisma } from "../../config/prisma.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
 
 export const CustomerAddressRepository = {
   async findMany(customerId: string) {
@@ -19,27 +20,9 @@ export const CustomerAddressRepository = {
     });
   },
 
-  async create(data: {
-    customerId: string;
-    label: string;
-    addressLine1: string;
-    addressLine2?: string | null;
-    city: string;
-    latitude?: number | null;
-    longitude?: number | null;
-    isDefault?: boolean;
-  }) {
+  async create(data: Prisma.CustomerAddressUncheckedCreateInput) {
     return prisma.customerAddress.create({
-      data: {
-        customerId:   data.customerId,
-        label:        data.label,
-        addressLine1: data.addressLine1,
-        addressLine2: data.addressLine2 ?? null,
-        city:         data.city,
-        latitude:     data.latitude ?? null,
-        longitude:    data.longitude ?? null,
-        isDefault:    data.isDefault ?? false,
-      },
+      data,
     });
   },
 
@@ -49,9 +32,9 @@ export const CustomerAddressRepository = {
     });
   },
 
-  async update(addressId: string, data: Record<string, unknown>) {
+  async update(customerId: string, addressId: string, data: Prisma.CustomerAddressUncheckedUpdateInput) {
     return prisma.customerAddress.update({
-      where: { id: addressId },
+      where: { id: addressId, customerId },
       data,
     });
   },
