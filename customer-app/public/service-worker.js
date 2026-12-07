@@ -3,7 +3,7 @@ importScripts('/pwa-config.js');
 
 const config = self.ORDER_SLICE_PWA;
 const STATIC_CACHE = 'static-v' + config.buildId;
-const PUBLIC_CACHE = 'public-v' + config.buildId;
+const PUBLIC_CACHE = 'public-v2-' + config.buildId;
 const MEDIA_CACHE = 'media-v1';
 const MEDIA_LIMIT = 300;
 const MEDIA_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
@@ -130,7 +130,7 @@ self.addEventListener('fetch', event => {
     if (url.pathname.startsWith('/api/')) {
       const hasDeliveryPin = url.searchParams.has('lat') || url.searchParams.has('lng');
       if (isPublicShopApi(url.pathname) && !hasDeliveryPin && !request.headers.has('authorization')) {
-        event.respondWith(publicNetworkFirst(event));
+        event.respondWith(publicNetworkFirst(event, new Request(request, { credentials: 'omit' })));
       }
     } else if (request.mode === 'navigate') {
       if (isPublicPage(url.pathname)) event.respondWith(publicNetworkFirst(event));
@@ -149,7 +149,7 @@ async function openCache(name) {
 }
 
 function cacheable(response) {
-  return response.status === 200 && response.type !== 'opaque' && !response.redirected;
+  return !/\b(private|no-store)\b/i.test(response.headers.get('cache-control') || '') && response.status === 200 && response.type !== 'opaque' && !response.redirected;
 }
 
 function cacheInBackground(event, cache, response) {
@@ -158,12 +158,16 @@ function cacheInBackground(event, cache, response) {
   }
 }
 
-async function publicNetworkFirst(event) {
+async function publicNetworkFirst(event, request = event.request) {
   const cache = await openCache(PUBLIC_CACHE);
   try {
-    const response = await fetch(event.request);
+    const response = await fetch(request);
+    if (/\b(private|no-store)\b/i.test(response.headers.get('cache-control') || '')) {
+      if (cache) await cache.delete(request).catch(() => {});
+      return response;
+    }
     const type = response.headers.get('content-type') || '';
-    if (event.request.mode === 'navigate' ? type.startsWith('text/html') : type.includes('application/json')) {
+    if (request.credentials === 'omit' && (event.request.mode === 'navigate' ? type.startsWith('text/html') : type.includes('application/json'))) {
       cacheInBackground(event, cache, response);
     }
     return response;
