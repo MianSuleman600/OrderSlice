@@ -76,7 +76,7 @@ class AdminReportsService {
         "shopId,shopName,status,ownerName,ownerEmail,createdAt",
         ...shops.map((shop) => [
           shop.id, csvValue(shop.profile?.shopName ?? "Unnamed shop"), shop.status,
-          csvValue(shop.owner.fullName ?? "Unknown owner"), shop.owner.user.email,
+          csvValue(shop.owner.fullName ?? "Unknown owner"), csvValue(shop.owner.user.email ?? ''),
           shop.createdAt.toISOString(),
         ].join(",")),
       ].join("\n");
@@ -88,7 +88,7 @@ class AdminReportsService {
         "leadId,name,shopName,phone,email,status,createdAt",
         ...leads.map((lead) => [
           lead.id, csvValue(lead.name), csvValue(lead.shopName), csvValue(lead.phone),
-          lead.email, lead.status, lead.createdAt.toISOString(),
+          csvValue(lead.email ?? ''), lead.status, lead.createdAt.toISOString(),
         ].join(",")),
       ].join("\n");
     }
