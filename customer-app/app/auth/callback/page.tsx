@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { loginReturnPath } from '@/lib/loginReturnPath';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/lib/apiClient';
@@ -28,16 +29,7 @@ export default function AuthCallbackPage() {
 
     const completeLogin = async () => {
       const params = new URLSearchParams(window.location.search);
-      const rawNext = params.get('next') || '/';
-      let next = '/';
-      if (rawNext.startsWith('/') && !rawNext.startsWith('//')) {
-        try {
-          const target = new URL(rawNext, window.location.origin);
-          if (target.origin === window.location.origin && !target.pathname.startsWith('//')) {
-            next = target.pathname + target.search + target.hash;
-          }
-        } catch { /* Invalid return path. Use the home page. */ }
-      }
+      const next = loginReturnPath(params.get('next'), window.location.origin);
 
       const hash = window.location.hash.startsWith('#')
         ? window.location.hash.substring(1)
@@ -87,7 +79,7 @@ export default function AuthCallbackPage() {
         });
         if (cancelled) return;
         await queryClient.invalidateQueries({ queryKey: ['auth-user'] });
-        router.replace(next);
+        router.replace(loginReturnPath(next, window.location.origin));
       } catch (err: unknown) {
         if (cancelled) return;
         const apiMessage =

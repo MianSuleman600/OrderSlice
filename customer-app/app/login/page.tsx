@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { loginReturnPath } from '@/lib/loginReturnPath';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthModal } from '@/src/providers/AuthModalProvider';
@@ -23,7 +24,7 @@ export default function LoginPage() {
     // success and dismiss, so we check the auth-user cache before redirecting.
     showAuthModal('login').then(() => {
       if (queryClient.getQueryData(['auth-user'])) {
-        router.replace(next);
+        router.replace(loginReturnPath(next, window.location.origin));
       } else {
         router.replace('/');
       }

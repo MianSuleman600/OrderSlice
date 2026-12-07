@@ -1,6 +1,7 @@
 // features/auth/hooks/useAuth.ts
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { loginReturnPath } from '@/lib/loginReturnPath';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { authApi } from '../api/authApi';
@@ -35,7 +36,7 @@ export function useAuth() {
         const params = new URLSearchParams(window.location.search);
         const next = params.get('next');
         if (next) {
-          router.push(decodeURIComponent(next));
+          router.push(loginReturnPath(next, window.location.origin));
           return;
         }
       }
@@ -81,7 +82,7 @@ export function useAuth() {
   });
 
   const logoutMutation = useMutation({
-    mutationFn: (scope: 'local' | 'global' = 'local') => authApi.logout(scope),
+    mutationFn: (scope: 'local' | 'global' = 'global') => authApi.logout(scope),
     onSuccess: () => {
       queryClient.clear();
       toast.success('Logged out successfully.');

@@ -326,7 +326,7 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
                 <button
                   type="button"
                   onClick={() => {
-                    logout('local');
+                    logout('global');
                     onClose();
                   }}
                   className="flex w-full items-center justify-center gap-2 rounded-[14px] bg-destructive/10 py-3.5 text-[14px] font-bold text-destructive"

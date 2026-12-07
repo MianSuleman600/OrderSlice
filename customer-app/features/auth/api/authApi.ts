@@ -83,7 +83,7 @@ export const authApi = {
     }
   },
 
-  logout: async (scope: 'local' | 'global' = 'local'): Promise<void> => {
+  logout: async (scope: 'local' | 'global' = 'global'): Promise<void> => {
     try {
       await apiClient.post(`/auth/logout?scope=${scope}`);
     } catch (error) {

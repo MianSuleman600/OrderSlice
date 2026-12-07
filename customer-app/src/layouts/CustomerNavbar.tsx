@@ -707,7 +707,7 @@ export default function CustomerNavbar({ showShopSearch = true }: { showShopSear
                     <UserMenu
                       key="user-dd"
                       user={user}
-                      onLogout={() => logout('local')}
+                      onLogout={() => logout('global')}
                       isLoggingOut={isLoggingOut}
                       onClose={() => setUserOpen(false)}
                     />
