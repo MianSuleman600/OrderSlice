@@ -12,6 +12,8 @@ import type {
   VerifyOtpPayload,
   ForgotPasswordPayload,
   ResetPasswordPayload,
+  ChangePasswordPayload,
+  DeleteAccountPayload,
 } from '../types';
 
 export function useAuth() {
@@ -114,6 +116,42 @@ export function useAuth() {
     },
   });
 
+  const changePasswordMutation = useMutation({
+    mutationFn: (data: ChangePasswordPayload) => authApi.changePassword(data),
+    onSuccess: (message) => {
+      // The API revoked every session and cleared this device's cookies.
+      queryClient.clear();
+      toast.success(message || 'Password updated. Please sign in again.');
+      router.replace('/login');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Could not update password.');
+    },
+  });
+
+  const setPasswordMutation = useMutation({
+    mutationFn: () => authApi.setPassword(),
+    onSuccess: (message) => {
+      toast.success(message || "We've emailed you a link to set your password.");
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Could not send the password setup email.');
+    },
+  });
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: (data: DeleteAccountPayload) => authApi.deleteAccount(data),
+    onSuccess: () => {
+      queryClient.setQueryData(['auth-user'], null);
+      queryClient.clear();
+      toast.success('Your account has been deleted.');
+      router.replace('/');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Could not delete your account.');
+    },
+  });
+
   return {
     login: loginMutation.mutate,
     loginAsync: loginMutation.mutateAsync,
@@ -123,8 +161,15 @@ export function useAuth() {
     verifyOtpAsync: verifyOtpMutation.mutateAsync,
     resendVerification: resendMutation.mutate,
     logout: logoutMutation.mutate,
+    logoutAsync: logoutMutation.mutateAsync,
     forgotPassword: forgotPasswordMutation.mutate,
     resetPassword: resetPasswordMutation.mutate,
+    changePassword: changePasswordMutation.mutate,
+    changePasswordAsync: changePasswordMutation.mutateAsync,
+    setPassword: setPasswordMutation.mutate,
+    setPasswordAsync: setPasswordMutation.mutateAsync,
+    deleteAccount: deleteAccountMutation.mutate,
+    deleteAccountAsync: deleteAccountMutation.mutateAsync,
 
     isLoggingIn: loginMutation.isPending,
     isRegistering: registerMutation.isPending,
@@ -132,11 +177,17 @@ export function useAuth() {
     isResending: resendMutation.isPending,
     isLoggingOut: logoutMutation.isPending,
     isResettingPassword: resetPasswordMutation.isPending,
+    isChangingPassword: changePasswordMutation.isPending,
+    isSettingPassword: setPasswordMutation.isPending,
+    isDeletingAccount: deleteAccountMutation.isPending,
 
     loginError: loginMutation.error,
     registerError: registerMutation.error,
     verifyError: verifyOtpMutation.error,
     resetError: resetPasswordMutation.error,
     forgotPasswordError: forgotPasswordMutation.error,
+    changePasswordError: changePasswordMutation.error,
+    setPasswordError: setPasswordMutation.error,
+    deleteAccountError: deleteAccountMutation.error,
   };
 }

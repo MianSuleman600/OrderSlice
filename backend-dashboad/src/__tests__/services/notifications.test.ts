@@ -5,6 +5,11 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const { createManyAndReturn, emitNewNotification } = vi.hoisted(() => ({
+  createManyAndReturn: vi.fn(), emitNewNotification: vi.fn(),
+}));
+vi.mock("../../core/realtime/notificationEmitter.js", () => ({ emitNewNotification }));
+
 // ── Mock all dependencies before any import ─────────────────────────────────
 
 vi.mock("../../customer/notifications/notifications.repository.js", () => ({
@@ -34,10 +39,13 @@ vi.mock("../../config/prisma.js", () => ({
     notification: {
       create:     vi.fn().mockResolvedValue({ id: "notif-1" }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createManyAndReturn,
     },
     customer:  { findMany: vi.fn().mockResolvedValue([]) },
     savedShop: { findMany: vi.fn().mockResolvedValue([]) },
     profile:   { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: async (run: (tx: { notification: { createManyAndReturn: typeof createManyAndReturn } }) => unknown) =>
+      run({ notification: { createManyAndReturn } }),
   },
 }));
 
@@ -66,6 +74,14 @@ beforeEach(() => {
 // ── getNotifications ──────────────────────────────────────────────────────────
 
 describe("getNotifications", () => {
+  it("paginates unread results against the unread total", async () => {
+    repo.findMany.mockResolvedValue([]);
+    repo.countUnread.mockResolvedValue(42);
+    const result = await notificationsService.getNotifications(CUSTOMER_ID, { limit: 30, offset: 30, unread: true });
+    expect(repo.findMany).toHaveBeenCalledWith(CUSTOMER_ID, 30, 30, true);
+    expect(repo.countAll).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ total: 42, unreadCount: 42 });
+  });
   it("returns mapped notifications with total and unreadCount", async () => {
     const raw = [
       {
@@ -140,6 +156,29 @@ describe("getNotifications", () => {
   });
 });
 
+describe("live promotion IDs", () => {
+  const first = { id: "saved-id-1", customerId: CUSTOMER_ID, createdAt: new Date("2026-06-12T10:00:00Z") };
+  const second = { ...first, id: "saved-id-2", customerId: "customer-bbb" };
+
+  it("emits the saved notification ID per customer for shop promotions", async () => {
+    const { prisma } = await import("../../config/prisma.js");
+    vi.mocked(prisma.savedShop.findMany).mockResolvedValueOnce([{ customerId: CUSTOMER_ID }] as never);
+    repo.filterPromoOptIn.mockResolvedValueOnce([CUSTOMER_ID]);
+    createManyAndReturn.mockResolvedValueOnce([first]);
+    await notificationsService.sendToCustomersOfShop(SHOP_ID, "Offer", "New deal", undefined, "/");
+    expect(emitNewNotification).toHaveBeenCalledWith(null, CUSTOMER_ID, expect.objectContaining({ id: first.id, createdAt: first.createdAt.toISOString() }));
+  });
+
+  it("emits the matching database ID even if inserted rows come back in a different order", async () => {
+    const { prisma } = await import("../../config/prisma.js");
+    vi.mocked(prisma.customer.findMany).mockResolvedValueOnce([{ id: first.customerId }, { id: second.customerId }] as never);
+    createManyAndReturn.mockResolvedValueOnce([second, first]);
+    await notificationsService.broadcastToAllCustomers("Offer", "New deal");
+    expect(emitNewNotification).toHaveBeenCalledWith(null, first.customerId, expect.objectContaining({ id: first.id }));
+    expect(emitNewNotification).toHaveBeenCalledWith(null, second.customerId, expect.objectContaining({ id: second.id }));
+  });
+});
+
 // ── getUnreadCount — bell icon ────────────────────────────────────────────────
 
 describe("getUnreadCount (bell icon)", () => {
@@ -170,7 +209,7 @@ describe("markAsRead", () => {
     const result = await notificationsService.markAsRead(CUSTOMER_ID, NOTIF_ID);
 
     expect(result).toBe(true);
-    expect(repo.markAsRead).toHaveBeenCalledWith(NOTIF_ID);
+    expect(repo.markAsRead).toHaveBeenCalledWith(CUSTOMER_ID, NOTIF_ID);
   });
 
   it("returns true without calling markAsRead when already read (idempotent)", async () => {

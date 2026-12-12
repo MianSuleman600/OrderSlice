@@ -84,13 +84,14 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
 
   const slug = profile.slug || profile.shopName.toLowerCase().replace(/\s+/g, '-');
   const metrics = getShopDeliveryMetrics(location, shop);
-  const deliveryLabel =
-    metrics.deliveryFee === 0
-      ? 'Free'
-      : metrics.deliveryFee != null
-        ? formatCurrency(metrics.deliveryFee)
-        : 'Free';
-  const prepTime = `${metrics.etaMinutes} min`;
+  const canShowFee = Boolean(location?.zoneId || metrics.distanceKm !== null) && metrics.withinRadius;
+  const deliveryLabel = canShowFee && metrics.deliveryFee !== null
+    ? metrics.deliveryFee === 0 ? 'Free delivery' : formatCurrency(metrics.deliveryFee)
+    : null;
+  const prepMinutes = shop.settings?.avgPrepTimeMins;
+  const timeLabel = metrics.distanceKm !== null && metrics.withinRadius
+    ? `${metrics.etaMinutes} min delivery`
+    : prepMinutes != null && prepMinutes > 0 ? `${prepMinutes} min prep` : null;
   const isFeatured = profile.avgRating >= 4.7 && profile.totalReviews >= 20;
 
   const { data: savedShops } = useQuery({
@@ -234,15 +235,15 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
               <span>{profile.avgRating > 0 ? profile.avgRating.toFixed(1) : 'New'}</span>
             </span>
 
-            <span className="inline-flex items-center gap-1.5 font-normal">
+            {deliveryLabel && <span className="inline-flex items-center gap-1.5 font-normal">
               <UiIcon name="car" className="h-[18px] w-[18px] text-[#FF7622]" />
               <span>{deliveryLabel}</span>
-            </span>
+            </span>}
 
-            <span className="inline-flex items-center gap-1.5 font-normal">
+            {timeLabel && <span className="inline-flex items-center gap-1.5 font-normal">
               <UiIcon name="watch" className="h-[18px] w-[18px] text-[#FF7622]" />
-              <span>{prepTime}</span>
-            </span>
+              <span>{timeLabel}</span>
+            </span>}
           </div>
         </div>
       </Link>

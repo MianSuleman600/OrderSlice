@@ -1,7 +1,6 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { useAddresses } from '@/features/profile/hooks/useAddresses';
 import type { CustomerAddress } from '@/features/orders/types';
@@ -22,7 +21,6 @@ export type LocationState = {
 
 type Selection = { addressId: string; userId: string } | { zoneId: string } | { lat: number; lng: number };
 type Point = { lat: number; lng: number };
-type Detection = { point: Point; manual: boolean };
 const STORAGE_KEY = 'orderslice-delivery-selection-v1';
 const LOCATION_TIMEOUT_MS = 10_000;
 const LOCATION_WAIT_MS = 15_000;
@@ -72,20 +70,16 @@ function nearestLaunchZone(zones: DeliveryZone[], point: Point): DeliveryZone | 
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
   const { user, isLoading: authLoading } = useCustomer();
   const addresses = useAddresses(Boolean(user));
   const zones = useDeliveryZones();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [prompt, setShowPrompt] = useState(false);
-  const [promptDismissed, setPromptDismissed] = useState(false);
-  const [detection, setDetection] = useState<Detection | null>(null);
+  const [detectedPoint, setDetectedPoint] = useState<Point | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState('');
-  const autoDetectionStarted = useRef(false);
   const locationRequest = useRef<(() => boolean) | null>(null);
-  const manualDetectionStarted = useRef(false);
 
   useEffect(() => {
     // Browser storage is only available after hydration.
@@ -97,9 +91,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const closePrompt = useCallback(() => {
     locationRequest.current?.();
     setLocating(false);
-    setDetection(null);
+    setDetectedPoint(null);
     setLocationMessage('');
-    setPromptDismissed(true);
     setShowPrompt(false);
   }, []);
 
@@ -124,10 +117,11 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const selectedAddress = explicitAddress ?? ((!selection || 'addressId' in selection)
     ? addresses.data?.find(address => address.isDefault) ?? addresses.data?.[0]
     : null) ?? null;
-  const zoneId = selectedAddress
+  const requestedZoneId = selectedAddress
     ? selectedAddress.zoneId ?? findZoneByExactName(zones.data ?? [], selectedAddress.city)?.id ?? null
     : selection && 'zoneId' in selection ? selection.zoneId : null;
-  const zonePath = zoneId ? findZonePath(zones.data ?? [], zoneId) : [];
+  const zonePath = requestedZoneId ? findZonePath(zones.data ?? [], requestedZoneId) : [];
+  const zoneId = zones.isSuccess && !zonePath.length ? null : requestedZoneId;
   const zone = zonePath.at(-1);
   const town = zonePath.find(item => item.level === 'TOWN') ?? zone;
   const point = selectedAddress
@@ -152,24 +146,21 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     };
   }
 
-  const requestSuggestion = useCallback((manual: boolean) => {
-    if (manual) manualDetectionStarted.current = true;
-    if (!manual && manualDetectionStarted.current) return;
-
+  const requestSuggestion = useCallback(() => {
     locationRequest.current?.();
     setLocating(false);
-    setDetection(null);
+    setDetectedPoint(null);
     setLocationMessage('');
     if (!window.isSecureContext) {
-      if (manual) setLocationMessage('Current location requires HTTPS. Open the secure site or choose a delivery area if available.');
+      setLocationMessage('Current location requires HTTPS. Open the secure site or choose a delivery area if available.');
       return;
     }
     if (!navigator.geolocation) {
-      if (manual) setLocationMessage('Location is unavailable in this browser. Choose a delivery area if available.');
+      setLocationMessage('Location is unavailable in this browser. Choose a delivery area if available.');
       return;
     }
 
-    setLocating(manual);
+    setLocating(true);
     const finish = () => {
       if (locationRequest.current !== finish) return false;
       window.clearTimeout(timer);
@@ -179,7 +170,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     const fail = (message: string) => {
       if (!finish()) return;
       setLocating(false);
-      if (manual) setLocationMessage(message);
+      setLocationMessage(message);
     };
     // The browser's acquisition timeout starts after the permission prompt.
     const timer = window.setTimeout(() => fail(LOCATION_TIMEOUT_MESSAGE), LOCATION_WAIT_MS);
@@ -189,7 +180,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       navigator.geolocation.getCurrentPosition(
         ({ coords }) => {
           if (!finish()) return;
-          setDetection({ point: { lat: coords.latitude, lng: coords.longitude }, manual });
+          setDetectedPoint({ lat: coords.latitude, lng: coords.longitude });
           setLocating(false);
         },
         ({ code }) => {
@@ -205,30 +196,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const ready = hydrated && !authLoading && (!user || !addresses.isPending);
-  const firstPrompt = pathname === '/' && ready && !location && !promptDismissed;
-  useEffect(() => {
-    if (!firstPrompt || autoDetectionStarted.current || !zones.data?.length || !window.isSecureContext) return;
-    let current = true;
-    void navigator.permissions?.query({ name: 'geolocation' }).then(permission => {
-      if (current && permission.state === 'granted') {
-        autoDetectionStarted.current = true;
-        requestSuggestion(false);
-      }
-    }).catch(() => {});
-    return () => { current = false; };
-  }, [firstPrompt, zones.data, requestSuggestion]);
-
-  const detectedZone = detection ? nearestLaunchZone(zones.data ?? [], detection.point) : null;
-  const suggestion = detection && (detection.manual || detectedZone)
-    ? { point: detection.point, zone: detectedZone }
+  const suggestion = detectedPoint
+    ? { point: detectedPoint, zone: nearestLaunchZone(zones.data ?? [], detectedPoint) }
     : null;
 
   return <LocationContext.Provider value={{ location, selectedAddress, selectAddress, isLocationReady: ready, setShowPrompt }}>
     {children}
     <LocationSheet
-      open={prompt || firstPrompt}
+      open={prompt}
       onClose={closePrompt}
-      currentZoneId={zoneId}
+    currentZoneId={location?.zoneId ?? null}
       selectedAddressId={selectedAddress?.id}
       addresses={addresses.data ?? []}
       zones={zones.data ?? []}
@@ -238,7 +215,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       locating={locating}
       locationMessage={locationMessage}
       suggestion={suggestion}
-      onDetect={() => requestSuggestion(true)}
+      onDetect={requestSuggestion}
       onConfirmPin={(pin) => setDelivery(pin)}
       onSelectZone={(newZone) => setDelivery({ zoneId: newZone.id })}
       onSelectAddress={selectAddress}

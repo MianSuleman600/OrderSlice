@@ -15,7 +15,7 @@ import { useAuth } from '@/features/auth/hooks/useAuth';
 import toast from 'react-hot-toast';
 import { registerAuthModalHandler, unregisterAuthModalHandler, setAuthModalOpen } from '@/lib/authModalService';
 import SocialLoginButtons from '@/src/components/SocialLoginButtons';
-import { GuestCheckoutForm } from '@/src/components/GuestCheckoutForm';
+import { PASSWORD_HINT, validatePassword } from '@/src/lib/passwordPolicy';
 import { cn } from '@/lib/utils';
 
 type AuthView = 'login' | 'register' | 'forgot-password' | 'verify-otp';
@@ -359,7 +359,6 @@ function LoginForm({
     </form>
 
       <SocialLoginButtons onSuccess={onSuccess} />
-      <GuestCheckoutForm onSuccess={onSuccess} />
 
       <div className="flex flex-col items-center gap-2 pt-1">
         <button
@@ -400,8 +399,8 @@ function RegisterForm({
           ? 'Name must be at least 2 characters'
           : field === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
           ? 'Please enter a valid email address'
-          : field === 'password' && value && value.length < 6
-          ? 'Password must be at least 6 characters'
+          : field === 'password' && value
+          ? (validatePassword(value) ?? undefined)
           : undefined,
     }));
   };
@@ -414,7 +413,10 @@ function RegisterForm({
     if (!email.trim()) errors.email = 'Email is required';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Please enter a valid email address';
     if (!password) errors.password = 'Password is required';
-    else if (password.length < 6) errors.password = 'Password must be at least 6 characters';
+    else {
+      const policyError = validatePassword(password);
+      if (policyError) errors.password = policyError;
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -501,10 +503,10 @@ function RegisterForm({
             value={password}
             onChange={(e) => { setPassword(e.target.value); validateField('password', e.target.value); }}
             onBlur={(e) => validateField('password', e.target.value)}
-            placeholder="Min 6 characters"
+            placeholder="Min 8 characters"
             autoComplete="new-password"
             required
-            minLength={6}
+            minLength={8}
             aria-invalid={!!fieldErrors.password}
             aria-describedby={fieldErrors.password ? 'reg-password-error' : undefined}
             className={`w-full rounded-xl border bg-background py-3 pl-10 pr-12 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 transition-all ${fieldErrors.password ? 'border-destructive focus:border-destructive focus:ring-destructive/20' : 'border-border/50 focus:border-primary focus:ring-primary/20'}`}
@@ -521,11 +523,14 @@ function RegisterForm({
         {fieldErrors.password && (
           <p id="reg-password-error" role="alert" className="text-xs font-medium text-destructive mt-1">{fieldErrors.password}</p>
         )}
+        {!fieldErrors.password && (
+          <p className="text-[11px] leading-relaxed text-muted-foreground mt-1">{PASSWORD_HINT}</p>
+        )}
       </div>
 
       <button
         type="submit"
-        disabled={isLoading || !fullName.trim() || !email.trim() || password.length < 6}
+        disabled={isLoading || !fullName.trim() || !email.trim() || !password}
         className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3.5 text-[14px] font-bold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isLoading ? 'Creating account...' : 'Create Account'}

@@ -205,7 +205,7 @@ export type DealData = {
 };
 
 export const shopApi = {
-  listShopsPage: async (params: { offset: number; zoneId?: string; lat?: number; lng?: number }, signal?: AbortSignal) => {
+  listShopsPage: async (params: { offset: number; search?: string; zoneId?: string; lat?: number; lng?: number }, signal?: AbortSignal) => {
     const { data } = await apiClient.get<{ data: {
       shops: ShopListItem[];
       pagination: { limit: number; offset: number; total: number };

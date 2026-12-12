@@ -18,7 +18,9 @@ export const CustomerShopsRepository = {
       ...(ids && { id: { in: ids } }),
     } as Prisma.ShopWhereInput;
 
-    return prisma.$transaction([
+    // These independent reads don't need a transaction (or its extra pooler
+    // round trips). Pagination totals can change as shops are updated anyway.
+    return Promise.all([
       prisma.shop.findMany({
         where,
         select: {

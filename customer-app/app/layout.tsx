@@ -64,7 +64,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `
+            __html: process.env.NODE_ENV === 'development' ? `
+              if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.getRegistration('/').then(function(reg) {
+                  if (!reg || reg.active?.scriptURL !== new URL('/service-worker.js', location.origin).href) return;
+                  return reg.update();
+                }).catch(console.warn);
+              }
+            ` : `
               if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.register('/service-worker.js').then(function(reg) {
                   console.log('SW registered', reg.scope);

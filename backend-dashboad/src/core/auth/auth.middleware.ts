@@ -289,6 +289,10 @@ export async function requireVerifiedCustomer(
       return next(new AppError("Customer record not found", 404));
     }
 
+    if (customer.status === "pending_deletion" || customer.status === "deleted") {
+      return next(new AppError("This account has been deleted", 401));
+    }
+
     if (customer.status === "banned") {
       return next(
         new AppError("Your account has been suspended — please contact support", 403),

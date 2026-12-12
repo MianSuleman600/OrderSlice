@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizePakistaniMobile } from "../addresses/deliveryAddress.js";
 
 const OrderType = z.enum(["delivery", "takeaway", "dine_in", "online"]);
 const PaymentType = z.enum(["cash", "online", "jazzcash", "easypaisa"]);
@@ -14,7 +15,14 @@ export const placeOrderSchema = z
     idempotencyKey:  z.string().uuid().optional(),
     checkoutUserId:  z.string().uuid().optional(),
     customerMobile:  z.string().max(20).optional(),
-    checkoutPhone:   z.string().trim().max(30).optional(),
+    checkoutPhone:   z
+      .string()
+      .trim()
+      .max(30)
+      .refine((value) => value === "" || normalizePakistaniMobile(value) !== null, {
+        message: "Enter a mobile number in 03XXXXXXXXX format",
+      })
+      .optional(),
     // Loyalty points the customer wants to redeem at checkout (optional). The
     // backend caps the actual points used to what the order total can absorb.
     redeemPoints:    z.number().int().positive().optional(),
@@ -51,3 +59,8 @@ export const getOrdersQuerySchema = z.object({
 export const orderParamsSchema = z.object({
   orderId: z.string().uuid("orderId must be a valid UUID"),
 });
+
+export const reorderSchema = z.discriminatedUnion("fulfillment", [
+  z.object({ fulfillment: z.literal("delivery"), addressId: z.uuid() }),
+  z.object({ fulfillment: z.literal("takeaway") }),
+]);

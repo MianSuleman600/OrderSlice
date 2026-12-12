@@ -27,6 +27,8 @@ export interface AuthUser {
   // Customer-only
   customerId?: string;
   isGuest?: boolean;
+  /** False for OAuth-only accounts (e.g. Google) with no password. */
+  hasPassword?: boolean;
   avatarUrl?:  string | null;
   avatarAssetId?: string | null;
   avatar?: ReturnType<typeof describeImage>;

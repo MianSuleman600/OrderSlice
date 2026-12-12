@@ -29,6 +29,5 @@ export function connectSocket(token?: string) {
 export function disconnectSocket() {
   if (socket) {
     socket.disconnect();
-    socket = null;
   }
 }

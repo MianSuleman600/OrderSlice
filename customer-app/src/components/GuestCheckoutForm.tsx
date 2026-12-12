@@ -3,6 +3,11 @@
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/features/auth/api/authApi';
+import {
+  isValidPakistaniMobile,
+  normalizePakistaniMobileInput,
+  toLocalPakistaniMobile,
+} from '@/src/lib/phone';
 
 export function GuestCheckoutForm({ onSuccess }: { onSuccess: () => void }) {
   const queryClient = useQueryClient();
@@ -15,10 +20,15 @@ export function GuestCheckoutForm({ onSuccess }: { onSuccess: () => void }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    const localPhone = toLocalPakistaniMobile(phone);
+    if (!isValidPakistaniMobile(localPhone)) {
+      setError('Enter an 11-digit mobile number in 03XXXXXXXXX format.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      const user = await authApi.guestCheckout({ fullName, phone });
+      const user = await authApi.guestCheckout({ fullName, phone: localPhone });
       await queryClient.cancelQueries({ queryKey: ['auth-user'] });
       queryClient.setQueryData(['auth-user'], user);
       onSuccess();
@@ -41,8 +51,10 @@ export function GuestCheckoutForm({ onSuccess }: { onSuccess: () => void }) {
         value={fullName} onChange={event => setFullName(event.target.value)} />
     </label>
     <label className="grid gap-1 text-sm">Pakistani mobile number
-      <input className="min-h-10 rounded-lg border border-border bg-background px-3" type="tel" autoComplete="tel"
-        placeholder="03XXXXXXXXX" required maxLength={30} value={phone} onChange={event => setPhone(event.target.value)} />
+      <input className="min-h-10 rounded-lg border border-border bg-background px-3" type="tel" inputMode="numeric"
+        autoComplete="tel" placeholder="03XXXXXXXXX" required maxLength={11} pattern="03[0-9]{9}"
+        aria-invalid={phone.length > 0 && !isValidPakistaniMobile(phone)}
+        value={phone} onChange={event => setPhone(normalizePakistaniMobileInput(event.target.value))} />
     </label>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <button type="submit" disabled={busy} className="w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">

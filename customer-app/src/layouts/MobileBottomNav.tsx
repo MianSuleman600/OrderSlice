@@ -38,7 +38,7 @@ function NavTab({
   badge?: number;
 }) {
   return (
-    <Link href={href} className="group relative flex flex-col items-center gap-1 px-1.5" aria-label={label}>
+    <Link href={href} className="group relative flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 px-1.5" aria-label={label} aria-current={isActive ? 'page' : undefined}>
       <motion.div
         whileTap={{ scale: 0.88 }}
         animate={isActive ? { y: -1.5 } : { y: 0 }}
@@ -113,7 +113,7 @@ export default function MobileBottomNav() {
   if (HIDDEN_PATHS.some((p) => pathname.startsWith(p))) return null;
 
   function isActive(href: string) {
-    return href === '/' ? pathname === '/' : pathname.startsWith(href);
+    return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
   }
 
   return (
@@ -121,6 +121,7 @@ export default function MobileBottomNav() {
       <div className="h-24 lg:hidden" aria-hidden />
 
       <nav
+        aria-label="Mobile navigation"
         className="fixed bottom-3.5 left-0 right-0 z-50 px-4 lg:hidden print:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -143,6 +144,7 @@ export default function MobileBottomNav() {
           {/* Center floating cart FAB */}
           <Link
             href="/cart"
+            aria-current={pathname === '/cart' ? 'page' : undefined}
             className="absolute left-1/2 -top-6 -translate-x-1/2"
             aria-label={cartCount > 0 ? `Cart · ${cartCount} items` : 'Cart'}
           >

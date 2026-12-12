@@ -1,6 +1,19 @@
 import { prisma } from "../../config/prisma.js";
+import { supabaseAdmin } from "../../config/supabaseClient.js";
 import { guestEmailSuffix } from "./guestCustomer.js";
 import { AppError } from "../../utils/AppError.js";
+
+/**
+ * Minimal user shape needed by auth flows: identity, plus the session guards
+ * (`passwordUpdatedAt`) and the customer lifecycle state.
+ */
+export type InternalAccount = {
+  id: string;
+  email: string;
+  role: string;
+  passwordUpdatedAt: Date | null;
+  profile: { customer: { status: string } | null } | null;
+};
 
 /**
  * Find a User by provider identity.
@@ -9,12 +22,109 @@ import { AppError } from "../../utils/AppError.js";
 export async function findUserByIdentity(
   provider: string,
   providerUserId: string,
-): Promise<{ id: string; email: string; role: string } | null> {
+): Promise<InternalAccount | null> {
   const identity = await prisma.userIdentity.findUnique({
     where: { provider_providerUserId: { provider, providerUserId } },
-    include: { user: { select: { id: true, email: true, role: true } } },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          passwordUpdatedAt: true,
+          profile: { select: { customer: { select: { status: true } } } },
+        },
+      },
+    },
   });
   return identity?.user ?? null;
+}
+
+/**
+ * Find the Supabase Auth user linked to an internal user id.
+ *
+ * Resolution order:
+ * 1. UserIdentity(provider="supabase") rows — the authoritative link
+ * 2. Legacy rows where User.id === Supabase UID
+ *
+ * Stale/duplicate identity rows are tolerated: each candidate is checked
+ * against Supabase Auth and the first live account wins.
+ */
+export async function findSupabaseAuthUser(internalUserId: string) {
+  const identities = await prisma.userIdentity.findMany({
+    where:   { userId: internalUserId, provider: "supabase" },
+    orderBy: { createdAt: "desc" },
+    select:  { providerUserId: true },
+  });
+
+  for (const { providerUserId } of identities) {
+    const { data } = await supabaseAdmin.auth.admin.getUserById(providerUserId);
+    if (data?.user) return data.user;
+  }
+
+  const { data: legacy } = await supabaseAdmin.auth.admin.getUserById(internalUserId);
+  return legacy?.user ?? null;
+}
+
+/**
+ * Resolve the Supabase Auth UID for an internal user id.
+ *
+ * Throws 409 when the account has no live Supabase Auth record (orphaned
+ * mirror rows) so callers never pass an internal UUID to the admin API.
+ */
+export async function resolveSupabaseUid(internalUserId: string): Promise<string> {
+  const authUser = await findSupabaseAuthUser(internalUserId);
+  if (!authUser) {
+    throw new AppError(
+      "Your sign-in record is missing. Please sign in with Google or contact support.",
+      409,
+    );
+  }
+  return authUser.id;
+}
+
+/**
+ * True when the Supabase account can sign in with an email + password.
+ *
+ * OAuth-only accounts (Google etc.) have no password. The metadata check is
+ * fast but stays false forever for a Google account that later sets a
+ * password through the recovery flow, so callers that need the truth should
+ * use resolveAuthUserHasPassword() below.
+ */
+export function authUserHasPassword(user: {
+  identities?: Array<{ provider: string }> | undefined;
+  app_metadata?: Record<string, unknown> | undefined;
+}): boolean {
+  return (
+    (user.identities ?? []).some((identity) => identity.provider === "email") ||
+    user.app_metadata?.["provider"] === "email"
+  );
+}
+
+/**
+ * Authoritative password check.
+ *
+ * Falls back to `auth.users.encrypted_password` when the identity metadata
+ * says "no password": Supabase keeps the original OAuth provider even after
+ * a password is added, so metadata alone would keep reporting false.
+ */
+export async function resolveAuthUserHasPassword(user: {
+  id: string;
+  identities?: Array<{ provider: string }> | undefined;
+  app_metadata?: Record<string, unknown> | undefined;
+}): Promise<boolean> {
+  if (authUserHasPassword(user)) return true;
+
+  try {
+    const rows = await prisma.$queryRawUnsafe<Array<{ has_password: boolean }>>(
+      "SELECT (encrypted_password IS NOT NULL) AS has_password FROM auth.users WHERE id = $1::uuid",
+      user.id,
+    );
+    return Boolean(rows[0]?.has_password);
+  } catch (error) {
+    console.warn(`[AUTH] password-state lookup failed uid=${user.id}`, error);
+    return false;
+  }
 }
 
 /**
@@ -46,7 +156,7 @@ export async function findOrCreateUser(
   email: string,
   role: "customer" | "owner" | "admin",
   requireVerifiedEmailLink = false,
-): Promise<{ id: string; email: string; role: string; isNew: boolean }> {
+): Promise<InternalAccount & { isNew: boolean }> {
   if (email.trim().toLowerCase().endsWith(guestEmailSuffix)) throw new AppError("Email is reserved", 400);
   // 1. Identity lookup
   const existing = await findUserByIdentity(provider, providerUserId);
@@ -56,7 +166,13 @@ export async function findOrCreateUser(
   if (provider === "supabase") {
     const oldUser = await prisma.user.findUnique({
       where: { id: providerUserId },
-      select: { id: true, email: true, role: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        passwordUpdatedAt: true,
+        profile: { select: { customer: { select: { status: true } } } },
+      },
     });
     if (oldUser) {
       await createIdentity(provider, providerUserId, oldUser.id, email);
@@ -71,7 +187,13 @@ export async function findOrCreateUser(
   if (email) {
     const byEmail = await prisma.user.findUnique({
       where: { email },
-      select: { id: true, email: true, role: true, profile: { select: { customer: { select: { verifiedAt: true } } } } },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        passwordUpdatedAt: true,
+        profile: { select: { customer: { select: { verifiedAt: true, status: true } } } },
+      },
     });
     if (byEmail && byEmail.role === role) {
       if (requireVerifiedEmailLink && !byEmail.profile?.customer?.verifiedAt) {
@@ -92,7 +214,13 @@ export async function findOrCreateUser(
         create: { provider, providerUserId, email: email ?? null },
       },
     },
-    select: { id: true, email: true, role: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      passwordUpdatedAt: true,
+      profile: { select: { customer: { select: { status: true } } } },
+    },
   });
 
   return { ...user, isNew: true };

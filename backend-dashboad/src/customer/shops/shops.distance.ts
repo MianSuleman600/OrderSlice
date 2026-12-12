@@ -32,7 +32,7 @@ export function shopsByDistance(input: {
         AND (abs(radians(${lat})) + r.angle >= pi() / 2 OR
           LEAST(abs(cfg.longitude - ${lng}), 360 - abs(cfg.longitude - ${lng})) <=
           degrees(asin(LEAST(1, sin(r.angle) / NULLIF(cos(radians(${lat})), 0)))) + 0.00000001)
-        ${search ? Prisma.sql`AND (strpos(lower(p."shopName"), lower(${search})) > 0 OR strpos(lower(p.description), lower(${search})) > 0 OR strpos(lower(p.city), lower(${search})) > 0)` : Prisma.empty}
+        ${search ? Prisma.sql`AND (strpos(lower(p."shopName"), lower(${search})) > 0 OR strpos(lower(p.description), lower(${search})) > 0 OR strpos(lower(p.city), lower(${search})) > 0 OR strpos(lower(p."cuisineType"), lower(${search})) > 0)` : Prisma.empty}
         ${cuisineType ? Prisma.sql`AND strpos(lower(p."cuisineType"), lower(${cuisineType})) > 0` : Prisma.empty}
     ), timed AS (
       SELECT *, EXTRACT(HOUR FROM now() AT TIME ZONE timezone) * 60

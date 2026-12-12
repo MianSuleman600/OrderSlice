@@ -1,6 +1,7 @@
 import { matchesSettlement } from "../features/payments/settlement.js";
 import { prisma } from "../config/prisma.js";
 import { runMediaGc } from "../jobs/mediaGc.js";
+import { runAccountDeletionRetry } from "../jobs/accountDeletionRetry.js";
 import { syncInventoryAlertNotifications } from "../features/inventory/inventory.service.js";
 import { emitOrderStatus } from "../core/realtime/orderEmitter.js";
 import { emitNewNotification } from "../core/realtime/notificationEmitter.js";
@@ -738,6 +739,8 @@ type CronTask = { name: string; schedule: string; timezone?: string; handler: ()
 
 const tasks: CronTask[] = [
   { name: "media-gc", schedule: "0 3 * * *", timezone: "Asia/Karachi", handler: runMediaGc },
+  // Finishes deletions interrupted after `pending_deletion` (crash, Supabase error).
+  { name: "finish-pending-account-deletions", schedule: "*/15 * * * *", handler: runAccountDeletionRetry },
   { name: "purge-notifications",            schedule: "0 3 * * *",    handler: purgeOldNotifications },
   { name: "clean-stale-reservations",       schedule: "0 4 * * *",    handler: cleanStaleReservations },
   { name: "expire-old-invites",             schedule: "30 3 * * *",   handler: expireOldInvites },

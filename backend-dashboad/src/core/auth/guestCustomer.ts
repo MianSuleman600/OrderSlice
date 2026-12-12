@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../../config/prisma.js";
 import { normalizePakistaniMobile } from "../../customer/addresses/deliveryAddress.js";
+import { assertPhoneNotBlocked } from "../../customer/orders/phoneBlock.js";
 import { AppError } from "../../utils/AppError.js";
 import type { AuthUser } from "./auth.types.js";
 
@@ -40,6 +41,7 @@ export async function createGuestSession(
 ): Promise<{ token: string; user: AuthUser }> {
   const token = `guest_v1_${randomBytes(32).toString("base64url")}`;
   await provider.verify(phone);
+  await assertPhoneNotBlocked(phone);
   const user = await prisma.user.create({
     data: {
       email: `${randomUUID()}${guestEmailSuffix}`,

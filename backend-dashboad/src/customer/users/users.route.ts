@@ -7,6 +7,8 @@ import { uploadSingleImage } from "../../utils/multer.js";
 import { assertUnchangedImageUrl, legacyImageUrlField, mediaAssetIdField } from "../../features/Upload/media.attach.js";
 import { deleteCustomerAccount, updateCustomerAvatar, updateCustomerProfile } from "./users.service.js";
 import { clearTokenCookies } from "../../core/auth/auth.controller.js";
+import { ACCESS_COOKIE_BY_ROLE } from "../../core/auth/auth.principal.js";
+import { sensitiveIpRateLimit, sensitiveUserRateLimit } from "../../core/auth/auth.rateLimit.js";
 
 const router = Router();
 
@@ -145,11 +147,20 @@ router.post(
   })
 );
 
+const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(72).optional(),
+  confirm:  z.string().min(1).max(20),
+});
+
 router.delete(
   "/account",
+  sensitiveIpRateLimit,
+  sensitiveUserRateLimit,
   asyncHandler(async (req, res) => {
     const userId = req.user!.id;
-    const result = await deleteCustomerAccount(userId, req.user?.customerId);
+    const body = deleteAccountSchema.parse(req.body ?? {});
+    const accessToken = req.cookies?.[ACCESS_COOKIE_BY_ROLE.customer] as string | undefined;
+    const result = await deleteCustomerAccount(userId, req.user?.customerId, body, accessToken);
     clearTokenCookies(res, "customer");
     res.json({ success: true, data: result });
   })

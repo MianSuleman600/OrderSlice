@@ -13,6 +13,7 @@ import reportsRouter from "./reports/reports.route.js";
 import settingsRouter from "./settings/settings.route.js";
 import shopsRouter from "./shops/shops.route.js";
 import supportRouter from "./support/support.route.js";
+import phonesRouter from "./phones/phones.route.js";
 import { adminRouter as paymentAdminRouter } from "../features/payments/payment.route.js";
 
 import { adminMediaReports } from "../features/Upload/mediaReports.route.js";
@@ -34,6 +35,7 @@ router.use(ordersRouter);
 router.use(reportsRouter);
 router.use(settingsRouter);
 router.use(supportRouter);
+router.use(phonesRouter);
 router.use(paymentAdminRouter);
 
 export default router;

@@ -1,20 +1,23 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { Bell, X, ChevronDown } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useUnreadCount, useMarkAsRead, useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
 import { formatDistanceToNow } from 'date-fns';
 import type { NotificationItem } from '@/features/notifications/api/notificationApi';
+import { notificationPath } from '@/features/notifications/lib/notificationPath';
 
 export function NotificationBadge() {
   const { data: unreadCount = 0 } = useUnreadCount();
-  const { data: notificationData, isLoading } = useNotifications(5);
+  const { data: notificationData, isLoading, isError, refetch } = useNotifications(5);
   const notificationList = notificationData?.notifications ?? [];
   const markAsRead = useMarkAsRead();
   const { isAuthenticated } = useCustomer();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const router = useRouter();
 
   if (!isAuthenticated) {
@@ -26,23 +29,29 @@ export function NotificationBadge() {
     );
   }
 
-  const handleNotificationClick = useCallback((notif: NotificationItem) => {
+  const handleNotificationClick = (notif: NotificationItem) => {
     if (!notif.readAt) {
       markAsRead.mutate(notif.id);
     }
     setOpen(false);
-    if (notif.deepLink) {
-      router.push(notif.deepLink);
-    }
-  }, [markAsRead, router]);
+    const path = notificationPath(notif.deepLink);
+    if (path) router.push(path);
+    else trigger.current?.focus();
+  };
 
   return (
-    <div className="relative">
+    <div className="relative" onKeyDown={event => {
+      if (event.key === 'Escape' && open) {
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }}>
       <button
+        ref={trigger}
         onClick={() => setOpen(!open)}
         className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
         aria-label="Notifications"
-        aria-haspopup="true"
         aria-expanded={open}
       >
         <Bell className="h-4 w-4" />
@@ -54,7 +63,7 @@ export function NotificationBadge() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-72 origin-top-right rounded-2xl border border-border/60 bg-card shadow-lg z-50 py-1">
+        <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl border border-border/60 bg-card shadow-lg z-50 py-1">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
             <div>
@@ -64,7 +73,8 @@ export function NotificationBadge() {
               )}
             </div>
             <button
-              onClick={() => setOpen(false)}
+              onClick={() => { setOpen(false); trigger.current?.focus(); }}
+              aria-label="Close notifications"
               className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <X className="h-4 w-4" />
@@ -76,6 +86,11 @@ export function NotificationBadge() {
             <div className="flex flex-col items-center justify-center py-4">
               <div className="h-4 w-4 rounded animate-pulse bg-muted/50" />
               <div className="mt-2 text-xs text-muted-foreground">Loading...</div>
+            </div>
+          ) : isError && !notificationData ? (
+            <div role="alert" className="px-4 py-4 text-sm">
+              <p>Could not load notifications.</p>
+              <button type="button" className="mt-2 text-primary underline" onClick={() => void refetch()}>Try again</button>
             </div>
           ) : notificationList.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-6">
@@ -120,17 +135,11 @@ export function NotificationBadge() {
                 ))}
               </div>
 
-              {/* View all link */}
-              <div className="px-4 py-3 text-center border-t border-border/50">
-                <a
-                  href="/notifications"
-                  className="text-xs font-medium text-primary hover:underline"
-                >
-                  View all notifications
-                </a>
-              </div>
             </>
           )}
+          <div className="border-t border-border/50 px-4 py-3 text-center">
+            <Link href="/notifications" onClick={() => setOpen(false)} className="text-xs font-medium text-primary hover:underline">View all notifications</Link>
+          </div>
         </div>
       )}
     </div>

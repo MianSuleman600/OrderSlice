@@ -14,6 +14,7 @@ export const unregisterTokenSchema = z.object({
 export const listNotificationsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
   offset: z.coerce.number().int().min(0).default(0),
+  unread: z.enum(["true", "false"]).transform(value => value === "true").optional(),
 });
 
 export const markNotificationReadParamsSchema = z.object({

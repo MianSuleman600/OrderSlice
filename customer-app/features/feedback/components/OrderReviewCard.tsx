@@ -104,9 +104,9 @@ export default function OrderReviewCard({ orderId, shopId, status }: OrderReview
 
             <div className="grid grid-cols-3 gap-2.5 pt-1">
               {[
-                { emoji: '😞', label: 'Kamzor', stars: 2 },
-                { emoji: '😐', label: 'Theek tha', stars: 3 },
-                { emoji: '😀', label: 'Zabardast!', stars: 5 },
+                { emoji: '😞', label: 'Poor', stars: 2 },
+                { emoji: '😐', label: 'Okay', stars: 3 },
+                { emoji: '😀', label: 'Excellent!', stars: 5 },
               ].map((opt) => {
                 const active =
                   (opt.stars === 2 && rating > 0 && rating <= 2) ||

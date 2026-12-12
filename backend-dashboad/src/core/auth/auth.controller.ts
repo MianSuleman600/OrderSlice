@@ -222,7 +222,9 @@ export function createAuthController(role: UserRole) {
         data: { user },
       });
     } catch (err) {
-      if (err instanceof AppError && err.statusCode === 403) {
+      // A rejected session (deleted account, stale token, role/state mismatch)
+      // will never recover, so drop the cookies instead of retrying forever.
+      if (err instanceof AppError && (err.statusCode === 401 || err.statusCode === 403)) {
         clearTokenCookies(res, role);
       }
       throw err;
@@ -247,14 +249,35 @@ export function createAuthController(role: UserRole) {
     const body = zodParse(changePasswordSchema, req.body);
     const user = await AuthService.getAuthUser(token, role);
 
-    await AuthService.changePassword(user.id, body, {
+    await AuthService.changePassword(user.id, token, body, {
       ...requestContext(req),
       ...(user.shopId !== undefined ? { shopId: user.shopId } : {}),
     });
 
+    // Sessions were revoked server-side; clear this device's cookies too.
+    clearTokenCookies(res, role);
+
     return res.status(200).json({
       success: true,
-      message: "Password updated successfully",
+      message: "Password updated successfully. Please sign in again.",
+    });
+  };
+
+  const setPassword = async (req: Request, res: Response): Promise<Response> => {
+    const token = readAccessCookie(req, role);
+    if (!token) throw new AppError("Unauthorized", 401);
+
+    if (role === "customer" && isGuestToken(token)) {
+      throw new AppError("Guest accounts cannot set a password", 400);
+    }
+
+    const user = await AuthService.getAuthUser(token, role);
+
+    await AuthService.setPassword(user.id, role, requestContext(req));
+
+    return res.status(200).json({
+      success: true,
+      message: "We've emailed you a link to set your password.",
     });
   };
 
@@ -301,6 +324,7 @@ export function createAuthController(role: UserRole) {
     getMe,
     forgotPassword,
     changePassword,
+    setPassword,
     resetPassword,
     logout,
   };

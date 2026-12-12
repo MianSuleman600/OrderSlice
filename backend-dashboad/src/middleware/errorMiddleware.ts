@@ -71,6 +71,11 @@ class ErrorLogger {
     const count = (this.errorCounts.get(errorKey) ?? 0) + 1;
     this.errorCounts.set(errorKey, count);
 
+    if (details.error.statusCode < 500) {
+      log.warn({ ...details, frequency: count }, "Request rejected");
+      return;
+    }
+
     if (count > 10) {
       log.error({ ...details, frequency: count }, "CRITICAL — high-frequency error");
     } else if (count > 5) {
@@ -92,6 +97,17 @@ export function getErrorStats() {
   return ErrorLogger.getStats();
 }
 
+function isDatabaseUnavailable(err: Error, code: string | undefined): boolean {
+  if (err instanceof AppError) return false;
+  if (["P1001", "P1002", "P1008", "P1017", "P2024"].includes(code ?? "")) return true;
+  if (code === "P2028") {
+    return /unable to start a transaction in the given time/i.test(err.message);
+  }
+  // pg/adapter connection failures do not always carry a Prisma error code.
+  return /connection terminated|connection timeout|connection terminated unexpectedly|can't reach database server|timeout exceeded when trying to connect/i.test(err.message)
+    || ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "53300", "57P01", "57P02", "57P03"].includes(code ?? "");
+}
+
 // ── Main error handler ───────────────────────────────────────────────────────
 
 export const errorMiddleware = (
@@ -102,13 +118,20 @@ export const errorMiddleware = (
 ): void => {
   // Extract status code from various error shapes
   const errAny = err as unknown as Record<string, unknown>;
-  const statusCode = err instanceof AppError
+  const originalStatusCode = err instanceof AppError
     ? err.statusCode
     : (errAny.statusCode as number | undefined)
       ?? (errAny.status as number | undefined)
       ?? 500;
 
   const errCode = errAny.code as string | undefined;
+  const databaseUnavailable = isDatabaseUnavailable(err, errCode);
+  const statusCode = databaseUnavailable ? 503
+    : err.name === "ZodError" ? 400
+    : err.name === "PrismaClientKnownRequestError" && errCode === "P2002" ? 409
+    : err.name === "PrismaClientKnownRequestError" && errCode === "P2003" ? 400
+    : err.name === "PrismaClientKnownRequestError" && errCode === "P2025" ? 404
+    : originalStatusCode;
 
   // Build structured log entry
   const details: ErrorDetails = {
@@ -122,7 +145,7 @@ export const errorMiddleware = (
     error: {
       name:       err.name ?? "UnknownError",
       message:    err.message ?? "An unknown error occurred",
-      stack:      env.isDev ? err.stack : undefined,
+      stack:      env.isDev && statusCode >= 500 ? err.stack : undefined,
       code:       errCode,
       statusCode,
     },
@@ -131,7 +154,7 @@ export const errorMiddleware = (
   ErrorLogger.logError(details);
 
   // Capture unhandled/server errors in Sentry (not client 4xx mistakes)
-  if (statusCode >= 500 || !(err instanceof AppError)) {
+  if (statusCode >= 500) {
     void captureToSentry(err, req);
   }
 
@@ -156,7 +179,8 @@ export const errorMiddleware = (
   }
 
   // ── DB connection errors ─────────────────────────────────────────────────
-  if (err.message?.includes("connection") || errCode === "ECONNREFUSED") {
+  if (databaseUnavailable) {
+    res.setHeader("Retry-After", "5");
     sendError(503, "DATABASE_ERROR", "Service temporarily unavailable. Our database is experiencing connectivity issues.");
     return;
   }

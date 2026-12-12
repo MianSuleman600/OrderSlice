@@ -140,8 +140,11 @@ test.describe('Checkout — COD (Cash on Delivery)', () => {
     await page.getByRole('button', { name: /cash on delivery/i }).click();
     await page.getByRole('button', { name: /place order/i }).first().click();
     const request = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/v1/customer/orders');
-    await page.getByRole('button', { name: 'Place Order', exact: true }).click();
-    expect((await request).postDataJSON()).toMatchObject({ paymentType: 'cash', checkoutPhone: '+923001234567' });
+    const confirmation = page.getByRole('dialog', { name: 'Confirm Your Order' });
+    await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await confirmation.getByRole('button', { name: 'Place Order', exact: true }).click();
+    // The form sends the local number. The backend normalizes it to +92.
+    expect((await request).postDataJSON()).toMatchObject({ paymentType: 'cash', checkoutPhone: '03001234567' });
   });
 });
 

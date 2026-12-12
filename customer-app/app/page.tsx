@@ -1,6 +1,8 @@
 'use client';
 
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useDebounce } from 'use-debounce';
 import { useQueries, useInfiniteQuery } from '@tanstack/react-query';
 import {
   Beef,
@@ -100,11 +102,9 @@ function getGreetingPeriod(): string {
 function filterShops(
   shops: ShopCardData[],
   activeCuisine: string,
-  search: string,
   openOnly: boolean,
   maxPrepMins: number | null,
 ) {
-  const query = search.trim().toLowerCase();
   return shops.filter((shop) => {
     const p = shop.profile;
     if (!p) return false;
@@ -117,13 +117,7 @@ function filterShops(
       activeCuisine === 'all' ||
       cuisine.toLowerCase() === activeCuisine.toLowerCase() ||
       fullCuisine.includes(activeCuisine.toLowerCase());
-    const matchesSearch =
-      !query ||
-      p.shopName.toLowerCase().includes(query) ||
-      (p.city ?? '').toLowerCase().includes(query) ||
-      fullCuisine.includes(query) ||
-      (p.description ?? '').toLowerCase().includes(query);
-    return matchesCuisine && matchesSearch;
+    return matchesCuisine;
   });
 }
 
@@ -427,7 +421,7 @@ function FilterBottomSheet({
                   {[
                     ...(hasUserLocation ? [{ id: 'nearest' as const, label: 'Nearest First' }] : []),
                     { id: 'popular' as const, label: 'Most Popular' },
-                    { id: 'fastest' as const, label: 'Fastest Delivery' },
+                    { id: 'fastest' as const, label: hasUserLocation ? 'Fastest Delivery' : 'Shortest Prep Time' },
                     { id: 'rating' as const, label: 'Top Rated' },
                   ].map((opt) => (
                     <button
@@ -669,12 +663,29 @@ function ShopsSection({
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function HomePageClient() {
+export default function HomePage() {
+  return <Suspense fallback={<p role="status" className="p-6">Loading restaurants…</p>}><HomePageClient /></Suspense>;
+}
+
+function HomePageClient() {
   const { user } = useCustomer();
   const { location, setShowPrompt, isLocationReady } = useLocation();
 
-  const [viewMode, setViewMode] = useState<HomeViewMode>('home');
-  const [search, setSearch] = useState('');
+  const [localView, setLocalView] = useState<Exclude<HomeViewMode, 'search'>>('home');
+  const params = useSearchParams();
+  const viewMode: HomeViewMode = params.has('q') ? 'search' : localView;
+  const search = (params.get('q') ?? '').slice(0, 200);
+  function writeSearch(value: string | null, push = false) {
+    const next = new URLSearchParams(window.location.search);
+    if (value === null) next.delete('q');
+    else next.set('q', value);
+    const query = next.toString();
+    window.history[push ? 'pushState' : 'replaceState'](null, '', query ? `/?${query}` : '/');
+  }
+  function setViewMode(mode: HomeViewMode) {
+    if (mode === 'search') writeSearch('', true);
+    else setLocalView(mode);
+  }
   const [activeCuisine, setActiveCuisine] = useState('all');
   const [sortBy, setSortBy] = useState<SortMode>('nearest');
   const [openOnly, setOpenOnly] = useState(false);
@@ -688,17 +699,24 @@ export default function HomePageClient() {
     'Sandwich',
   ]);
   const [offerModalOpen, setOfferModalOpen] = useState(false);
+  const [greeting, setGreeting] = useState('Welcome!');
 
-  const deferredSearch = useDeferredValue(search);
+  const [restaurantSearch] = useDebounce(search.trim(), 250);
   const firstName = user?.fullName?.trim().split(/\s+/)[0] || 'Foodie';
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setGreeting(getGreetingPeriod()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(RECENT_KEYWORDS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRecentKeywords(parsed.slice(0, 8));
+        if (Array.isArray(parsed)) {
+          const keywords = parsed.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, 8);
+          if (keywords.length) queueMicrotask(() => setRecentKeywords(keywords));
         }
       }
     } catch {
@@ -731,14 +749,25 @@ export default function HomePageClient() {
       const next = pagination.offset + pagination.limit;
       return next < pagination.total ? next : undefined;
     },
-    enabled: isLocationReady && !unassignedAddress,
+    enabled: isLocationReady,
     staleTime: 60_000,
   });
 
   const shops = useMemo<ShopCardData[]>(
-    () => unassignedAddress ? [] : shopQuery.data?.pages.flatMap(page => page.shops) ?? [],
-    [shopQuery.data, unassignedAddress],
+    () => shopQuery.data?.pages.flatMap(page => page.shops) ?? [],
+    [shopQuery.data],
   );
+  const searchQuery = useInfiniteQuery({
+    queryKey: ['customer-restaurant-search', deliveryFilter, restaurantSearch],
+    queryFn: ({ pageParam, signal }) => shopApi.listShopsPage({ offset: pageParam, search: restaurantSearch, ...deliveryFilter }, signal),
+    initialPageParam: 0,
+    getNextPageParam: ({ pagination }) => {
+      const next = pagination.offset + pagination.limit;
+      return next < pagination.total ? next : undefined;
+    },
+    enabled: viewMode === 'search' && Boolean(restaurantSearch) && isLocationReady,
+    staleTime: 60_000,
+  });
 
   // Aggregate real dishes & deals across top active kitchens so Search & Category Browse show real dishes
   const topShopIds = useMemo(() => shops.slice(0, 5), [shops]);
@@ -837,10 +866,11 @@ export default function HomePageClient() {
   }, [aggregatedDishes, shops]);
 
   const hasUserLocation = Boolean(location?.hasPin);
+  const hasDeliveryFilter = hasUserLocation || Boolean(location?.zoneId);
 
   // Location-aware, status-aware restaurant sorting
   const sortedFilteredShops = useMemo(() => {
-    const list = filterShops(shops, activeCuisine, deferredSearch, openOnly, maxPrepMins);
+    const list = filterShops(shops, activeCuisine, openOnly, maxPrepMins);
     return [...list].sort((a, b) => {
       // Open shops always before closed shops unless explicitly sorting otherwise
       const aOpen = a.isOpenNow ?? a.isAcceptingOrders;
@@ -870,7 +900,7 @@ export default function HomePageClient() {
       if (rd !== 0) return rd;
       return (b.profile?.avgRating ?? 0) - (a.profile?.avgRating ?? 0);
     });
-  }, [shops, activeCuisine, deferredSearch, openOnly, maxPrepMins, sortBy, hasUserLocation, location]);
+  }, [shops, activeCuisine, openOnly, maxPrepMins, sortBy, hasUserLocation, location]);
 
   const categoryDishes = useMemo(() => {
     if (activeCuisine === 'all') return aggregatedDishes;
@@ -886,8 +916,15 @@ export default function HomePageClient() {
   }, [aggregatedDishes, activeCuisine, shops]);
 
   const isLoading = !isLocationReady || shopQuery.isLoading;
-  const isError = !unassignedAddress && shopQuery.isError && !shopQuery.data;
+  const isError = shopQuery.isError && !shopQuery.data;
   const hasActiveFilters = sortBy !== 'nearest' || openOnly || maxPrepMins != null;
+  const moreRestaurants = shopQuery.hasNextPage && (
+    <div className="mt-4 text-center">
+      <button type="button" disabled={shopQuery.isFetchingNextPage} onClick={() => void shopQuery.fetchNextPage()} className="rounded-full border border-border px-5 py-2 font-semibold">
+        {shopQuery.isFetchingNextPage ? 'Loading…' : shopQuery.isFetchNextPageError ? 'Retry loading restaurants' : 'Load more restaurants'}
+      </button>
+    </div>
+  );
 
   const handleSelectHomeCategory = (id: string) => {
     setActiveCuisine(id);
@@ -936,14 +973,19 @@ export default function HomePageClient() {
           {viewMode === 'search' ? (
             <SearchView
               search={search}
-              setSearch={setSearch}
+              setSearch={writeSearch}
               recentKeywords={recentKeywords}
               onSaveKeyword={saveKeyword}
-              shops={shops}
+              shops={search.trim() ? searchQuery.data?.pages.flatMap(page => page.shops) ?? [] : shops}
               dishes={aggregatedDishes}
+              loading={search.trim() ? !isLocationReady || search.trim() !== restaurantSearch || searchQuery.isLoading : isLoading}
+              failed={search.trim() ? searchQuery.isError && !searchQuery.data : isError}
+              onRetry={() => void (search.trim() ? searchQuery.refetch() : shopQuery.refetch())}
+              loadMore={search.trim() && searchQuery.hasNextPage ? () => void searchQuery.fetchNextPage() : undefined}
+              loadingMore={searchQuery.isFetchingNextPage}
+              loadMoreFailed={searchQuery.isFetchNextPageError}
               onBack={() => {
-                setSearch('');
-                setViewMode('home');
+                writeSearch(null);
               }}
             />
           ) : viewMode === 'category' ? (
@@ -960,6 +1002,8 @@ export default function HomePageClient() {
               hasActiveFilters={hasActiveFilters}
               dishes={categoryDishes}
               shops={sortedFilteredShops}
+              moreRestaurants={moreRestaurants}
+              hasDeliveryFilter={hasDeliveryFilter}
             />
           ) : (
             <motion.div
@@ -988,7 +1032,7 @@ export default function HomePageClient() {
                 </div>
 
                 {/* Unobtrusive location hint banner if user hasn't picked an area yet */}
-                {isLocationReady && !location && (
+                {isLocationReady && !hasDeliveryFilter && (
                   <motion.button
                     type="button"
                     initial={{ opacity: 0, y: -4 }}
@@ -998,17 +1042,17 @@ export default function HomePageClient() {
                   >
                     <span className="flex items-center gap-2.5 text-[12.5px] font-medium text-[#181C2E]">
                       <MapPin className="h-4 w-4 shrink-0 text-[#FF7622]" />
-                      <span>Set your area for exact distance &amp; fastest delivery times</span>
+                      <span>{unassignedAddress ? 'Add a delivery area or map pin to check delivery for your address.' : 'Browse all restaurants or set a location to check delivery.'}</span>
                     </span>
                     <span className="text-[12px] font-bold text-[#FF7622] shrink-0 ml-2">
-                      Set Area
+                      Set delivery location
                     </span>
                   </motion.button>
                 )}
 
                 <p className="text-[16px] lg:text-[22px] text-[#1E1D1D] dark:text-foreground">
                   <span>Hey {firstName}, </span>
-                  <strong className="font-bold">{getGreetingPeriod()}</strong>
+                  <strong className="font-bold">{greeting}</strong>
                 </p>
 
                 {/* Interactive Search Trigger + Quick Filter */}
@@ -1084,26 +1128,16 @@ export default function HomePageClient() {
                   </section>
                 ) : (
                   <>
-                  <ShopsSection
-                    title="Open Restaurants"
-                    shops={sortedFilteredShops}
-                    isLoading={isLoading}
-                    onSeeAll={() => setViewMode('category')}
-                    seeAllLabel="See All"
-                  />
-                  {!isLoading && shops.length === 0 && location && (
-                    <div className="text-center">
-                      <p className="text-sm">{unassignedAddress ? 'Add a delivery area or map pin to this saved address.' : 'Is ilaqe mein abhi koi restaurant nahi'}</p>
+                  {!isLoading && shops.length === 0 && hasDeliveryFilter ? (
+                    <div className="mx-5 rounded-[20px] bg-muted/50 p-6 text-center">
+                      <p role="status" className="text-sm">No restaurants are available in this area yet.</p>
                       <button type="button" onClick={() => setShowPrompt(true)} className="mt-2 rounded-full border border-border px-4 py-2 font-semibold">Change delivery location</button>
                     </div>
+                  ) : (
+                    <ShopsSection title={hasDeliveryFilter ? 'Restaurants in your area' : 'All Restaurants'} shops={sortedFilteredShops} isLoading={isLoading}
+                      onSeeAll={() => setViewMode('category')} seeAllLabel="See All" />
                   )}
-                  {!unassignedAddress && shopQuery.hasNextPage && (
-                    <div className="text-center">
-                      <button type="button" disabled={shopQuery.isFetchingNextPage} onClick={() => void shopQuery.fetchNextPage()} className="rounded-full border border-border px-5 py-2 font-semibold">
-                        {shopQuery.isFetchingNextPage ? 'Loading…' : shopQuery.isFetchNextPageError ? 'Retry loading restaurants' : 'Load more restaurants'}
-                      </button>
-                    </div>
-                  )}
+                  {moreRestaurants}
                   </>
                 )}
               </div>

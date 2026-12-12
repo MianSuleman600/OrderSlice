@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LockKeyhole, Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/features/auth/hooks/useAuth';
+import { PASSWORD_RULES, PASSWORD_HINT, validatePassword } from '@/src/lib/passwordPolicy';
 import toast from 'react-hot-toast';
 
 function parseAccessTokenFromHash(): string | null {
@@ -42,8 +43,9 @@ export default function ResetPasswordPage() {
       setError('Invalid reset link. Please request a new one.');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+    const policyError = validatePassword(newPassword);
+    if (policyError) {
+      setError(policyError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -123,10 +125,10 @@ export default function ResetPasswordPage() {
                   type={showPassword ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min 6 characters"
+                  placeholder="Min 8 characters"
                   autoComplete="new-password"
                   required
-                  minLength={6}
+                  minLength={8}
                   className="w-full rounded-xl border bg-background py-3 pl-10 pr-12 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 border-border/50 focus:border-primary focus:ring-primary/20 transition-all"
                 />
                 <button
@@ -138,6 +140,19 @@ export default function ResetPasswordPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <p className="pt-1 text-[11px] leading-relaxed text-muted-foreground">{PASSWORD_HINT}</p>
+              {newPassword.length > 0 && (
+                <ul className="grid gap-0.5 pt-1 text-[11px] text-muted-foreground">
+                  {PASSWORD_RULES.map((rule) => {
+                    const passed = rule.test(newPassword);
+                    return (
+                      <li key={rule.id} className={passed ? 'font-semibold text-emerald-600' : undefined}>
+                        {passed ? '✓' : '•'} {rule.label}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -152,7 +167,7 @@ export default function ResetPasswordPage() {
                   placeholder="Re-enter new password"
                   autoComplete="new-password"
                   required
-                  minLength={6}
+                  minLength={8}
                   className="w-full rounded-xl border bg-background py-3 pl-10 pr-12 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 border-border/50 focus:border-primary focus:ring-primary/20 transition-all"
                 />
               </div>

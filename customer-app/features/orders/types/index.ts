@@ -1,7 +1,8 @@
 // features/orders/types/index.ts
 import type { ImageData } from "@/src/components/media/AppImage";
 
-export type OrderStatus = 'new' | 'accepted' | 'preparing' | 'ready' | 'dispatched' | 'delivered' | 'cancelled';
+export type OrderStatus = 'new' | 'accepted' | 'preparing' | 'ready' | 'dispatched' | 'delivered' | 'cancelled' | 'rejected';
+export const isPastOrder = (status: OrderStatus) => status === 'delivered' || status === 'cancelled' || status === 'rejected';
 export type OrderType = 'delivery' | 'takeaway' | 'dine_in' | 'online';
 export type PaymentType = 'cash' | 'online' | 'jazzcash' | 'easypaisa';
 
@@ -214,4 +215,5 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   dispatched: 'On the Way',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
+  rejected: 'Rejected',
 };

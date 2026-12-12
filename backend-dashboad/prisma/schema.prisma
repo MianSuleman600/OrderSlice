@@ -1202,6 +1202,19 @@ model Review {
   @@index([shopId])
 }
 
+/// Customer phone numbers blocked by a platform admin. Stored in normalised
+/// E.164 form (e.g. +923001234567) so 03… and +923… inputs match the same row.
+/// Checkout and guest checkout reject these numbers.
+model BlockedPhone {
+  id          String   @id @default(uuid())
+  phone       String   @unique
+  reason      String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 /// Platform-wide admin settings (persisted, not in-memory)
 model PlatformSettings {
   id                 String   @id @default(uuid())
@@ -1245,6 +1258,10 @@ enum CustomerStatus {
   unverified
   active
   banned
+  /// Account deletion started; login is blocked and a retry job finishes the cleanup.
+  pending_deletion
+  /// Account fully deleted: login removed, personal data anonymized. Terminal.
+  deleted
 }
 
 enum ItemBadge {

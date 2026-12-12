@@ -29,8 +29,8 @@ async function sendCustomerPush(tokens: { token: string; platform: string }[], p
 class CustomerNotificationsService {
   async getNotifications(customerId: string, query: ListNotificationsQueryDTO) {
     const [notifications, total, unreadCount] = await Promise.all([
-      CustomerNotificationsRepository.findMany(customerId, query.limit, query.offset),
-      CustomerNotificationsRepository.countAll(customerId),
+      CustomerNotificationsRepository.findMany(customerId, query.limit, query.offset, query.unread),
+      query.unread ? Promise.resolve(null) : CustomerNotificationsRepository.countAll(customerId),
       CustomerNotificationsRepository.countUnread(customerId),
     ]);
 
@@ -50,7 +50,7 @@ class CustomerNotificationsService {
         shopLogoUrl: n.shop?.profile?.logoUrl ?? null,
         shopLogo: describeImage(n.shop?.profile?.logoUrl, n.shop?.profile?.logoAsset),
       })),
-      total,
+      total: total ?? unreadCount,
       unreadCount,
     };
   }
@@ -59,7 +59,7 @@ class CustomerNotificationsService {
     const notification = await CustomerNotificationsRepository.findById(customerId, id);
     if (!notification) throw new AppError("Notification not found", 404);
     if (notification.readAt) return true;
-    await CustomerNotificationsRepository.markAsRead(id);
+    await CustomerNotificationsRepository.markAsRead(customerId, id);
     return true;
   }
 
@@ -204,19 +204,18 @@ class CustomerNotificationsService {
       return { sent: 0, totalCustomers: 0 };
     }
 
-    const image = await prisma.$transaction(async tx => {
+    const { image, created } = await prisma.$transaction(async tx => {
       const asset = owner ? await attachAsset(tx, owner) : null;
       const url = asset ? mediaUrl(asset.baseKey, asset.width) : null;
-      await tx.notification.createMany({ data: customerIds.map(customerId => ({
+      const created = await tx.notification.createManyAndReturn({ data: customerIds.map(customerId => ({
         shopId, customerId, title, message, type: "info", imageAssetId: asset?.id,
         imageUrl: url, deepLink: deepLink ?? null,
-      })) });
-      return { imageAssetId: asset?.id, imageUrl: url, image: describeImage(url, asset) };
+      })), select: { id: true, customerId: true, createdAt: true } });
+      return { created, image: { imageAssetId: asset?.id, imageUrl: url, image: describeImage(url, asset) } };
     });
 
     // Emit socket event to each customer who is currently online
     const socketPayload = {
-      id: `promo-${shopId}-${Date.now()}`,
       title,
       message,
       type: "info" as const,
@@ -225,10 +224,9 @@ class CustomerNotificationsService {
       referenceType: "promotional",
       deepLink: deepLink ?? null,
       readAt: null,
-      createdAt: new Date().toISOString(),
     };
-    for (const customerId of customerIds) {
-      emitNewNotification(null, customerId, socketPayload);
+    for (const row of created) {
+      emitNewNotification(null, row.customerId, { ...socketPayload, id: row.id, createdAt: row.createdAt.toISOString() });
     }
 
     // Send push notifications to all device tokens
@@ -264,9 +262,7 @@ class CustomerNotificationsService {
 
     // Create notification + emit socket in batches
     const batchSize = 1000;
-    const broadcastCreatedAt = new Date().toISOString();
     const socketPayload = {
-      id: `broadcast-${Date.now()}`,
       title,
       message,
       type: "info" as const,
@@ -274,7 +270,7 @@ class CustomerNotificationsService {
       referenceType: "broadcast",
       deepLink: deepLink ?? null,
       readAt: null,
-      createdAt: broadcastCreatedAt,
+      imageUrl: imageUrl ?? null,
     };
 
     for (let i = 0; i < customerIds.length; i += batchSize) {
@@ -288,11 +284,11 @@ class CustomerNotificationsService {
         imageUrl: imageUrl ?? null,
         deepLink: deepLink ?? null,
       }));
-      await prisma.notification.createMany({ data: notificationData });
+      const created = await prisma.notification.createManyAndReturn({ data: notificationData, select: { id: true, customerId: true, createdAt: true } });
 
       // Emit to each online customer in this batch
-      for (const customerId of batch) {
-        emitNewNotification(null, customerId, socketPayload);
+      for (const row of created) {
+        emitNewNotification(null, row.customerId, { ...socketPayload, id: row.id, createdAt: row.createdAt.toISOString() });
       }
     }
 

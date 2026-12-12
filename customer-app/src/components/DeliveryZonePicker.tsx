@@ -24,7 +24,7 @@ export function DeliveryZonePicker({ zones, value, onChange }: {
           onChange={event => onChange(choices.find(zone => zone.id === event.target.value) ?? path[index - 1] ?? null)}
         >
           <option value="">{index ? `All ${name.toLowerCase()}s` : 'Select district'}</option>
-          {choices.map(zone => <option key={zone.id} value={zone.id}>{zone.name}{zone.nameUr ? ` · ${zone.nameUr}` : ''}</option>)}
+          {choices.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
         </select>
       </label>;
     })}

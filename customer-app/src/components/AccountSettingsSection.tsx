@@ -2,15 +2,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
   AlertTriangle,
   ChevronRight,
+  FileText,
   Gauge,
   HelpCircle,
+  LockKeyhole,
   MessageCircle,
+  ShieldCheck,
   Trash2,
   Wallet,
   X,
@@ -24,7 +25,7 @@ import {
   type PreferredPaymentMethod,
 } from '@/src/lib/defaultPayment';
 import { getWhatsAppSupportUrl } from '@/src/config/support';
-import apiClient from '@/lib/apiClient';
+import { useAuth } from '@/features/auth/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
 const DATA_SAVER_OPTIONS: { value: DataSaverMode; label: string }[] = [
@@ -46,16 +47,17 @@ const CUSTOMER_STORAGE_KEYS = [
   'os_selected_zone_id',
 ];
 
-export default function AccountSettingsSection() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
+export default function AccountSettingsSection({ hasPassword = true }: { hasPassword?: boolean }) {
+  const { deleteAccountAsync, isDeletingAccount } = useAuth();
   const { mode, active, browserSuggested, setMode } = useDataSaver();
   const [defaultPayment, setDefaultPayment] = useState<PreferredPaymentMethod>(
     () => getDefaultPaymentMethod() ?? 'cash',
   );
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [password, setPassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleting = isDeletingAccount;
 
   const handlePaymentSelect = (method: PreferredPaymentMethod) => {
     setDefaultPayment(method);
@@ -63,28 +65,43 @@ export default function AccountSettingsSection() {
     toast.success('Default payment preference saved');
   };
 
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    setDeleteModalOpen(false);
+    setConfirmText('');
+    setPassword('');
+    setDeleteError(null);
+  };
+
   const handleDeleteAccount = async () => {
     if (confirmText.trim().toUpperCase() !== 'DELETE' || deleting) return;
-    setDeleting(true);
+    if (hasPassword && !password) {
+      setDeleteError('Enter your password to confirm deletion.');
+      return;
+    }
+
+    setDeleteError(null);
+
     try {
-      await apiClient.delete('/users/account');
-      clearDefaultPaymentMethod();
-      try {
-        for (const key of CUSTOMER_STORAGE_KEYS) {
-          window.localStorage.removeItem(key);
-        }
-      } catch {
-        // Ignore storage access errors.
+      for (const key of CUSTOMER_STORAGE_KEYS) {
+        window.localStorage.removeItem(key);
       }
-      queryClient.setQueryData(['auth-user'], null);
-      queryClient.clear();
-      setDeleteModalOpen(false);
-      toast.success('Your account has been deleted');
-      router.replace('/');
     } catch {
-      toast.error('Could not delete account right now. Please try again.');
-    } finally {
-      setDeleting(false);
+      // Ignore storage access errors.
+    }
+
+    clearDefaultPaymentMethod();
+
+    try {
+      await deleteAccountAsync({
+        confirm: 'DELETE',
+        ...(hasPassword ? { password } : {}),
+      });
+      // The hook clears the session, shows the toast and redirects home.
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error ? error.message : 'Could not delete account right now. Please try again.',
+      );
     }
   };
 
@@ -218,6 +235,45 @@ export default function AccountSettingsSection() {
         </div>
       </div>
 
+      {/* Legal */}
+      <div className="rounded-[22px] bg-card border border-border/60 p-5 shadow-soft space-y-3">
+        <h2 className="font-display text-[17px] font-bold text-foreground">Legal</h2>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Link
+            href="/privacy"
+            className="flex items-center justify-between rounded-xl border border-border/60 bg-background px-4 py-3 transition hover:border-primary/40"
+          >
+            <span className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFEBE4] text-[#FF7622]">
+                <ShieldCheck className="h-4.5 w-4.5" />
+              </span>
+              <span>
+                <span className="block text-[13px] font-bold text-foreground">Privacy Policy</span>
+                <span className="block text-[11px] text-muted-foreground">How we handle your data</span>
+              </span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </Link>
+
+          <Link
+            href="/terms"
+            className="flex items-center justify-between rounded-xl border border-border/60 bg-background px-4 py-3 transition hover:border-primary/40"
+          >
+            <span className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFEBE4] text-[#FF7622]">
+                <FileText className="h-4.5 w-4.5" />
+              </span>
+              <span>
+                <span className="block text-[13px] font-bold text-foreground">Terms of Service</span>
+                <span className="block text-[11px] text-muted-foreground">Rules for using OrderSlice</span>
+              </span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </Link>
+        </div>
+      </div>
+
       {/* Delete Account */}
       <div className="rounded-[22px] bg-card border border-destructive/30 p-5 shadow-soft flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -236,6 +292,8 @@ export default function AccountSettingsSection() {
           type="button"
           onClick={() => {
             setConfirmText('');
+            setPassword('');
+            setDeleteError(null);
             setDeleteModalOpen(true);
           }}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-xs font-bold text-destructive transition hover:bg-destructive hover:text-destructive-foreground"
@@ -268,7 +326,7 @@ export default function AccountSettingsSection() {
               </div>
               <button
                 type="button"
-                onClick={() => setDeleteModalOpen(false)}
+                onClick={closeDeleteModal}
                 disabled={deleting}
                 className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Close"
@@ -282,6 +340,30 @@ export default function AccountSettingsSection() {
               deleted. Past order records remain anonymized for restaurant accounting.
             </p>
 
+            {hasPassword && (
+              <div className="space-y-1.5">
+                <label htmlFor="delete-password-input" className="block text-xs font-bold text-foreground">
+                  Current password
+                </label>
+                <div className="relative">
+                  <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/50" />
+                  <input
+                    id="delete-password-input"
+                    type="password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setDeleteError(null);
+                    }}
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    disabled={deleting}
+                    className="w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-3.5 text-sm text-foreground outline-none focus:border-destructive"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label htmlFor="delete-confirm-input" className="block text-xs font-bold text-foreground">
                 Type <span className="text-destructive">DELETE</span> to confirm
@@ -290,17 +372,35 @@ export default function AccountSettingsSection() {
                 id="delete-confirm-input"
                 type="text"
                 value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
+                onChange={(e) => {
+                  setConfirmText(e.target.value);
+                  setDeleteError(null);
+                }}
                 placeholder="DELETE"
                 disabled={deleting}
                 className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-destructive"
               />
             </div>
 
+            {deleteError && (
+              <div role="alert" className="space-y-2 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
+                <p>{deleteError}</p>
+                {/sign in with google/i.test(deleteError) && (
+                  <Link
+                    href="/login"
+                    className="inline-flex items-center gap-1 font-bold underline underline-offset-2"
+                  >
+                    Sign in again
+                    <ChevronRight className="h-3 w-3" />
+                  </Link>
+                )}
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setDeleteModalOpen(false)}
+                onClick={closeDeleteModal}
                 disabled={deleting}
                 className="rounded-xl border border-border px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted"
               >
@@ -309,7 +409,11 @@ export default function AccountSettingsSection() {
               <button
                 type="button"
                 onClick={handleDeleteAccount}
-                disabled={confirmText.trim().toUpperCase() !== 'DELETE' || deleting}
+                disabled={
+                  confirmText.trim().toUpperCase() !== 'DELETE' ||
+                  (hasPassword && password.length === 0) ||
+                  deleting
+                }
                 className="rounded-xl bg-destructive px-4 py-2.5 text-xs font-bold text-destructive-foreground transition disabled:opacity-50"
               >
                 {deleting ? 'Deleting...' : 'Confirm Delete'}

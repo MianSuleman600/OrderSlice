@@ -3,10 +3,10 @@
 import { prisma } from "../../config/prisma.js";
 
 export const CustomerNotificationsRepository = {
-  async findMany(customerId: string, limit: number, offset: number) {
+  async findMany(customerId: string, limit: number, offset: number, unreadOnly = false) {
     return prisma.notification.findMany({
-      where: { customerId },
-      orderBy: { createdAt: "desc" },
+      where: { customerId, ...(unreadOnly && { readAt: null }) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit,
       skip: offset,
       include: {
@@ -37,9 +37,9 @@ export const CustomerNotificationsRepository = {
     });
   },
 
-  async markAsRead(id: string) {
-    return prisma.notification.update({
-      where: { id },
+  async markAsRead(customerId: string, id: string) {
+    return prisma.notification.updateMany({
+      where: { id, customerId, readAt: null },
       data: { readAt: new Date() },
     });
   },
@@ -60,10 +60,15 @@ export const CustomerNotificationsRepository = {
   },
 
   async upsertDeviceToken(customerId: string, token: string, platform: string) {
-    return prisma.deviceToken.upsert({
-      where: { customerId_token: { customerId, token } },
-      create: { customerId, token, platform },
-      update: { platform, updatedAt: new Date() },
+    return prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${token}, 0))`;
+      // A push subscription belongs to one signed-in customer on this device.
+      await tx.deviceToken.deleteMany({ where: { token, customerId: { not: customerId } } });
+      return tx.deviceToken.upsert({
+        where: { customerId_token: { customerId, token } },
+        create: { customerId, token, platform },
+        update: { platform, updatedAt: new Date() },
+      });
     });
   },
 

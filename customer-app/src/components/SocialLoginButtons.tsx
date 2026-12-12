@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import apiClient from '@/lib/apiClient';
+import { GOOGLE_RETURN_PATH_KEY, loginReturnPath } from '@/lib/loginReturnPath';
 import toast from 'react-hot-toast';
 
 type SocialProvider = 'google';
@@ -31,10 +31,18 @@ export default function SocialLoginButtons({ onSuccess: _onSuccess }: { onSucces
         },
       );
 
+      const { pathname, search, hash, origin } = window.location;
+      const currentParams = new URLSearchParams(search);
+      currentParams.delete('signin');
+      const query = currentParams.toString();
+      const returnPath = pathname === '/login' ? currentParams.get('next') : pathname + (query ? `?${query}` : '') + hash;
+      try {
+        sessionStorage.setItem(GOOGLE_RETURN_PATH_KEY, loginReturnPath(returnPath, origin));
+      } catch { /* Sign-in still works when browser storage is unavailable. */ }
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: `${origin}/auth/callback`,
           queryParams: {
             prompt: 'select_account',
           },

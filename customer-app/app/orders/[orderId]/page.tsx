@@ -14,7 +14,8 @@ import { cn, formatCurrency } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useOrderById, usePaymentStatus, useInitiatePayment, useConfirmPayment } from '@/features/orders/hooks/useOrders';
 import { useQueryClient } from '@tanstack/react-query';
-import { ORDER_STATUS_STEPS, ORDER_STATUS_LABELS } from '@/features/orders/types';
+import { ORDER_STATUS_STEPS, ORDER_STATUS_LABELS, isPastOrder } from '@/features/orders/types';
+import { ReorderPanel } from '@/features/orders/components/ReorderPanel';
 import type { OrderStatus } from '@/features/orders/types';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
@@ -38,6 +39,7 @@ const STATUS_COLORS: Record<string, string> = {
   dispatched: 'text-violet-600 bg-violet-50 border-violet-200 dark:text-violet-300 dark:bg-violet-950/40 dark:border-violet-900',
   delivered: 'text-green-600 bg-green-50 border-green-200 dark:text-green-300 dark:bg-green-950/40 dark:border-green-900',
   cancelled: 'text-red-600 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/40 dark:border-red-900',
+  rejected: 'text-red-600 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/40 dark:border-red-900',
 };
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -108,7 +110,7 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
     };
   }, [orderId, queryClient]);
 
-  const isCancelled = order?.status === 'cancelled';
+  const isCancelled = order?.status === 'cancelled' || order?.status === 'rejected';
   const currentStepIndex = ORDER_STATUS_STEPS.indexOf(order?.status as OrderStatus);
   const isGatewayPayment = order?.paymentType === 'jazzcash' || order?.paymentType === 'easypaisa';
 
@@ -245,15 +247,14 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
             {/* Timeline */}
             <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
               <h3 className="mb-5 text-sm font-semibold text-muted-foreground">
-                {isCancelled ? 'Order Cancelled' : 'Order Progress'}
+                {isCancelled ? ORDER_STATUS_LABELS[order.status] : 'Order Progress'}
               </h3>
 
               {isCancelled ? (
                 <div className="flex items-center gap-4 rounded-xl border border-red-100 bg-red-50 px-4 py-4 dark:border-red-900 dark:bg-red-950/30">
                   <XCircle className="h-8 w-8 shrink-0 text-red-500" />
                   <div>
-                    <p className="font-semibold text-red-700 dark:text-red-300">Order Cancelled</p>
-                    <p className="text-sm text-red-500 dark:text-red-400">This order has been cancelled.</p>
+                    <p className="font-semibold text-red-700 dark:text-red-300">{order.status === 'rejected' ? 'The restaurant declined this order.' : 'This order has been cancelled.'}</p>
                   </div>
                 </div>
               ) : (
@@ -359,6 +360,7 @@ function OrderContent({ params }: { params: Promise<{ orderId: string }> }) {
               </div>
             </div>
 
+            {isPastOrder(order.status) && <ReorderPanel order={order} />}
             {order.status === 'delivered' && (
               <ReceiptCard order={order} />
             )}

@@ -54,11 +54,23 @@ vi.mock("../../config/prisma.js", () => ({ prisma: mockPrisma }));
 
 vi.mock("../../core/auth/auth.audit.js", () => ({ auditLog: vi.fn() }));
 
-vi.mock("../../core/auth/auth.identity.js", () => ({
-  findUserByIdentity: vi.fn(),
-  findOrCreateUser:   vi.fn(),
-  createIdentity:     vi.fn(),
-}));
+vi.mock("../../core/auth/auth.identity.js", () => {
+  const hasPassword = (user: {
+    identities?: Array<{ provider: string }> | undefined;
+    app_metadata?: Record<string, unknown> | undefined;
+  }) =>
+    (user.identities ?? []).some((identity) => identity.provider === "email") ||
+    user.app_metadata?.["provider"] === "email";
+
+  return {
+    findUserByIdentity:         vi.fn(),
+    findOrCreateUser:           vi.fn(),
+    createIdentity:             vi.fn(),
+    authUserHasPassword:        hasPassword,
+    resolveAuthUserHasPassword: (user: Parameters<typeof hasPassword>[0]) =>
+      Promise.resolve(hasPassword(user)),
+  };
+});
 
 vi.mock("../../services/quota.service.js", () => ({
   QuotaService: { getEffectivePlan: vi.fn() },

@@ -2,12 +2,16 @@
 
 import axios from 'axios';
 import apiClient from '@/lib/apiClient';
+import { disconnectSocket } from '@/lib/socketClient';
+import { detachPushFromSession } from '@/lib/fcm';
 import type {
   AuthUser,
   LoginPayload,
   RegisterPayload,
   VerifyOtpPayload,
   ForgotPasswordPayload,
+  ChangePasswordPayload,
+  DeleteAccountPayload,
   LoginResponse,
   MeResponse,
   MessageResponse,
@@ -84,6 +88,8 @@ export const authApi = {
   },
 
   logout: async (scope: 'local' | 'global' = 'global'): Promise<void> => {
+    disconnectSocket();
+    await detachPushFromSession();
     try {
       await apiClient.post(`/auth/logout?scope=${scope}`);
     } catch (error) {
@@ -117,6 +123,33 @@ export const authApi = {
       return res.data.message;
     } catch (error) {
       throw new Error(getApiErrorMessage(error, 'Could not reset password.'));
+    }
+  },
+
+  changePassword: async (data: ChangePasswordPayload): Promise<string> => {
+    try {
+      const res = await apiClient.post<MessageResponse>('/auth/change-password', data);
+      return res.data.message;
+    } catch (error) {
+      throw new Error(getApiErrorMessage(error, 'Could not update password.'));
+    }
+  },
+
+  /** OAuth-only accounts: email a link that lets the customer set a password. */
+  setPassword: async (): Promise<string> => {
+    try {
+      const res = await apiClient.post<MessageResponse>('/auth/set-password');
+      return res.data.message;
+    } catch (error) {
+      throw new Error(getApiErrorMessage(error, 'Could not send the password setup email.'));
+    }
+  },
+
+  deleteAccount: async (data: DeleteAccountPayload): Promise<void> => {
+    try {
+      await apiClient.delete('/users/account', { data });
+    } catch (error) {
+      throw new Error(getApiErrorMessage(error, 'Could not delete your account.'));
     }
   },
 };

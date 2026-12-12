@@ -6,14 +6,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useOrders } from '@/features/orders/hooks/useOrders';
 import { ClipboardList, ChevronRight, Package, AlertCircle, RefreshCw } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
-import { ORDER_STATUS_LABELS } from '@/features/orders/types';
+import { ORDER_STATUS_LABELS, isPastOrder } from '@/features/orders/types';
 import type { OrderStatus } from '@/features/orders/types';
 import EmptyState from '@/src/components/EmptyState';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
+import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
-import { UiIcon } from '@/src/components/icons/UiIcon';
 
 const PAYMENT_TYPE_LABELS: Record<string, string> = {
   cash: 'COD',
@@ -29,6 +29,7 @@ const STATUS_STYLES: Record<OrderStatus, { bg: string; dot: string }> = {
   dispatched: { bg: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900', dot: 'bg-violet-500' },
   delivered:  { bg: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900', dot: 'bg-green-500' },
   cancelled:  { bg: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900', dot: 'bg-red-500' },
+  rejected:   { bg: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900', dot: 'bg-red-500' },
 };
 
 function formatDate(dateStr: string) {
@@ -59,8 +60,8 @@ export default function OrdersPage() {
   const [activeTab, setActiveTab] = useState<'ongoing' | 'history'>('ongoing');
 
   const orders = data?.orders ?? [];
-  const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status));
-  const pastOrders = orders.filter((o) => ['delivered', 'cancelled'].includes(o.status));
+  const activeOrders = orders.filter((order) => !isPastOrder(order.status));
+  const pastOrders = orders.filter((order) => isPastOrder(order.status));
   const displayedOrders = activeTab === 'ongoing' ? activeOrders : pastOrders;
 
   return (
@@ -69,20 +70,7 @@ export default function OrdersPage() {
         <CustomerNavbar />
       </div>
 
-      {/* Mobile Top Bar (Figma My Orders_01) */}
-      <header className="sticky top-0 z-30 bg-background/95 backdrop-blur-md lg:hidden">
-        <div className="mx-auto flex max-w-2xl items-center gap-3.5 px-5 pt-4 pb-2">
-          <Link href="/" aria-label="Back to home">
-            <motion.span
-              whileTap={{ scale: 0.9 }}
-              className="flex h-[45px] w-[45px] items-center justify-center rounded-full bg-muted text-foreground"
-            >
-              <UiIcon name="back" className="h-5 w-5" />
-            </motion.span>
-          </Link>
-          <h1 className="font-display text-[18px] font-bold text-foreground">My Orders</h1>
-        </div>
-      </header>
+      <MobilePageHeader title="My Orders" backHref="/" />
 
       <RequireAuth
         gateIcon={ClipboardList}
@@ -189,7 +177,10 @@ export default function OrdersPage() {
                 className="space-y-3.5"
               >
                 {displayedOrders.map((order) => (
-                  <OrderCard key={order.id} order={order} />
+                  <div key={order.id}>
+                    <OrderCard order={order} />
+                    {isPastOrder(order.status) && <Link href={`/orders/${order.id}#reorder`} className="mt-1 inline-flex min-h-11 items-center px-3 text-sm font-semibold text-primary underline">Order again</Link>}
+                  </div>
                 ))}
               </motion.div>
             </AnimatePresence>

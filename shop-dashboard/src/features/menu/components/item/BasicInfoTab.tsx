@@ -142,13 +142,13 @@ export function BasicInfoTab({ form, categories }: BasicInfoTabProps) {
             render={({ field }) => (
               <FormItem>
                 <FormLabel className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Urdu Name (اردو)
+                  Urdu Name
                 </FormLabel>
                 <FormControl>
                   <Input
                     dir="rtl"
                     lang="ur"
-                    placeholder="مثال: چکن تکہ پیزا"
+                    placeholder="Enter the item's Urdu name (optional)"
                     className="h-10 bg-muted/50 border-border focus-visible:ring-1 focus-visible:ring-primary"
                     {...field}
                     value={field.value ?? ''}

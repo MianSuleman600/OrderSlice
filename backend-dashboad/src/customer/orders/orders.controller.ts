@@ -2,7 +2,8 @@ import type { Request, Response } from "express";
 import orderService from "./orders.service.js";
 import { getCustomerId } from "../helpers.js";
 import { AppError } from "../../utils/AppError.js";
-import { placeOrderSchema, getOrdersQuerySchema, orderParamsSchema } from "./orders.schema.js";
+import { placeOrderSchema, getOrdersQuerySchema, orderParamsSchema, reorderSchema } from "./orders.schema.js";
+import { reorder } from "./reorder.service.js";
 
 export async function placeOrder(req: Request, res: Response) {
   const { orderType, addressId, paymentType, tableNumber, notes, returnUrl, idempotencyKey, checkoutUserId, customerMobile, checkoutPhone, redeemPoints } = placeOrderSchema.parse(req.body);
@@ -38,6 +39,12 @@ export async function getOrderById(req: Request, res: Response) {
   const { orderId } = orderParamsSchema.parse(req.params);
   const order = await orderService.getOrderById(getCustomerId(req), orderId);
   res.json({ success: true, data: { order } });
+}
+
+export async function reorderOrder(req: Request, res: Response) {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  const result = await reorder(getCustomerId(req), orderId, reorderSchema.parse(req.body));
+  res.json({ success: true, data: result });
 }
 
 export async function cancelOrder(req: Request, res: Response) {

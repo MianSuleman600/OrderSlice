@@ -87,6 +87,7 @@ class CustomerShopService {
         { shopName: { contains: search, mode: "insensitive" } },
         { description: { contains: search, mode: "insensitive" } },
         { city: { contains: search, mode: "insensitive" } },
+        { cuisineType: { contains: search, mode: "insensitive" } },
       ];
     }
     if (cuisineType) {

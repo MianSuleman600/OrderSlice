@@ -29,9 +29,28 @@ class CustomerCartService {
    * shop) — the client never supplies unitPrice/name/sizeName. This prevents
    * price tampering: order totals are later re-derived from the same source.
    */
-  async addItem(
-    customerId: string,
-    data: {
+  async addItem(customerId: string, data: Parameters<CustomerCartService["prepareCartItem"]>[0]) {
+    await this.requireOrderableShop(data.shopId);
+    const prepared = await this.prepareCartItem(data);
+    return CartRepository.saveCartItem(customerId, data.shopId, prepared);
+  }
+
+  async requireOrderableShop(shopId: string) {
+    const shop = await CartRepository.findShop(shopId);
+    if (!shop || shop.status !== "active") {
+      throw new AppError("Shop not found or inactive", 404);
+    }
+    const settings = shop.settings;
+    if (!shop.isAcceptingOrders) {
+      throw new AppError("This shop is not currently accepting orders", 409, "SHOP_NOT_ACCEPTING");
+    }
+    if (!settings?.allowPreOrders && !isShopOpenNow(settings?.openingMinutes, settings?.closingMinutes, settings?.timezone)) {
+      throw new AppError("This restaurant is currently closed.", 409, "SHOP_CLOSED");
+    }
+    return shop;
+  }
+
+  async prepareCartItem(data: {
       shopId: string;
       menuItemId: string;
       variantId?: string;
@@ -43,20 +62,7 @@ class CustomerCartService {
         menuItemId: string; name: string; quantity: number;
         unitPrice: number; variantName?: string;
       }>;
-    }
-  ) {
-    const shop = await CartRepository.findShop(data.shopId);
-    if (!shop || shop.status !== "active") {
-      throw new AppError("Shop not found or inactive", 404);
-    }
-    const settings = shop.settings;
-    if (!shop.isAcceptingOrders) {
-      throw new AppError("This shop is not currently accepting orders", 409, "SHOP_NOT_ACCEPTING");
-    }
-    if (!settings?.allowPreOrders && !isShopOpenNow(settings?.openingMinutes, settings?.closingMinutes, settings?.timezone)) {
-      throw new AppError("Kitchen abhi band hai", 409, "SHOP_CLOSED");
-    }
-
+    }, savedOptionIds?: string[]) {
     // ── Deal fast-path: price from DB deal record, skip variant/modifier checks ─
     if (data.dealId) {
       const deal = await CartRepository.findDeal(data.shopId, data.dealId);
@@ -66,7 +72,7 @@ class CustomerCartService {
         ? dealSnapshotSchema.parse(data.dealSnapshot)
         : null;
 
-      return CartRepository.saveCartItem(customerId, data.shopId, {
+      return {
         menuItemId:        data.menuItemId,
         variantId:         null,
         dealId:            data.dealId,
@@ -77,7 +83,7 @@ class CustomerCartService {
         quantity:          data.quantity,
         notes:             data.notes ?? null,
         selectedModifiers: [],
-      });
+      };
     }
 
     // ── Resolve menu item (server-side, scoped to shop) ───────────────────────
@@ -105,7 +111,6 @@ class CustomerCartService {
     // Each selection is { groupId, optionId }. We load all active groups for
     // this item, validate every selection, check required groups, and sum up
     // the price adjustments. The full snapshot is stored on the cart item.
-    const selections = data.selectedModifiers ?? [];
     type ModifierSnapshot = {
       groupId: string; groupName: string;
       optionId: string; optionName: string; priceAdjustment: number;
@@ -114,6 +119,11 @@ class CustomerCartService {
 
     const groups = await CartRepository.findMenuItemModifierGroups(data.shopId, data.menuItemId);
     const groupMap = new Map(groups.map((g) => [g.id, g]));
+    const selections = savedOptionIds ? savedOptionIds.map(optionId => {
+      const group = groups.find(candidate => candidate.options.some(option => option.id === optionId));
+      if (!group) throw new AppError("A previously selected option is unavailable", 409);
+      return { optionId, groupId: group.id };
+    }) : data.selectedModifiers ?? [];
 
     // Tally how many options were selected per group
     const selectionCountByGroup = new Map<string, number>();
@@ -151,7 +161,7 @@ class CustomerCartService {
       }
     }
 
-    return CartRepository.saveCartItem(customerId, data.shopId, {
+    return {
       menuItemId:        data.menuItemId,
       variantId:         data.variantId ?? null,
       name,
@@ -160,7 +170,7 @@ class CustomerCartService {
       quantity:          data.quantity,
       notes:             data.notes ?? null,
       selectedModifiers: modifierSnapshot,
-    });
+    };
   }
 
   /** Update cart item quantity. */

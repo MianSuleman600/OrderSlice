@@ -28,6 +28,11 @@ export const orderApi = {
     return res.data.data.order;
   },
 
+  reorder: async (orderId: string, input: { fulfillment: 'delivery'; addressId: string } | { fulfillment: 'takeaway' }) => {
+    const res = await apiClient.post<{ data: { unavailable: string[] } }>(`/orders/${orderId}/reorder`, input);
+    return res.data.data;
+  },
+
   confirmDelivery: async (orderId: string): Promise<Order> => {
     const res = await apiClient.patch<{ success: boolean; data: { order: Order } }>(`/orders/${orderId}/confirm-delivery`);
     return res.data.data.order;

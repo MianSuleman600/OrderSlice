@@ -13,6 +13,8 @@ import {
   forgotPasswordRateLimit,
   refreshRateLimit,
   generalAuthRateLimit,
+  sensitiveUserRateLimit,
+  sensitiveIpRateLimit,
 } from "./auth.rateLimit.js";
 
 const guestCheckoutLimit = rateLimit({
@@ -41,7 +43,8 @@ export function createAuthRouter(role: UserRole): Router {
   router.post("/logout",               asyncHandler(ctrl.logout));
   router.post("/forgot-password",      forgotPasswordRateLimit, asyncHandler(ctrl.forgotPassword));
   router.post("/reset-password",       forgotPasswordRateLimit, asyncHandler(ctrl.resetPassword));
-  router.post("/change-password",      asyncHandler(ctrl.changePassword));
+  router.post("/change-password",      sensitiveIpRateLimit, sensitiveUserRateLimit, asyncHandler(ctrl.changePassword));
+  router.post("/set-password",         sensitiveIpRateLimit, sensitiveUserRateLimit, asyncHandler(ctrl.setPassword));
   router.get ("/me",                   asyncHandler(ctrl.getMe));
 
   return router;

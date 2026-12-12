@@ -26,6 +26,11 @@ export type AuditAction =
   | "auth.password.reset_request"
   | "auth.password.reset_complete"
   | "auth.password.change_failure"
+  | "auth.password.setup_request"
+  | "auth.password.setup_failure"
+
+  // ── Account lifecycle ────────────────────────────────────────────────────
+  | "auth.account.delete"
 
   // ── Loyalty ───────────────────────────────────────────────────────────────
   | "loyalty.redeem"
@@ -52,7 +57,9 @@ export type AuditAction =
   | "admin.subscription.cancelled"
   | "admin.plan.definition.created"
   | "admin.plan.definition.updated"
-  | "admin.plan.definition.deleted";
+  | "admin.plan.definition.deleted"
+  | "admin.phone.blocked"
+  | "admin.phone.unblocked";
 
 // =============================================================================
 // CONTEXT

@@ -7,6 +7,7 @@ export function GET() {
     (supabaseUrl ? supabaseUrl.replace(/\/+$/, '') + '/storage/v1/object/public/shop-images' : '');
   const config = {
     buildId: process.env.ORDERSLICE_PWA_BUILD_ID ?? 'dev',
+    development: process.env.NODE_ENV === 'development',
     mediaBase,
     firebase: {
       apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,

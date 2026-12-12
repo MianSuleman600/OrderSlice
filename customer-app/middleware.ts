@@ -55,6 +55,10 @@ export function middleware(request: NextRequest) {
     const token = request.cookies.get(COOKIE_NAME)?.value;
 
     if (!token) {
+      // The cart still renders through RequireAuth after a failed Google attempt.
+      if (pathname === '/cart' && request.nextUrl.searchParams.get('signin') === 'google-failed') {
+        return NextResponse.next();
+      }
       const loginUrl = new URL('/login', request.url);
       loginUrl.searchParams.set('next', pathname);
       return NextResponse.redirect(loginUrl);

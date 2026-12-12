@@ -43,7 +43,12 @@ export default function MobilePageHeader({
             {title}
           </h1>
         </div>
-        {right && <div className="shrink-0">{right}</div>}
+        <div className="flex shrink-0 items-center gap-1">
+          <Link href="/?q=" aria-label="Search restaurants or dishes" className="grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted">
+            <UiIcon name="search" className="h-5 w-5" />
+          </Link>
+          {right}
+        </div>
       </div>
     </header>
   );

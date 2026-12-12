@@ -27,6 +27,7 @@ const orderIpLimiter = rateLimit({
 router.post("/", orderIpLimiter, placeOrderLimiter, asyncHandler(ctrl.placeOrder));
 router.get("/", asyncHandler(ctrl.getOrders));
 router.get("/:orderId", asyncHandler(ctrl.getOrderById));
+router.post("/:orderId/reorder", placeOrderLimiter, asyncHandler(ctrl.reorderOrder));
 router.patch("/:orderId/cancel", asyncHandler(ctrl.cancelOrder));
 router.patch("/:orderId/confirm-delivery", asyncHandler(ctrl.confirmDelivery));
 

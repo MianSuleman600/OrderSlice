@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Dialog } from 'radix-ui';
 import { MapPin, Navigation, X } from 'lucide-react';
 import type { CustomerAddress } from '@/features/orders/types';
 import { DeliveryZonePicker } from '@/src/components/DeliveryZonePicker';
@@ -38,14 +39,17 @@ function LocationOptions({
   locating, locationMessage, suggestion, onDetect, onConfirmPin, onSelectZone, onSelectAddress,
 }: Props) {
   const [pendingZone, setPendingZone] = useState<DeliveryZone | null>();
-  return <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/45 sm:items-center" onClick={onClose}>
-    <section role="dialog" aria-modal="true" aria-labelledby="delivery-location-title"
-      className="max-h-[85dvh] w-full max-w-lg space-y-4 overflow-auto rounded-t-3xl bg-background p-5 text-foreground sm:rounded-3xl"
-      onClick={event => event.stopPropagation()}
-      onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
+  const previousFocus = useRef<HTMLElement | null>(null);
+  return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[110] bg-black/45" />
+      <Dialog.Content aria-describedby={undefined}
+        onOpenAutoFocus={() => { previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+        onCloseAutoFocus={event => { event.preventDefault(); previousFocus.current?.focus(); }}
+        className="fixed inset-x-0 bottom-0 z-[111] mx-auto max-h-[85dvh] w-full max-w-lg space-y-4 overflow-auto rounded-t-3xl bg-background p-5 text-foreground sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-3xl">
       <header className="flex items-center justify-between gap-3">
-        <h2 id="delivery-location-title" className="text-lg font-bold">Deliver to · ڈیلیوری کا پتہ</h2>
-        <button type="button" onClick={onClose} aria-label="Close delivery picker" className="rounded-full p-2"><X size={20} /></button>
+        <Dialog.Title className="text-lg font-bold">Deliver to</Dialog.Title>
+        <Dialog.Close type="button" aria-label="Close delivery picker" className="rounded-full p-2"><X size={20} /></Dialog.Close>
       </header>
       {addresses.length > 0 && <div className="grid gap-2">
         <h3 className="text-sm font-semibold">Saved addresses</h3>
@@ -84,6 +88,7 @@ function LocationOptions({
       <DeliveryZonePicker zones={zones} value={pendingZone === undefined ? currentZoneId : pendingZone?.id ?? null} onChange={setPendingZone} />
       {pendingZone && <button type="button" onClick={() => onSelectZone(pendingZone)} className="block w-full rounded-xl bg-orange-600 p-3 font-bold text-white">Deliver to {pendingZone.name}</button>}
       <Link href="/profile#addresses" onClick={onClose} className="block text-sm font-semibold text-orange-700 dark:text-orange-400">Manage saved addresses</Link>
-    </section>
-  </div>;
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }

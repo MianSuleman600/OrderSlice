@@ -1,32 +1,34 @@
 import { expect, test } from '@playwright/test';
+import { mockCustomerAuth } from '../../helpers/mock-api';
 
-test('name and phone start guest checkout without an OTP step', async ({ page }) => {
-  const guest = {
-    id: '9a4b0bb2-67d6-4d3a-81bc-78d753e4d479', role: 'customer', customerId: 'guest-customer',
-    email: null, emailVerified: false, isGuest: true, fullName: 'Guest Test', phone: '+923001234567',
-  };
-  let signedIn = false;
-  await page.route('**/api/v1/customer/auth/me', route => route.fulfill(signedIn
-    ? { json: { success: true, data: { user: guest } } }
-    : { status: 401, json: { success: false } }));
-  await page.route('**/api/v1/customer/auth/guest-checkout', route => {
-    expect(route.request().postDataJSON()).toEqual({ fullName: 'Guest Test', phone: '03001234567' });
-    signedIn = true;
-    return route.fulfill({
-      status: 201,
-      headers: { 'set-cookie': 'customer_access_token=guest-test; Path=/; HttpOnly; SameSite=Lax' },
-      json: { success: true, data: { user: guest } },
-    });
-  });
+test('cart sign-in offers email and Google without name-and-phone entry', async ({ page }) => {
+  await page.route('**/api/v1/customer/auth/me', route => route.fulfill({ status: 401, json: {} }));
+  await page.goto('/cart');
+  await expect(page.getByText('Welcome back')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue with name and phone' })).toHaveCount(0);
+});
+
+test('Google callback exchanges a session once and returns to the cart', async ({ page }) => {
+  await mockCustomerAuth(page);
   await page.route('**/api/v1/customer/cart', route => route.fulfill({ json: { data: { cart: null } } }));
-  await page.route('**/api/v1/customer/addresses', route => route.fulfill({ json: { data: { addresses: [] } } }));
-
-  await page.goto('/login?next=/cart');
-  await page.getByRole('button', { name: 'Continue with name and phone' }).click();
-  await page.getByLabel('Your name').fill('Guest Test');
-  await page.getByLabel('Pakistani mobile number').fill('03001234567');
-  await page.getByRole('button', { name: 'Continue as guest' }).click();
+  await page.addInitScript(() => sessionStorage.setItem('orderslice-google-return-path', '/cart'));
+  let attempts = 0;
+  await page.route('**/api/v1/customer/auth/social-login', route => {
+    attempts++;
+    expect(route.request().postDataJSON()).toMatchObject({ provider: 'google', accessToken: 'test-only', refreshToken: 'test-only-refresh' });
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.goto('/auth/callback#access_token=test-only&refresh_token=test-only-refresh');
   await expect(page).toHaveURL(/\/cart$/);
-  await expect(page.getByRole('dialog', { name: 'Authentication' })).not.toBeVisible();
-  expect(signedIn).toBe(true);
+  await expect(page.getByText('Your cart is empty')).toBeVisible();
+  expect(attempts).toBe(1);
+});
+
+test('Google callback failure returns to the cart sign-in prompt', async ({ page }) => {
+  await page.route('**/api/v1/customer/auth/me', route => route.fulfill({ status: 401, json: {} }));
+  await page.route('**/api/v1/customer/auth/social-login', route => route.fulfill({ status: 401, json: {} }));
+  await page.goto('/auth/callback#access_token=test-only&refresh_token=test-only-refresh');
+  await expect(page).toHaveURL(/\/cart\?signin=google-failed$/);
+  await expect(page.getByText('Sign in to view your cart')).toBeVisible();
 });

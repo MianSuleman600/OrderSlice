@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { useLanguage } from '@/src/lib/i18n/LanguageContext';
-import LanguageSwitcher from '@/src/components/LanguageSwitcher';
 
 const NAV_LINKS = [
   { key: "nav.dashboard",  hash: "dashboard"    },
@@ -101,7 +100,6 @@ export default function LandingHeader() {
         >
           {!isAuthRoute ? (
             <>
-              <LanguageSwitcher />
               <Link
                 href="/register"
                 className="header-cta"

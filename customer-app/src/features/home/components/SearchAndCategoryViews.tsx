@@ -149,6 +149,7 @@ export function SearchView({
   onSaveKeyword,
   shops,
   dishes,
+  loading, failed, onRetry, loadMore, loadingMore, loadMoreFailed,
   onBack,
 }: {
   search: string;
@@ -157,27 +158,21 @@ export function SearchView({
   onSaveKeyword: (kw: string) => void;
   shops: ShopCardData[];
   dishes: AggregatedDish[];
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  loadMore?: () => void;
+  loadingMore: boolean;
+  loadMoreFailed: boolean;
   onBack: () => void;
 }) {
   const { cartCount } = useCart();
-  const { location } = useLocation();
+  const { location, setShowPrompt } = useLocation();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const q = search.trim().toLowerCase();
 
-  const matchingShops = useMemo(() => {
-    const list = q
-      ? shops.filter((s) => {
-          const p = s.profile;
-          if (!p) return false;
-          return (
-            p.shopName.toLowerCase().includes(q) ||
-            (p.cuisineType ?? '').toLowerCase().includes(q) ||
-            (p.city ?? '').toLowerCase().includes(q)
-          );
-        })
-      : shops;
-    return list.slice(0, q ? 6 : 4);
-  }, [shops, q]);
+  const restaurants = shops.filter(shop => shop.profile);
+  const matchingShops = q ? restaurants : restaurants.slice(0, 4);
 
   const matchingDishes = useMemo(() => {
     const list = q
@@ -242,17 +237,19 @@ export function SearchView({
       </div>
 
       {/* Search Input */}
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} role="search" aria-label="Restaurant and dish search">
         <div className="flex h-[56px] items-center gap-3 rounded-[12px] bg-[#F6F6F6] dark:bg-input px-4">
           <UiIcon name="search" className="h-[18px] w-[18px] text-[#A0A5BA] shrink-0" />
           <input
             ref={inputRef}
             autoFocus
-            type="text"
+            type="search"
+            aria-label="Search restaurants and dishes"
+            maxLength={200}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Pizza, Zinger Burger, Karahi..."
-            className="w-full bg-transparent text-[14.5px] text-[#181C2E] dark:text-foreground placeholder:text-[#A0A5BA] focus:outline-none"
+            className="w-full bg-transparent text-[14.5px] text-[#181C2E] dark:text-foreground placeholder:text-[#A0A5BA] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
           {search && (
             <button
@@ -269,6 +266,9 @@ export function SearchView({
           )}
         </div>
       </form>
+      <button type="button" onClick={() => setShowPrompt(true)} className="mt-3 min-h-11 text-left text-sm font-medium text-primary underline underline-offset-4">
+        {location?.area ? `Delivery location: ${location.area}` : 'Choose a delivery location'}
+      </button>
 
       {/* Recent Keywords */}
       {recentKeywords.length > 0 && (
@@ -300,13 +300,15 @@ export function SearchView({
       )}
 
       {/* Suggested Restaurants */}
-      <section className="mt-7">
+      <section className="mt-7" aria-busy={loading}>
         <h2 className="font-display text-[18px] font-normal text-[#32343E] dark:text-foreground mb-2">
           {q ? 'Matching Restaurants' : 'Suggested Restaurants'}
         </h2>
-        {matchingShops.length === 0 ? (
-          <p className="py-4 text-[13px] text-[#A0A5BA]">
-            No restaurants matched &ldquo;{search.trim()}&rdquo;
+        {loading ? <p role="status" className="py-4 text-sm text-muted-foreground">Finding restaurants…</p> : failed ? (
+          <div className="py-4 text-sm"><p role="status">Could not load restaurants.</p><button type="button" onClick={onRetry} className="mt-2 underline">Try again</button></div>
+        ) : matchingShops.length === 0 ? (
+          <p role="status" className="py-4 text-[13px] text-muted-foreground">
+            {q ? `No restaurants matched “${search.trim()}”. Try another search or change your delivery location.` : 'No restaurants are available for this location.'}
           </p>
         ) : (
           <div className="divide-y divide-[#EBEBEB] dark:divide-border/60">
@@ -353,13 +355,16 @@ export function SearchView({
             })}
           </div>
         )}
+        {!loading && !failed && loadMore && <button type="button" disabled={loadingMore} onClick={loadMore} className="mt-4 rounded-full border border-border px-4 py-2 text-sm font-semibold">
+          {loadingMore ? 'Loading…' : loadMoreFailed ? 'Retry loading restaurants' : 'Load more restaurants'}
+        </button>}
       </section>
 
       {/* Popular Fast Food / Matching Dishes */}
       {matchingDishes.length > 0 && (
         <section className="mt-7">
           <h2 className="font-display text-[18px] font-normal text-[#32343E] dark:text-foreground mb-3">
-            {q ? 'Matching Dishes' : 'Popular Fast Food'}
+            {q ? 'Matching dishes from featured restaurants' : 'Popular Fast Food'}
           </h2>
           <div className="grid grid-cols-2 gap-x-4 gap-y-2">
             {matchingDishes.map((dish, idx) => (
@@ -389,6 +394,8 @@ export function CategoryBrowseView({
   hasActiveFilters,
   dishes,
   shops,
+  moreRestaurants,
+  hasDeliveryFilter,
 }: {
   activeCategory: string;
   categories: Array<{ id: string; label: string }>;
@@ -399,6 +406,8 @@ export function CategoryBrowseView({
   hasActiveFilters: boolean;
   dishes: AggregatedDish[];
   shops: ShopCardData[];
+  moreRestaurants: React.ReactNode;
+  hasDeliveryFilter: boolean;
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
@@ -531,7 +540,7 @@ export function CategoryBrowseView({
       {/* Open Restaurants below */}
       <section className="mt-9">
         <h2 className="font-display text-[20px] font-normal text-[#32343E] dark:text-foreground mb-4">
-          Open Restaurants
+          {hasDeliveryFilter ? 'Restaurants in your area' : 'All Restaurants'}
         </h2>
         {shops.length === 0 ? (
           <div className="rounded-[18px] bg-[#F6F6F6] p-6 text-center">
@@ -553,6 +562,7 @@ export function CategoryBrowseView({
             ))}
           </div>
         )}
+        {moreRestaurants}
       </section>
     </motion.div>
   );

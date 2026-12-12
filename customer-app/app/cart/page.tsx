@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Dialog } from 'radix-ui';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
@@ -22,6 +24,7 @@ import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
 import EmptyState from '@/src/components/EmptyState';
 import { cn, formatCurrency } from '@/lib/utils';
+import { isValidPakistaniMobile, normalizePakistaniMobileInput, toLocalPakistaniMobile } from '@/src/lib/phone';
 import apiClient from '@/lib/apiClient';
 import { getDefaultPaymentMethod } from '@/src/lib/defaultPayment';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
@@ -236,6 +239,7 @@ function CartSkeleton() {
 // ─── Main CartContent ──────────────────────────────────────────────────────────
 
 function CartContent() {
+  const searchParams = useSearchParams();
   const {
     cart, cartCount, cartTotal, updateItemQty, removeItem, clearCart, isLoading: cartLoading,
   } = useCart();
@@ -247,7 +251,7 @@ function CartContent() {
   const isOnline = useOnlineStatus();
   const [showCheckout, setShowCheckout] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
-  const [orderType, setOrderType] = useState<OrderType>('delivery');
+  const [orderType, setOrderType] = useState<OrderType>(() => searchParams.get('fulfillment') === 'takeaway' ? 'takeaway' : 'delivery');
   const [paymentType, setPaymentType] = useState<PaymentType>(() => getDefaultPaymentMethod() ?? 'cash');
   const [orderNotes, setOrderNotes] = useState('');
   const [customerMobile, setCustomerMobile] = useState('');
@@ -257,6 +261,7 @@ function CartContent() {
   const [loadedShopId, setLoadedShopId] = useState<string | null>(null);
 
   const checkoutSectionRef = useRef<HTMLDivElement>(null);
+  const placeOrderButtonRef = useRef<HTMLButtonElement>(null);
 
   const minOrder = Number(cart?.shop?.settings?.minOrderAmount ?? 0);
   const belowMin = cartTotal < minOrder && minOrder > 0;
@@ -335,17 +340,18 @@ function CartContent() {
   const effectiveSelectedTable = orderType === 'dine_in' ? selectedTable : null;
 
   const needsMobile = resolvedPaymentType === 'jazzcash' || resolvedPaymentType === 'easypaisa';
-  const buyerPhone = (contactPhone ?? user?.phone ?? '').trim();
-  const validBuyerPhone = /^(03|\+923)\d{9}$/.test(buyerPhone.replace(/[\s()-]/g, ''));
+  const buyerPhone = toLocalPakistaniMobile(contactPhone ?? user?.phone);
+  const validBuyerPhone = isValidPakistaniMobile(buyerPhone);
+  const validCustomerMobile = isValidPakistaniMobile(customerMobile);
   const checkoutDisabled =
     belowMin ||
     !cart?.shop?.isAcceptingOrders ||
     placeOrder.isPending ||
     !isOnline ||
     (orderType === 'delivery' && !resolvedAddressId) ||
-    (orderType === 'delivery' && resolvedPaymentType === 'cash' && !validBuyerPhone) ||
+    !validBuyerPhone ||
     (orderType === 'dine_in' && !effectiveSelectedTable) ||
-    (needsMobile && !customerMobile.trim());
+    (needsMobile && !validCustomerMobile);
 
   const handleShowCheckout = useCallback(() => {
     setShowCheckout(true);
@@ -609,19 +615,19 @@ function CartContent() {
                 </div>
 
                 {/* Step indicator */}
-                <div className="mb-5 flex items-center gap-2" role="progressbar" aria-label="Checkout progress" aria-valuenow={3} aria-valuemin={1} aria-valuemax={4}>
-                  {['Cart', 'Details', 'Payment', 'Confirm'].map((step, idx) => (
+                <div className="mb-5 flex flex-wrap items-center gap-2" role="progressbar" aria-label="Checkout progress" aria-valuenow={2} aria-valuemin={1} aria-valuemax={3}>
+                  {['Cart', 'Details and payment', 'Confirm'].map((step, idx) => (
                     <div key={step} className="flex flex-1 items-center gap-2">
                       <div className={cn(
                         'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
-                        idx < 3 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                        idx <= 1 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
                       )}>
-                        {idx < 3 ? '✓' : idx + 1}
+                        {idx === 0 ? '✓' : idx + 1}
                       </div>
-                      <span className={cn('text-[10px] font-semibold uppercase tracking-wide', idx < 3 ? 'text-primary' : 'text-muted-foreground')}>
+                      <span className={cn('text-[10px] font-semibold uppercase tracking-wide', idx <= 1 ? 'text-primary' : 'text-muted-foreground')}>
                         {step}
                       </span>
-                      {idx < 3 && <div className="h-px flex-1 bg-primary/30" />}
+                      {idx < 2 && <div className="h-px flex-1 bg-primary/30" />}
                     </div>
                   ))}
                 </div>
@@ -722,10 +728,28 @@ function CartContent() {
                 )}
 
                 <label className="mb-4 grid gap-1 text-sm font-semibold">
-                  Phone for the shop {orderType === 'delivery' && resolvedPaymentType === 'cash' ? '(required)' : '(optional)'}
-                  <input type="tel" autoComplete="tel" maxLength={30} value={buyerPhone} placeholder="03XXXXXXXXX"
-                    onChange={event => { setContactPhone(event.target.value); placeOrder.reset(); }} className="min-h-11 rounded-xl border border-border bg-background px-3 font-normal" />
+                  Phone number <span className="font-normal text-muted-foreground">(required)</span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    maxLength={11}
+                    pattern="03[0-9]{9}"
+                    value={buyerPhone}
+                    placeholder="03XXXXXXXXX"
+                    aria-invalid={buyerPhone.length > 0 && !validBuyerPhone}
+                    onChange={event => {
+                      setContactPhone(normalizePakistaniMobileInput(event.target.value));
+                      placeOrder.reset();
+                    }}
+                    className="min-h-11 rounded-xl border border-border bg-background px-3 font-normal"
+                  />
                 </label>
+                {buyerPhone.length > 0 && !validBuyerPhone && (
+                  <p role="alert" className="mb-3 -mt-2 text-xs font-medium text-destructive">
+                    Enter an 11-digit mobile number in 03XXXXXXXXX format.
+                  </p>
+                )}
                 {(errorCode === 'COD_DISABLED' || errorCode === 'COD_ALREADY_ACTIVE') && (
                   <p role="alert" className="mb-3 rounded-xl bg-orange-500/10 p-3 text-sm">
                     {errorCode === 'COD_DISABLED' ? 'Cash on delivery is unavailable for this number. Choose another payment method below.' : 'This number already has an active cash delivery. Check Orders or choose another payment method.'}
@@ -775,11 +799,19 @@ function CartContent() {
                         id="customer-mobile"
                         type="tel"
                         inputMode="numeric"
+                        maxLength={11}
+                        pattern="03[0-9]{9}"
                         value={customerMobile}
-                        onChange={(e) => setCustomerMobile(e.target.value.replace(/\D/g, '').slice(0, 12))}
-                        placeholder="03XX-XXXXXXX"
+                        onChange={(e) => setCustomerMobile(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                        placeholder="03XXXXXXXXX"
+                        aria-invalid={customerMobile.length > 0 && !validCustomerMobile}
                         className="w-full rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground/50 focus:border-primary focus:bg-card focus:ring-4 focus:ring-primary/10"
                       />
+                      {customerMobile.length > 0 && !validCustomerMobile && (
+                        <p role="alert" className="mt-1 text-[11px] font-medium text-destructive">
+                          Enter an 11-digit mobile number in 03XXXXXXXXX format.
+                        </p>
+                      )}
                       <p className="mt-1 text-[11px] text-muted-foreground">Your JazzCash/EasyPaisa registered mobile number</p>
                     </div>
                   )}
@@ -804,6 +836,7 @@ function CartContent() {
 
                 {/* Place Order */}
                 <button
+                  ref={placeOrderButtonRef}
                   onClick={handlePlaceOrder}
                   disabled={checkoutDisabled}
                   className="flex w-full h-[54px] items-center justify-center gap-2 rounded-[14px] bg-[#FF7622] text-[15px] font-bold uppercase tracking-wide text-white shadow-warm transition hover:bg-[#e86717] active:scale-[0.98] disabled:opacity-50"
@@ -829,14 +862,15 @@ function CartContent() {
       <MobileBottomNav />
 
       {/* ── Checkout Confirmation Dialog ──────────────────────────────────── */}
-      {showConfirmDialog && (
-        <>
-          <div
-            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
-            onClick={() => setShowConfirmDialog(false)}
-          />
-          <div className="fixed inset-x-4 top-1/2 z-50 mx-auto max-w-sm -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-foreground">Confirm Your Order</h3>
+      <Dialog.Root open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm" />
+          <Dialog.Content aria-describedby={undefined} onCloseAutoFocus={event => {
+            if (!placeOrderButtonRef.current) return;
+            event.preventDefault();
+            placeOrderButtonRef.current.focus();
+          }} className="fixed inset-x-4 top-1/2 z-[71] mx-auto max-w-sm -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-2xl">
+            <Dialog.Title className="text-base font-bold text-foreground">Confirm Your Order</Dialog.Title>
             <div className="mt-3 space-y-2 rounded-xl bg-muted/50 p-3 text-sm">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{cartCount} item{cartCount !== 1 ? 's' : ''}</span>
@@ -886,9 +920,9 @@ function CartContent() {
                 Place Order
               </button>
             </div>
-          </div>
-        </>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }
@@ -896,7 +930,7 @@ function CartContent() {
 export default function CartPage() {
   return (
     <RequireAuth gateIcon={ShoppingBag} gateHeading="Sign in to view your cart" gateBody="You need an account to save cart items and complete checkout.">
-      <CartContent />
+      <Suspense fallback={<p role="status" className="p-5">Loading your cart…</p>}><CartContent /></Suspense>
     </RequireAuth>
   );
 }

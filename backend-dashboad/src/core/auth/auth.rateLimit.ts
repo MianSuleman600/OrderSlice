@@ -72,6 +72,42 @@ const byEmail = (req: Request): string => {
   return typeof email === "string" ? email.toLowerCase().trim() : byIp(req);
 };
 
+const ACCESS_COOKIE_NAMES = [
+  "customer_access_token",
+  "owner_access_token",
+  "admin_access_token",
+] as const;
+
+/**
+ * Supabase subject (`sub`) from the access-token cookie, WITHOUT verifying
+ * the signature. Used only as a rate-limit bucket key — the route itself
+ * still authenticates the token. Falls back to the IP when no token is set.
+ */
+function accessTokenSubject(req: Request): string | null {
+  const cookies = (req as Request & { cookies?: Record<string, unknown> }).cookies;
+  if (!cookies) return null;
+
+  for (const name of ACCESS_COOKIE_NAMES) {
+    const token = cookies[name];
+    if (typeof token !== "string") continue;
+    const parts = token.split(".");
+    if (parts.length !== 3) continue;
+    try {
+      const payload = JSON.parse(
+        Buffer.from(parts[1]!, "base64url").toString("utf8"),
+      ) as { sub?: unknown };
+      if (typeof payload.sub === "string" && payload.sub) return payload.sub;
+    } catch {
+      // Malformed token — fall through to the IP bucket.
+    }
+  }
+  return null;
+}
+
+/** Authenticated user id, falling back to the IP when no token is present. */
+const byAccessSubject = (req: Request): string =>
+  accessTokenSubject(req) ?? `ip:${byIp(req)}`;
+
 // =============================================================================
 // SHARED DEFAULTS
 // =============================================================================
@@ -154,6 +190,37 @@ export const forgotPasswordRateLimit = rateLimit({
   max:          5,
   keyGenerator: byEmail,
   handler:      makeMessage("Too many password reset requests — please try again in an hour"),
+});
+
+/**
+ * SENSITIVE ACCOUNT ACTIONS — 10 attempts per 15 minutes per signed-in user.
+ *
+ * Keyed on the Supabase subject rather than the IP so mobile-carrier NAT
+ * (thousands of users behind one IP) cannot let one user lock out others.
+ * Applied to change-password and delete-account, which both verify the
+ * current password. Successful requests are not counted.
+ */
+export const sensitiveUserRateLimit = rateLimit({
+  ...DEFAULTS,
+  windowMs:               15 * 60 * 1_000,
+  max:                    10,
+  keyGenerator:           byAccessSubject,
+  skipSuccessfulRequests: true,
+  handler:                makeMessage("Too many attempts — please try again in 15 minutes"),
+});
+
+/**
+ * SENSITIVE ACCOUNT ACTIONS — loose 50 attempts per 15 minutes per IP.
+ * A second, wider net that still catches scripted abuse from one source
+ * without punishing legitimate users behind carrier-grade NAT.
+ */
+export const sensitiveIpRateLimit = rateLimit({
+  ...DEFAULTS,
+  windowMs:               15 * 60 * 1_000,
+  max:                    50,
+  keyGenerator:           byIp,
+  skipSuccessfulRequests: true,
+  handler:                makeMessage("Too many attempts from this network — please try again in 15 minutes"),
 });
 
 /**

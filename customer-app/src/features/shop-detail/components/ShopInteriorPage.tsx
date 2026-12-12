@@ -16,6 +16,7 @@ import { ReportImage } from '@/src/components/media/ReportImage';
 import ShareMenu from '@/src/components/ShareMenu';
 import { useCart } from '@/src/providers/CartContext';
 import CustomerNavbar from '@/src/layouts/CustomerNavbar';
+import { useLocation } from '@/src/providers/LocationContext';
 import CustomerFooter from '@/src/layouts/CustomerFooter';
 import MobileBottomNav from '@/src/layouts/MobileBottomNav';
 import { cn, formatCurrency } from '@/lib/utils';
@@ -113,6 +114,7 @@ function MenuDish({ item, slug, shopId, drinks = false }: {
 }
 
 function ShopOverview({ shop, slug, onReviews }: { shop: ShopDetail; slug: string; onReviews: () => void }) {
+  const { location } = useLocation();
   const hasShopCover = Boolean(shop.banner?.src || shop.bannerUrl);
   const { data: banners } = useQuery({
     queryKey: ['customer-shop-banners', shop.id],
@@ -149,7 +151,7 @@ function ShopOverview({ shop, slug, onReviews }: { shop: ShopDetail; slug: strin
               </button>
             )}
             {prep != null && prep > 0 && <span className="inline-flex items-center gap-1.5"><Clock size={15} className="text-primary" aria-hidden="true" />{prep} min prep</span>}
-            {fee !== null && Number.isFinite(fee) && <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-primary" aria-hidden="true" />{fee === 0 ? 'Free delivery' : formatCurrency(fee) + ' delivery'}</span>}
+            {(location?.zoneId || location?.hasPin) && fee !== null && Number.isFinite(fee) && <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-primary" aria-hidden="true" />{fee === 0 ? 'Free delivery' : formatCurrency(fee) + ' delivery'}</span>}
             {closed && <span className="rounded-full bg-tertiary px-2.5 py-1 text-tertiary-foreground">{shop.isAcceptingOrders ? 'Closed now' : 'Orders paused'}</span>}
           </div>
         </div>
@@ -310,6 +312,7 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
   const [search, setSearch] = useState('');
   const [reviewsOpen, setReviewsOpen] = useState(false);
   const reviewsRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
@@ -400,16 +403,15 @@ export default function ShopInteriorPage({ slug }: { slug: string }) {
 
       <main className="pb-32 lg:pb-16">
         <div className="mx-auto max-w-6xl px-4 sm:px-7">
-          <label className="flex min-h-[50px] items-center gap-3 rounded-[15px] bg-input px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-primary/60">
+          <div role="search" aria-label="Restaurant menu search" className="flex min-h-[50px] items-center gap-3 rounded-[15px] bg-input px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-primary/60">
             <Search size={18} aria-hidden="true" />
-            <span className="sr-only">Search menu</span>
-            <input type="search" value={search} onChange={event => {
-              if (!search && event.target.value) setFilter('all');
+            <input ref={searchRef} type="search" aria-label="Search menu" value={search} onChange={event => {
+              if (!search.trim() && event.target.value.trim()) setFilter('all');
               setSearch(event.target.value);
             }} placeholder="Search dishes or deals"
               className="min-w-0 flex-1 bg-transparent py-3 text-[15px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden" />
-            {search && <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="grid size-9 place-items-center rounded-full hover:bg-card"><X size={15} /></button>}
-          </label>
+            {search && <button type="button" aria-label="Clear menu search" onClick={() => { setSearch(''); searchRef.current?.focus(); }} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-card"><X size={15} /></button>}
+          </div>
         </div>
 
         <div ref={railRef} className="sticky top-0 z-30 mt-3 border-b border-border/65 bg-background/95 backdrop-blur lg:top-16">

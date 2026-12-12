@@ -531,9 +531,9 @@ export default function ShopItemDetailPage({
   const shopClosedReason = !shop
     ? null
     : !isShopAccepting
-      ? 'Kitchen abhi orders nahi le raha (Shop paused)'
+      ? 'This restaurant is not accepting orders right now.'
       : !isShopOpen
-        ? 'Kitchen abhi band hai'
+        ? 'This restaurant is currently closed.'
         : null;
   const variantUnavailable = Boolean(item?.hasVariants && !chosenVariant);
   const isAddDisabled = Boolean(shopClosedReason || variantUnavailable || isAddingThisItem);
@@ -646,15 +646,11 @@ export default function ShopItemDetailPage({
     profile: { city: shop.city },
     settings: shop.settings,
   });
-  const deliveryLabel =
-    metrics.deliveryFee === 0
-      ? 'Free'
-      : metrics.deliveryFee != null
-        ? formatCurrency(metrics.deliveryFee)
-        : 'Free';
-  const prepTimeLabel = item.displayPrepTime
-    ? `${item.displayPrepTime} min`
-    : `${metrics.etaMinutes} min`;
+  const deliveryLabel = (location?.zoneId || metrics.distanceKm !== null) && metrics.withinRadius && metrics.deliveryFee !== null
+    ? metrics.deliveryFee === 0 ? 'Free delivery' : formatCurrency(metrics.deliveryFee)
+    : null;
+  const prepMinutes = item.displayPrepTime ?? shop.settings?.avgPrepTimeMins;
+  const prepTimeLabel = prepMinutes != null && prepMinutes > 0 ? `${prepMinutes} min prep` : null;
   const spiceLevel = Math.min(3, Math.max(0, item.spiceLevel ?? 0));
   const showChips = shop.settings?.showInstructionChips ?? true;
 
@@ -818,14 +814,14 @@ export default function ShopItemDetailPage({
                   <UiIcon name="star" className="h-[18px] w-[18px] text-[#FF7622]" />
                   <span>{shop.avgRating > 0 ? shop.avgRating.toFixed(1) : '4.8'}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-normal">
+                {deliveryLabel && <span className="inline-flex items-center gap-1.5 font-normal">
                   <UiIcon name="car" className="h-[18px] w-[18px] text-[#FF7622]" />
                   <span>{deliveryLabel}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-normal">
+                </span>}
+                {prepTimeLabel && <span className="inline-flex items-center gap-1.5 font-normal">
                   <UiIcon name="watch" className="h-[18px] w-[18px] text-[#FF7622]" />
                   <span>{prepTimeLabel}</span>
-                </span>
+                </span>}
                 {spiceLevel > 0 && (
                   <span
                     className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[12px] font-bold text-red-600"

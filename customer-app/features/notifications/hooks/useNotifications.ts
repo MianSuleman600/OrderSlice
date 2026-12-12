@@ -1,173 +1,96 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { notificationApi, type NotificationItem, type NotificationListResult } from '../api/notificationApi';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import { useCustomer } from '@/features/auth/hooks/useCustomer';
-import { connectSocket } from '@/lib/socketClient';
+import { notificationApi, type NotificationPreferences } from '../api/notificationApi';
 
-export function useNotifications(limit = 30) {
-  const { isAuthenticated } = useCustomer();
-  const queryClient = useQueryClient();
+export const notificationKey = (userId: string | undefined) => ['customer-notifications', userId] as const;
+const unreadKey = (userId: string | undefined) => [...notificationKey(userId), 'unread-count'] as const;
 
-  const query = useQuery({
-    queryKey: ['customer-notifications', limit],
+export function useNotifications(limit = 5) {
+  const { user } = useCustomer();
+  return useQuery({
+    queryKey: [...notificationKey(user?.id), 'preview', limit],
     queryFn: () => notificationApi.getNotifications(limit),
-    enabled: isAuthenticated,
+    enabled: Boolean(user?.id),
     staleTime: 30_000,
   });
+}
 
-  // Real-time: insert new notification directly into cache — no HTTP round-trip
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const socket = connectSocket();
-
-    const handler = (data: { notification: NotificationItem }) => {
-      const incoming = data.notification;
-
-      // Prepend into notification list cache
-      queryClient.setQueryData<NotificationListResult>(
-        ['customer-notifications', limit],
-        (old) => {
-          if (!old) return old;
-          const alreadyExists = old.notifications.some((n) => n.id === incoming.id);
-          if (alreadyExists) return old;
-          return {
-            ...old,
-            notifications: [incoming, ...old.notifications].slice(0, limit),
-            total: old.total + 1,
-            unreadCount: old.unreadCount + 1,
-          };
-        },
-      );
-
-      // Keep unread-count query in sync
-      queryClient.setQueryData<number>(['customer-notifications-unread'], (old = 0) => old + 1);
-    };
-
-    socket.on('notification:new', handler);
-    return () => {
-      socket.off('notification:new', handler);
-    };
-  }, [isAuthenticated, queryClient, limit]);
-
-  return query;
+export function useNotificationInbox(unread: boolean) {
+  const { user } = useCustomer();
+  return useInfiniteQuery({
+    queryKey: [...notificationKey(user?.id), 'inbox', unread],
+    enabled: Boolean(user?.id),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => notificationApi.getNotifications(30, pageParam, unread, signal),
+    getNextPageParam: (lastPage, _pages, offset) => {
+      const count = lastPage.notifications.length;
+      return count > 0 && offset + count < lastPage.total ? offset + count : undefined;
+    },
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
 }
 
 export function useUnreadCount() {
-  const { isAuthenticated } = useCustomer();
-  const queryClient = useQueryClient();
-
-  const query = useQuery({
-    queryKey: ['customer-notifications-unread'],
-    queryFn: () => notificationApi.getUnreadCount(),
-    enabled: isAuthenticated,
+  const { user } = useCustomer();
+  return useQuery({
+    queryKey: unreadKey(user?.id),
+    queryFn: ({ signal }) => notificationApi.getUnreadCount(signal),
+    enabled: Boolean(user?.id),
     staleTime: 30_000,
-    // No refetchInterval — socket keeps count current; fallback handled by staleTime on focus
+    refetchInterval: 60_000,
   });
-
-  // Real-time: increment counter directly on socket event
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const socket = connectSocket();
-
-    const handler = () => {
-      queryClient.setQueryData<number>(
-        ['customer-notifications-unread'],
-        (old = 0) => old + 1,
-      );
-    };
-
-    socket.on('notification:new', handler);
-    return () => {
-      socket.off('notification:new', handler);
-    };
-  }, [isAuthenticated, queryClient]);
-
-  return query;
 }
 
-export function useMarkAsRead() {
-  const queryClient = useQueryClient();
+const readsInProgress = new Map<string, Promise<void>>();
 
+export function useMarkAsRead() {
+  const { user } = useCustomer();
+  const queryClient = useQueryClient();
+  const customerKey = notificationKey(user?.id);
   return useMutation({
-    mutationFn: (id: string) => notificationApi.markAsRead(id),
-    onMutate: async (id) => {
-      // Optimistic update
-      queryClient.setQueryData<NotificationListResult>(
-        ['customer-notifications', 30],
-        (old) => {
-          if (!old) return old;
-          const notifications = old.notifications.map((n) =>
-            n.id === id ? { ...n, readAt: new Date().toISOString() } : n
-          );
-          return {
-            ...old,
-            notifications,
-            unreadCount: Math.max(0, old.unreadCount - 1),
-          };
-        },
-      );
-      queryClient.setQueryData<number>(
-        ['customer-notifications-unread'],
-        (old = 0) => Math.max(0, old - 1),
-      );
+    mutationFn: (id: string) => {
+      const key = JSON.stringify([user?.id, id]);
+      const inProgress = readsInProgress.get(key);
+      if (inProgress) return inProgress;
+      const request = notificationApi.markAsRead(id).finally(() => readsInProgress.delete(key));
+      readsInProgress.set(key, request);
+      return request;
     },
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications'] });
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications-unread'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: customerKey }),
+    onError: () => toast.error('Could not mark the notification as read. Try again.', { id: 'notification-read' }),
   });
 }
 
 export function useMarkAllAsRead() {
+  const { user } = useCustomer();
   const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: () => notificationApi.markAllAsRead(),
-    onMutate: async () => {
-      const now = new Date().toISOString();
-      queryClient.setQueryData<NotificationListResult>(
-        ['customer-notifications', 30],
-        (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            notifications: old.notifications.map((n) => ({ ...n, readAt: n.readAt ?? now })),
-            unreadCount: 0,
-          };
-        },
-      );
-      queryClient.setQueryData<number>(['customer-notifications-unread'], 0);
-    },
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications'] });
-      queryClient.invalidateQueries({ queryKey: ['customer-notifications-unread'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationKey(user?.id) }),
+    onError: () => toast.error('Could not mark notifications as read. Try again.', { id: 'notification-read-all' }),
   });
 }
 
 export function useNotificationPreferences() {
-  const { isAuthenticated } = useCustomer();
-
+  const { user } = useCustomer();
   return useQuery({
-    queryKey: ['customer-notification-prefs'],
+    queryKey: [...notificationKey(user?.id), 'preferences'],
     queryFn: () => notificationApi.getPreferences(),
-    enabled: isAuthenticated,
+    enabled: Boolean(user?.id),
     staleTime: 60_000,
   });
 }
 
 export function useUpdateNotificationPreferences() {
+  const { user } = useCustomer();
   const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: (data: Partial<import('../api/notificationApi').NotificationPreferences>) =>
-      notificationApi.updatePreferences(data),
-    onSuccess: (prefs) => {
-      queryClient.setQueryData(['customer-notification-prefs'], prefs);
-    },
+    mutationFn: (data: Partial<NotificationPreferences>) => notificationApi.updatePreferences(data),
+    onSuccess: prefs => queryClient.setQueryData([...notificationKey(user?.id), 'preferences'], prefs),
+    onError: () => toast.error('Could not save notification preferences. Try again.', { id: 'notification-preferences' }),
   });
 }

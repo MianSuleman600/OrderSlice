@@ -22,7 +22,6 @@ import {
 import { Button } from '@/components/ui/button';
 import toast from 'react-hot-toast';
 import { cn } from '@/lib/utils';
-import { useDebounce } from 'use-debounce';
 
 type SavedShopView = {
   id: string;
@@ -257,7 +256,6 @@ function CardSkeleton() {
 function StashContent() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
-  const [debouncedSearch] = useDebounce(search, 300);
   const [sortBy, setSortBy] = useState('recent');
   const [removeTarget, setRemoveTarget] = useState<SavedShopView | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -306,8 +304,8 @@ function StashContent() {
   const filtered = useMemo(() => {
     let result = items;
 
-    if (debouncedSearch.trim()) {
-      const q = debouncedSearch.trim().toLowerCase();
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
       result = result.filter(
         (i) => i.name.toLowerCase().includes(q) || i.cuisine.toLowerCase().includes(q),
       );
@@ -328,7 +326,7 @@ function StashContent() {
         break;
     }
     return sorted;
-  }, [items, debouncedSearch, sortBy]);
+  }, [items, search, sortBy]);
 
   const handleRemoveClick = useCallback((shop: SavedShopView) => {
     setRemoveTarget(shop);
@@ -384,11 +382,12 @@ function StashContent() {
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   ref={searchRef}
-                  type="text"
+                  type="search"
+                  aria-label="Search saved restaurants"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search stash..."
-                  className="h-10 w-full rounded-full border border-border/60 bg-background pl-10 pr-9 text-[13px] text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 placeholder:text-muted-foreground/60"
+                  className="h-10 w-full rounded-full border border-border/60 bg-background pl-10 pr-9 text-[13px] text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 placeholder:text-muted-foreground/60 [&::-webkit-search-cancel-button]:hidden"
                 />
                 {search && (
                   <button
@@ -448,7 +447,7 @@ function StashContent() {
               {isEmpty ? "Nothing stashed yet" : "No results found"}
             </h3>
             <p className="mb-6 max-w-xs text-[13px] text-muted-foreground leading-relaxed">
-              {search
+              {search.trim()
                 ? `No results for "${search}". Try a different search term.`
                 : 'Browse restaurants and tap the heart icon to save your favourites here.'}
             </p>

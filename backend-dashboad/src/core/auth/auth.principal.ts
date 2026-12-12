@@ -3,6 +3,7 @@ import { supabaseAdmin } from "../../config/supabaseClient.js";
 import { AppError } from "../../utils/AppError.js";
 import { auditLog } from "./auth.audit.js";
 import { findUserByIdentity } from "./auth.identity.js";
+import { assertSessionUsable, tokenIssuedAt } from "./auth.session.js";
 import type { AuthUser, UserRole } from "./auth.types.js";
 import { isGuestToken, resolveGuestPrincipal } from "./guestCustomer.js";
 
@@ -29,7 +30,13 @@ export async function findSupabaseAccount(supabaseId: string, expectedRole: User
   const account = await findUserByIdentity("supabase", supabaseId)
     ?? await prisma.user.findUnique({
       where: { id: supabaseId },
-      select: { id: true, email: true, role: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        passwordUpdatedAt: true,
+        profile: { select: { customer: { select: { status: true } } } },
+      },
     });
   if (expectedRole === "admin" && account?.role === "admin") {
     // Older sign-in recovery could leave a role row before provisioning a profile.
@@ -70,6 +77,16 @@ export async function resolveAccessPrincipal(
     throw new AppError("Account integrity error — please contact support", 403);
   }
 
+  // Reject stale tokens (issued before the last password change) and accounts
+  // that are deleted or mid-deletion. Supabase keeps old access tokens valid
+  // until expiry, so this is the only server-side revocation point.
+  assertSessionUsable({
+    email:             internalUser.email,
+    passwordUpdatedAt: internalUser.passwordUpdatedAt,
+    customerStatus:    internalUser.profile?.customer?.status,
+    tokenIssuedAt:     tokenIssuedAt(token),
+  });
+
   const fullName: unknown = user.user_metadata?.fullName;
   const principal: AuthUser = {
     id: internalUser.id,
@@ -77,6 +94,9 @@ export async function resolveAccessPrincipal(
     role: expectedRole,
     fullName: typeof fullName === "string" ? fullName : null,
     emailVerified: Boolean(user.email_confirmed_at),
+    hasPassword:
+      (user.identities ?? []).some((identity) => identity.provider === "email") ||
+      user.app_metadata?.["provider"] === "email",
   };
 
   if (expectedRole === "owner") {

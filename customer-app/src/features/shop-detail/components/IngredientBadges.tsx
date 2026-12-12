@@ -316,15 +316,6 @@ export function IngredientGrid({
             <span className="text-[11.5px] font-semibold text-[#181C2E] dark:text-foreground leading-tight line-clamp-1 max-w-[76px]">
               {ing.name}
             </span>
-            {ing.nameUr && (
-              <span
-                dir="rtl"
-                lang="ur"
-                className="-mt-1 text-[11px] text-[#646982] leading-tight line-clamp-1"
-              >
-                {ing.nameUr}
-              </span>
-            )}
           </motion.button>
         ))}
       </div>
@@ -377,11 +368,6 @@ export function IngredientGrid({
               <h4 className="mt-4 font-display text-[20px] font-bold text-[#181C2E] dark:text-foreground">
                 {selected.name}
               </h4>
-              {selected.nameUr && (
-                <p dir="rtl" lang="ur" className="mt-1 text-[17px] font-semibold text-[#646982]">
-                  {selected.nameUr}
-                </p>
-              )}
 
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 {selected.isVeg === true && (
@@ -401,7 +387,7 @@ export function IngredientGrid({
                 onClick={() => setSelected(null)}
                 className="mt-6 h-[48px] w-full rounded-[14px] bg-[#FF7622] text-[14px] font-bold text-white shadow-warm"
               >
-                Theek hai
+                Got it
               </button>
             </motion.div>
           </div>

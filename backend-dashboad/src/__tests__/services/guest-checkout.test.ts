@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../../../generated/prisma/client.js";
 
-const { create, findSession, deleteSessions } = vi.hoisted(() => ({
-  create: vi.fn(), findSession: vi.fn(), deleteSessions: vi.fn(),
+const { create, findSession, deleteSessions, findBlockedPhone } = vi.hoisted(() => ({
+  create: vi.fn(), findSession: vi.fn(), deleteSessions: vi.fn(), findBlockedPhone: vi.fn(),
 }));
 vi.mock("../../config/prisma.js", () => ({ prisma: {
   user: { create }, guestCustomerSession: { findUnique: findSession, deleteMany: deleteSessions },
+  blockedPhone: { findUnique: findBlockedPhone },
 } }));
 
 import { createGuestSession, guestCheckoutSchema, resolveGuestPrincipal, revokeGuestSession } from "../../core/auth/guestCustomer.js";
@@ -42,6 +43,18 @@ describe("guest checkout identity", () => {
     await expect(resolveGuestPrincipal(token)).rejects.toMatchObject({ statusCode: 401 });
     await revokeGuestSession(token);
     expect(deleteSessions).toHaveBeenCalledWith(findSession.mock.calls[0]?.[0] && { where: findSession.mock.calls[0][0].where });
+  });
+
+  it("refuses to start a guest session for a blocked phone number", async () => {
+    findBlockedPhone.mockResolvedValueOnce({ id: "blocked-1" });
+    await expect(
+      createGuestSession({ fullName: "Blocked Guest", phone: "+923001234567" }),
+    ).rejects.toMatchObject({ statusCode: 403, code: "PHONE_BLOCKED" });
+    expect(findBlockedPhone).toHaveBeenCalledWith({
+      where: { phone: "+923001234567" },
+      select: { id: true },
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

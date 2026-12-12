@@ -1,15 +1,19 @@
 'use client';
 
 import { Bell, Tag } from 'lucide-react';
+import { useState } from 'react';
+import { useNotificationContext } from '@/src/providers/NotificationProvider';
+import toast from 'react-hot-toast';
 import { useNotificationPreferences, useUpdateNotificationPreferences } from '../hooks/useNotifications';
 import type { NotificationPreferences } from '../api/notificationApi';
 
-function Toggle({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${checked ? 'bg-orange-500' : 'bg-neutral-300'}`}
@@ -27,8 +31,20 @@ const ROWS: { key: keyof NotificationPreferences; icon: typeof Bell; title: stri
 ];
 
 export default function NotificationPreferencesCard() {
-  const { data: prefs, isLoading } = useNotificationPreferences();
+  const { data: prefs, isLoading, isError, refetch } = useNotificationPreferences();
   const update = useUpdateNotificationPreferences();
+  const { permissionStatus, requestPermission } = useNotificationContext();
+  const [enabling, setEnabling] = useState(false);
+
+  async function enableBrowserNotifications() {
+    setEnabling(true);
+    try {
+      if (await requestPermission()) toast.success('Browser notifications enabled.');
+      else toast.error('Could not enable browser notifications. Check your browser permissions and try again.');
+    } finally {
+      setEnabling(false);
+    }
+  }
 
   return (
     <div className="rounded-2xl border border-neutral-100 bg-white p-5 shadow-sm">
@@ -36,8 +52,17 @@ export default function NotificationPreferencesCard() {
         <h3 className="text-sm font-semibold text-neutral-900">Notification Preferences</h3>
         <p className="text-xs text-neutral-500">Choose what push notifications you receive</p>
       </div>
+      {permissionStatus === 'unsupported' && <p className="mb-3 text-xs text-neutral-600">Browser notifications are unavailable here. You can still use the in-app inbox.</p>}
+      {permissionStatus === 'denied' && <p className="mb-3 text-xs text-neutral-600">Browser notifications are blocked. Allow them in your browser’s site settings.</p>}
+      {(permissionStatus === 'default' || permissionStatus === 'granted') && (
+        <button type="button" disabled={enabling} onClick={() => void enableBrowserNotifications()} className="mb-3 min-h-11 text-sm font-semibold underline disabled:opacity-50">
+          {enabling ? 'Connecting…' : permissionStatus === 'granted' ? 'Reconnect browser notifications' : 'Enable browser notifications'}
+        </button>
+      )}
 
-      {isLoading || !prefs ? (
+      {isError && !prefs ? (
+        <div role="alert" className="text-sm"><p>Could not load notification preferences.</p><button type="button" className="mt-2 underline" onClick={() => void refetch()}>Try again</button></div>
+      ) : isLoading || !prefs ? (
         <div className="space-y-2">{[1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-xl bg-neutral-100" />)}</div>
       ) : (
         <div className="space-y-2">
@@ -53,6 +78,7 @@ export default function NotificationPreferencesCard() {
                 </div>
               </div>
               <Toggle
+                label={title}
                 checked={prefs[key]}
                 disabled={update.isPending}
                 onChange={(v) => update.mutate({ [key]: v })}

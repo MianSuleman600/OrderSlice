@@ -52,7 +52,9 @@ export function NotificationPermissionPrompt() {
     setVisible(false);
     const granted = await requestPermission();
     if (granted) {
-      toast.success('Notifications enabled! You\'ll now get order updates and deals.');
+      toast.success('Browser notifications enabled. You can choose what to receive in Profile.');
+    } else if ('Notification' in window && Notification.permission === 'granted') {
+      toast.error('Could not enable browser notifications. Your in-app inbox is still available.');
     }
   };
 

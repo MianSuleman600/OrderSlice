@@ -34,6 +34,36 @@ test('keeps the splash hidden with reduced motion enabled', async ({ page }) => 
   await expect(page.locator('.orderslice-launch')).toHaveCSS('display', 'none');
 });
 
+test('hydrates the homepage with the browser clock and opens a direct search URL', async ({ page }) => {
+  const hydrationErrors: string[] = [];
+  page.on('pageerror', error => {
+    if (/hydrat/i.test(error.message)) hydrationErrors.push(error.message);
+  });
+  await page.clock.setFixedTime(new Date(2026, 0, 1, 8));
+  await page.goto('/');
+  await expect(page.getByText('Good Morning!', { exact: true })).toBeVisible();
+  await page.goto('/?q=pizza');
+  await expect(page.getByRole('searchbox', { name: 'Search restaurants and dishes' })).toHaveValue('pizza');
+  expect(hydrationErrors).toEqual([]);
+});
+
+test('retires the development service worker and its stale build caches', async ({ page }) => {
+  const config = await page.request.get('/pwa-config.js');
+  test.skip(!(await config.text()).includes('"development":true'), 'Development worker only');
+  await page.goto('/');
+  expect(await page.evaluate(() => navigator.serviceWorker.getRegistration().then(Boolean))).toBe(false);
+
+  await page.evaluate(async () => {
+    await caches.open('static-vdev');
+    await caches.open('public-v2-dev');
+    await navigator.serviceWorker.register('/service-worker.js');
+  });
+  await expect.poll(() => page.evaluate(async () => ({
+    registered: Boolean(await navigator.serviceWorker.getRegistration()),
+    hasBuildCache: (await caches.keys()).some(name => name === 'static-vdev' || name === 'public-v2-dev'),
+  }))).toEqual({ registered: false, hasBuildCache: false });
+});
+
 test('opens the native install prompt from the mobile menu', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Change delivery location' }).first()).toContainText('My delivery pin');

@@ -1,3 +1,5 @@
+export const GOOGLE_RETURN_PATH_KEY = 'orderslice-google-return-path';
+
 export function loginReturnPath(value: string | null, origin: string): string {
   if (!value?.startsWith('/') || value.startsWith('//')) return '/';
   try {

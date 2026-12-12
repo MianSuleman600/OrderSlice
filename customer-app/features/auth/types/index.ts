@@ -25,6 +25,9 @@ export type AuthUser = {
   loyaltyPoints?: number;
   pointsBalance?: number;
   points?: number;
+
+  /** False for OAuth-only accounts (e.g. Google) with no password. */
+  hasPassword?: boolean;
 };
 
 export type LoginPayload = {
@@ -52,6 +55,16 @@ export type ResetPasswordPayload = {
   accessToken: string;
   newPassword: string;
   confirmPassword?: string;
+};
+
+export type ChangePasswordPayload = {
+  oldPassword: string;
+  newPassword: string;
+};
+
+export type DeleteAccountPayload = {
+  password?: string;
+  confirm: string;
 };
 
 type LoginResponse = { success: true; message: string; data: { user: AuthUser } };

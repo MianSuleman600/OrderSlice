@@ -10,11 +10,18 @@ import { normalizePakistaniMobile } from "../../customer/addresses/deliveryAddre
 /**
  * Strong password rule — enforced on registration and password changes.
  * Min 8 chars, must include uppercase, digit, and special character.
+ *
+ * Supabase (bcrypt) uses at most 72 bytes of the password and rejects longer
+ * input, so the ceiling is 72 characters *and* 72 UTF-8 bytes.
  */
-const strongPassword = z
+export const strongPassword = z
   .string()
   .min(8,                 "Password must be at least 8 characters")
-  .max(128,               "Password cannot exceed 128 characters")
+  .max(72,                "Password cannot exceed 72 characters")
+  .refine(
+    (value) => Buffer.byteLength(value, "utf8") <= 72,
+    "Password cannot exceed 72 bytes",
+  )
   .regex(/[A-Z]/,         "Must contain at least one uppercase letter")
   .regex(/[a-z]/,         "Must contain at least one lowercase letter")
   .regex(/[0-9]/,         "Must contain at least one number")
@@ -37,7 +44,7 @@ const otpField = z
 
 export const loginSchema = z.object({
   email:    emailField,
-  password: z.string().min(1, "Password is required").max(128, "Password too long"),
+  password: z.string().min(1, "Password is required").max(72, "Password too long"),
 });
 
 /** Verify the 6-digit OTP that was emailed during registration */

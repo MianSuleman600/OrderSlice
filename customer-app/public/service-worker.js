@@ -2,6 +2,7 @@
 importScripts('/pwa-config.js');
 
 const config = self.ORDER_SLICE_PWA;
+const isDevelopment = config.development === true;
 const STATIC_CACHE = 'static-v' + config.buildId;
 const PUBLIC_CACHE = 'public-v2-' + config.buildId;
 const MEDIA_CACHE = 'media-v1';
@@ -66,6 +67,10 @@ async function notifyClientsQueued() {
 }
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
+    if (isDevelopment) {
+      await self.skipWaiting();
+      return;
+    }
     const cache = await openCache(PUBLIC_CACHE);
     if (cache) {
       await Promise.allSettled([...OFFLINE_SHELLS].map(async path => {
@@ -82,6 +87,13 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
+    if (isDevelopment) {
+      // Replace any older localhost worker before unregistering. The retiring
+      // worker passes requests through even if an existing tab still uses it.
+      await self.registration.unregister();
+      await Promise.allSettled([caches.delete(STATIC_CACHE), caches.delete(PUBLIC_CACHE)]);
+      return;
+    }
     const names = await caches.keys();
     await Promise.all(names.filter(name => !cachesToKeep.has(name) &&
       (name.startsWith('static-v') || name.startsWith('public-v') || /^orderslice-v\d+$/.test(name))
@@ -116,6 +128,7 @@ function isStatic(request, path) {
 }
 
 self.addEventListener('fetch', event => {
+  if (isDevelopment) return;
   const { request } = event;
   const url = new URL(request.url);
   if (request.method === 'GET' && !request.headers.has('range') && isMedia(request, url)) {

@@ -27,6 +27,8 @@ import MobilePageHeader from '@/src/components/MobilePageHeader';
 import RequireAuth from '@/src/components/RequireAuth';
 import NotificationPreferencesCard from '@/features/notifications/components/NotificationPreferencesCard';
 import AccountSettingsSection from '@/src/components/AccountSettingsSection';
+import ChangePasswordCard from '@/src/components/ChangePasswordCard';
+import SignOutAllDevicesCard from '@/src/components/SignOutAllDevicesCard';
 import { cn } from '@/lib/utils';
 import apiClient from '@/lib/apiClient';
 import { UploadFeedback, takePhoto } from '@/src/lib/media/ImageUploader';
@@ -136,7 +138,7 @@ function AddressForm({ form, setForm, editId, onSave, onClose, isSaving }: {
           {showMap && <AddressPinMap key={form.zoneId ?? 'map'} center={mapCenter} pin={pin}
             onPick={({ lat, lng }) => setForm({ ...form, latitude: lat, longitude: lng })} />}
           <label className="flex gap-2 text-sm font-medium"><input type="checkbox" checked={form.isForSomeoneElse}
-            onChange={event => setForm({ ...form, isForSomeoneElse: event.target.checked })} /> Kisi aur ke liye order?</label>
+            onChange={event => setForm({ ...form, isForSomeoneElse: event.target.checked })} /> Ordering for someone else?</label>
           {form.isForSomeoneElse && <div className="grid gap-2">
             <label className="grid gap-1 text-sm">Recipient name<input required maxLength={120} autoComplete="off" value={form.recipientName}
               className="min-h-11 rounded-xl border border-neutral-200 px-3" onChange={event => setForm({ ...form, recipientName: event.target.value })} /></label>
@@ -411,8 +413,14 @@ function ProfileContent() {
             {/* Notification Preferences */}
             <NotificationPreferencesCard />
 
-            {/* App Preferences, Support & Account Deletion */}
-            <AccountSettingsSection />
+            {/* Password & sessions */}
+            {!user?.isGuest && <ChangePasswordCard hasPassword={user?.hasPassword ?? true} />}
+            {!user?.isGuest && <SignOutAllDevicesCard />}
+
+            {/* App Preferences, Support, Legal & Account Deletion */}
+            <AccountSettingsSection
+              hasPassword={user?.isGuest ? false : (user?.hasPassword ?? true)}
+            />
           </div>
         )}
       </main>

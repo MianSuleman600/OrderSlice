@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { useLanguage } from '@/src/lib/i18n/LanguageContext';
-import LanguageSwitcher from '@/src/components/LanguageSwitcher';
 
 const LINKS = {
   product: [
@@ -295,15 +294,6 @@ export default function LandingFooter() {
           {t('footer.copyright')}
         </p>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          <LanguageSwitcher />
-        </div>
       </div>
 
       <style>{`

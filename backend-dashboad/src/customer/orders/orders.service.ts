@@ -13,6 +13,7 @@ import { isShopOpenNow } from "../../utils/time.utils.js";
 import { assertDeliveryRadius, deliveryRecipient, normalizePakistaniMobile } from "../addresses/deliveryAddress.js";
 import { guestEmailSuffix } from "../../core/auth/guestCustomer.js";
 import { inspectCheckout, isDeliveryCash } from "./checkoutProtection.js";
+import { assertPhoneNotBlocked } from "./phoneBlock.js";
 import { prisma } from "../../config/prisma.js";
 import paymentService from "../../features/payments/payment.service.js";
 import groupOrderService from "./group.service.js";
@@ -248,7 +249,11 @@ class CustomerOrderService {
         unitPrice = Number(menuItem.sellingPrice);
       }
 
-      const parsedModifiers = parseSelectedModifiers(ci.selectedModifiers);
+      const parsedModifiers = parseSelectedModifiers(Array.isArray(ci.selectedModifiers)
+        ? ci.selectedModifiers.map(entry => entry && typeof entry === "object" && !Array.isArray(entry) && typeof entry.optionId === "string"
+          ? { modifierId: entry.optionId, quantity: 1 }
+          : entry)
+        : ci.selectedModifiers);
       if (!ci.dealId && parsedModifiers.length > 0 && modifierOptionByKey.size > 0) {
         let modDelta = new Prisma.Decimal(0);
         for (const mod of parsedModifiers) {
@@ -355,8 +360,16 @@ class CustomerOrderService {
     }
     const recipient = deliveryAddress ? deliveryRecipient(deliveryAddress) : null;
     const customerContact = await prisma.customer.findUnique({ where: { id: customerId }, select: { profile: { select: { phone: true } } } });
-    const checkoutPhone = normalizePakistaniMobile(data.checkoutPhone ?? customerContact?.profile.phone ?? data.customerMobile);
+    const checkoutPhone = normalizePakistaniMobile(data.checkoutPhone || customerContact?.profile.phone || data.customerMobile);
     if (data.checkoutPhone && !checkoutPhone) throw new AppError("Enter a valid Pakistani mobile number", 422, "INVALID_CHECKOUT_PHONE");
+    if (!checkoutPhone) {
+      throw new AppError(
+        "Enter your mobile number in 03XXXXXXXXX format",
+        422,
+        "CHECKOUT_PHONE_REQUIRED",
+      );
+    }
+    await assertPhoneNotBlocked(checkoutPhone);
     const cod = isDeliveryCash(data.orderType, data.paymentType);
 
     // 4. Subscription gate — shop must be active + within its monthly order limit

@@ -4,6 +4,7 @@ import { setupRoutes }        from "./routes.js";
 import { setupHealthRoutes }  from "./health.js";
 import { testDatabaseConnection } from "./database.js";
 import { CronService }        from "../services/cron.service.js";
+import { runAccountDeletionRetry } from "../jobs/accountDeletionRetry.js";
 import { initQueues }         from "../queues/queues.js";
 import errorMiddleware        from "../middleware/errorMiddleware.js";
 import { GatewayAdapterRegistry } from "../features/payments/gateway.adapter.js";
@@ -43,6 +44,13 @@ export async function initAsync(): Promise<void> {
 
   // Cron
   CronService.init();
+
+  // Run the deletion sweep once on boot as well: a crash/restart can leave
+  // accounts parked in `pending_deletion`, and production should not wait for
+  // the next 15-minute tick (or depend on the process staying up).
+  runAccountDeletionRetry().catch((err) => {
+    log.error({ err }, "Account deletion startup sweep failed");
+  });
 
   // Queues (non-critical)
   initQueues().catch((err) => {

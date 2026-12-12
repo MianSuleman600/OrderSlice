@@ -19,13 +19,21 @@
 // │    resetPassword()    → update via admin client with the token          │
 // └─────────────────────────────────────────────────────────────────────────┘
 
-import { supabase, supabaseAdmin } from "../../config/supabaseClient.js";
+import { supabase, supabaseAdmin, createAnonClient } from "../../config/supabaseClient.js";
 import { describeImage } from "../../features/Upload/media.view.js";
 import { prisma }                   from "../../config/prisma.js";
 import { AppError }                 from "../../utils/AppError.js";
 import { QuotaService }             from "../../services/quota.service.js";
 import { auditLog }                 from "./auth.audit.js";
-import { findUserByIdentity, createIdentity, findOrCreateUser } from "./auth.identity.js";
+import { assertSessionUsable, decodeJwtPayload, tokenIssuedAt } from "./auth.session.js";
+import {
+  findUserByIdentity,
+  createIdentity,
+  findOrCreateUser,
+  findSupabaseAuthUser,
+  authUserHasPassword,
+  resolveAuthUserHasPassword,
+} from "./auth.identity.js";
 import { findSupabaseAccount } from "./auth.principal.js";
 import type { AuthError }           from "@supabase/supabase-js";
 import type {
@@ -392,6 +400,7 @@ async function generateUniqueShopSlug(shopName: string): Promise<string> {
  *   unverified + no emailConfirmedAt      → block with 403
  *   active                                → pass through
  *   banned                                → block with 403
+ *   pending_deletion / deleted            → block with 401
  */
 async function syncAndValidateCustomer(
   userId:           string,
@@ -405,6 +414,10 @@ async function syncAndValidateCustomer(
   if (!profile?.customer) throw new AppError("Customer record not found", 404);
 
   const { customer } = profile;
+
+  if (customer.status === "pending_deletion" || customer.status === "deleted") {
+    throw new AppError("This account has been deleted", 401);
+  }
 
   if (customer.status === "banned") {
     throw new AppError("Your account has been suspended — please contact support", 403);
@@ -426,6 +439,16 @@ async function syncAndValidateCustomer(
 
   return { customerId: customer.id };
 }
+
+/**
+ * True when the Supabase account can sign in with an email + password.
+ * OAuth-only accounts (Google etc.) have no password to change.
+ *
+ * The metadata-only check is kept for synchronous callers; password
+ * mutations use resolveAuthUserHasPassword() (which also inspects
+ * auth.users.encrypted_password).
+ */
+export const userHasPassword = authUserHasPassword;
 
 /**
  * Fire-and-forget: keeps Supabase JWT metadata in sync with DB state.
@@ -541,6 +564,7 @@ export async function login(
     role,
     fullName:      (user.user_metadata?.fullName as string | undefined) ?? null,
     emailVerified: !!user.email_confirmed_at,
+    hasPassword:   await resolveAuthUserHasPassword(user),
   };
 
   if (role === "owner") {
@@ -669,7 +693,13 @@ export async function socialLogin(
     // Backward compat: check if user exists with id = supabaseUid (old schema)
     const oldUser = await prisma.user.findUnique({
       where: { id: supabaseUserId },
-      select: { id: true, email: true, role: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        passwordUpdatedAt: true,
+        profile: { select: { customer: { select: { status: true } } } },
+      },
     });
     if (oldUser) {
       await createIdentity(IDENTITY_PROVIDER, supabaseUserId, oldUser.id, email);
@@ -706,6 +736,7 @@ export async function socialLogin(
                     ?? null,
         emailVerified: true,
         customerId:    profile.customer.id,
+        hasPassword:   await resolveAuthUserHasPassword(user),
       };
 
       auditLog("auth.social_login.success", {
@@ -753,6 +784,7 @@ export async function socialLogin(
       fullName:      fullName ?? null,
       emailVerified: true,
       customerId:    existingProfile.customer.id,
+      hasPassword:   await resolveAuthUserHasPassword(user),
     };
 
     auditLog("auth.social_login.success", {
@@ -820,6 +852,7 @@ export async function socialLogin(
     fullName:      fullName ?? null,
     emailVerified: true,
     ...(profile?.customer?.id ? { customerId: profile.customer.id } : {}),
+    hasPassword:   await resolveAuthUserHasPassword(user),
   };
 
   auditLog("auth.social_login.success", {
@@ -1239,6 +1272,7 @@ export async function verifyOtp(
     fullName:      (verified.user.user_metadata?.fullName as string | undefined) ?? null,
     emailVerified: true,
     customerId,
+    hasPassword:   await resolveAuthUserHasPassword(verified.user),
   };
 
   auditLog("auth.otp.verify.success", {
@@ -1350,8 +1384,15 @@ export async function getAuthUser(
   const internalUser = await findSupabaseAccount(data.user.id, role);
   if (!internalUser) throw new AppError("User not found", 404);
   if (internalUser.role !== role) {
-    throw new AppError("Account integrity error — please contact support", 403);
+    throw new AppError("Account integrity error - please contact support", 403);
   }
+
+  assertSessionUsable({
+    email:             internalUser.email,
+    passwordUpdatedAt: internalUser.passwordUpdatedAt,
+    customerStatus:    internalUser.profile?.customer?.status,
+    tokenIssuedAt:     tokenIssuedAt(accessToken),
+  });
 
   const authUser: AuthUser = {
     id:            internalUser.id,
@@ -1359,6 +1400,7 @@ export async function getAuthUser(
     role,
     fullName:      (data.user.user_metadata?.fullName as string | undefined) ?? null,
     emailVerified: !!data.user.email_confirmed_at,
+    hasPassword:   await resolveAuthUserHasPassword(data.user),
   };
 
   if (role === "owner") {
@@ -1440,32 +1482,53 @@ export async function forgotPassword(
 // =============================================================================
 
 export async function changePassword(
-  authUserId: string,
-  data:       ChangePasswordDTO,
-  context?:   { ipAddress?: string | undefined; userAgent?: string | undefined; shopId?: string | undefined },
+  internalUserId: string,
+  accessToken:    string,
+  data:           ChangePasswordDTO,
+  context?:       { ipAddress?: string | undefined; userAgent?: string | undefined; shopId?: string | undefined },
 ): Promise<void> {
-  const { data: userData, error: getUserError } =
-    await supabaseAdmin.auth.admin.getUserById(authUserId);
+  // The internal User.id is NOT the Supabase UID for accounts created after
+  // the identity migration — never pass it to the admin API directly.
+  const authUser = await findSupabaseAuthUser(internalUserId);
 
-  if (getUserError || !userData.user?.email) throw new AppError("User not found", 404);
+  if (!authUser?.email) throw new AppError("User not found", 404);
 
-  // Re-authenticate with old password before allowing the change
-  const { error: verifyErr } = await supabase.auth.signInWithPassword({
-    email:    userData.user.email,
-    password: data.oldPassword,
-  });
-
-  if (verifyErr) {
-    auditLog("auth.password.change_failure", {
-      userId:    authUserId,
-      shopId:    context?.shopId,
-      ipAddress: context?.ipAddress,
-      userAgent: context?.userAgent,
-    });
-    throw new AppError("Current password is incorrect", 400);
+  if (!(await resolveAuthUserHasPassword(authUser))) {
+    throw new AppError(
+      "This account signs in with Google. Password change is not available.",
+      400,
+    );
   }
 
-  const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(authUserId, {
+  // Re-authenticate with the old password on a throwaway client so the
+  // shared anon client's session is never mutated by a password check.
+  const verifier = createAnonClient();
+
+  try {
+    const { error: verifyErr } = await verifier.auth.signInWithPassword({
+      email:    authUser.email,
+      password: data.oldPassword,
+    });
+
+    if (verifyErr) {
+      auditLog("auth.password.change_failure", {
+        userId:    internalUserId,
+        email:     authUser.email,
+        shopId:    context?.shopId,
+        ipAddress: context?.ipAddress,
+        userAgent: context?.userAgent,
+        metadata:  { reason: "old_password_mismatch" },
+      });
+      throw new AppError("Current password is incorrect", 400);
+    }
+  } finally {
+    // Drop the throwaway session (and its refresh token) immediately.
+    await verifier.auth.signOut().catch((err: unknown) => {
+      console.warn(`[AUTH] verifier signOut failed uid=${authUser.id}`, err);
+    });
+  }
+
+  const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
     password: data.newPassword,
   });
 
@@ -1473,14 +1536,66 @@ export async function changePassword(
 
   // Stamp passwordUpdatedAt for audit / "log out all other sessions" flows
   await prisma.user
-    .update({ where: { id: authUserId }, data: { passwordUpdatedAt: new Date() } })
+    .update({ where: { id: internalUserId }, data: { passwordUpdatedAt: new Date() } })
     .catch((err: unknown) => {
-      console.warn(`[AUTH] passwordUpdatedAt stamp failed uid=${authUserId}`, err);
+      console.warn(`[AUTH] passwordUpdatedAt stamp failed uid=${internalUserId}`, err);
     });
 
+  // Revoke every session on every device. The current cookie is cleared by
+  // the controller, so the user must sign in again with the new password.
+  const { error: signOutErr } = await supabaseAdmin.auth.admin.signOut(accessToken, "global");
+  if (signOutErr) {
+    console.warn(`[AUTH] changePassword: global signOut failed uid=${authUser.id}`, signOutErr);
+  }
+
   auditLog("auth.password.change", {
-    userId:    authUserId,
+    userId:    internalUserId,
+    email:     authUser.email,
     shopId:    context?.shopId,
+    ipAddress: context?.ipAddress,
+    userAgent: context?.userAgent,
+    metadata:  { supabaseUid: authUser.id, sessionsRevoked: !signOutErr },
+  });
+}
+
+// =============================================================================
+// SET PASSWORD  (authenticated — for OAuth-only accounts)
+//
+// Google-created accounts have no password. This sends the standard recovery
+// link, which the customer-app reset page turns into a password.
+// =============================================================================
+
+export async function setPassword(
+  internalUserId: string,
+  role:           UserRole,
+  context?:       { ipAddress?: string | undefined; userAgent?: string | undefined },
+): Promise<void> {
+  const authUser = await findSupabaseAuthUser(internalUserId);
+  if (!authUser?.email) throw new AppError("User not found", 404);
+
+  const redirectTo = `${RESET_BASE_URL[role]}${RESET_PATH[role]}`;
+
+  const { error } = await supabaseAdmin.auth.resetPasswordForEmail(authUser.email, {
+    redirectTo,
+  });
+
+  if (error) {
+    // The caller is authenticated, so surfacing the failure is safe and the
+    // UI can ask them to retry instead of claiming an email was sent.
+    console.error(`[AUTH] setPassword: recovery email failed uid=${authUser.id}`, error);
+    auditLog("auth.password.setup_failure", {
+      userId:    internalUserId,
+      email:     authUser.email,
+      ipAddress: context?.ipAddress,
+      userAgent: context?.userAgent,
+      metadata:  { errorCode: (error as { code?: string }).code },
+    });
+    throw new AppError("Could not send the password setup email. Please try again.", 502);
+  }
+
+  auditLog("auth.password.setup_request", {
+    userId:    internalUserId,
+    email:     authUser.email,
     ipAddress: context?.ipAddress,
     userAgent: context?.userAgent,
   });
@@ -1512,16 +1627,6 @@ export async function changePassword(
  * Used only to inspect claims AFTER getUser() has cryptographically validated
  * the token. Never trust these claims for auth on their own.
  */
-function decodeJwtPayload(token: string): Record<string, unknown> | null {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    return JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf-8")) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * True only for tokens minted from the password-recovery flow.
  * Checks the "amr" claim for a { method: "recovery" } entry (GoTrue v2).
@@ -1569,8 +1674,16 @@ export async function resetPassword(
 
   if (updateErr) throw parseSupabaseError(updateErr, "password");
 
-  // Resolve internal user to stamp passwordUpdatedAt
-  const internalUser = await findUserByIdentity("supabase", userData.user.id);
+  // Resolve the internal user to stamp passwordUpdatedAt. Identity lookup
+  // covers migrated accounts; the id fallback covers legacy rows where
+  // User.id === Supabase UID. The stamp is what kills access tokens that were
+  // issued before this reset (they remain valid at Supabase until expiry).
+  const internalUser =
+    (await findUserByIdentity("supabase", userData.user.id)) ??
+    (await prisma.user.findUnique({
+      where:  { id: userData.user.id },
+      select: { id: true },
+    }));
 
   if (internalUser) {
     await prisma.user

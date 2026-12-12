@@ -22,16 +22,16 @@ export type NotificationListResult = {
 };
 
 export const notificationApi = {
-  getNotifications: async (limit = 30, offset = 0): Promise<NotificationListResult> => {
+  getNotifications: async (limit = 30, offset = 0, unread = false, signal?: AbortSignal): Promise<NotificationListResult> => {
     const res = await apiClient.get<{ success: boolean; data: NotificationListResult }>(
-      '/notifications', { params: { limit, offset }, baseURL: '/api/v1/customer' },
+      '/notifications', { params: { limit, offset, ...(unread && { unread }) }, signal, baseURL: '/api/v1/customer' },
     );
     return res.data.data;
   },
 
-  getUnreadCount: async (): Promise<number> => {
+  getUnreadCount: async (signal?: AbortSignal): Promise<number> => {
     const res = await apiClient.get<{ success: boolean; data: { count: number } }>(
-      '/notifications/unread-count', { baseURL: '/api/v1/customer' },
+      '/notifications/unread-count', { signal, baseURL: '/api/v1/customer' },
     );
     return res.data.data.count;
   },

@@ -3,6 +3,8 @@
 // Data-access layer for customer cart management.
 
 import { prisma } from "../../config/prisma.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
+import { AppError } from "../../utils/AppError.js";
 
 function modifierKey(value: unknown) {
   if (!Array.isArray(value)) return "[]";
@@ -20,6 +22,9 @@ const cartInclude = {
           minOrderAmount: true,
           avgPrepTimeMins: true,
           enabledPaymentMethods: true,
+          deliveryFee: true,
+          freeDeliveryMin: true,
+          taxRate: true,
         },
       },
     },
@@ -45,7 +50,7 @@ export const CartRepository = {
       select: {
         status: true,
         isAcceptingOrders: true,
-        settings: { select: { openingMinutes: true, closingMinutes: true, timezone: true, allowPreOrders: true } },
+        settings: { select: { openingMinutes: true, closingMinutes: true, timezone: true, allowPreOrders: true, latitude: true, longitude: true, serviceRadiusKm: true } },
       },
     });
   },
@@ -176,6 +181,18 @@ export const CartRepository = {
   async findCartItemById(cartId: string, itemId: string) {
     return prisma.cartItem.findFirst({
       where: { id: itemId, cartId },
+    });
+  },
+
+  async createReorderCart(customerId: string, shopId: string, items: Prisma.CartItemCreateWithoutCartInput[]) {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${customerId}, 0))`;
+      const previous = await tx.cart.findUnique({ where: { customerId }, select: { id: true, _count: { select: { items: true } } } });
+      if (previous?._count.items) {
+        throw new AppError("Your cart already has items. Review or clear it before ordering again.", 409, "CART_NOT_EMPTY");
+      }
+      if (previous) await tx.cart.delete({ where: { id: previous.id } });
+      await tx.cart.create({ data: { customerId, shopId, items: { create: items } } });
     });
   },
 

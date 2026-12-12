@@ -68,7 +68,7 @@ apiClient.interceptors.response.use(
     const config = err.config;
     const isRetry = config?._retry === true;
     const shouldSkipRefresh =
-      config?.url?.includes("/auth/") || false;
+      config?.url?.includes("/auth/") || config?.url === '/notifications/unregister-token';
 
     // Extract meaningful error message from structured API response
     const responseData = err.response?.data;
