@@ -47,6 +47,10 @@ const nextConfig: NextConfig = {
         source: '/api/v1/:path*',
         destination: `${backendOrigin}/api/v1/:path*`,
       },
+      ...(process.env.NEXT_PUBLIC_SAME_ORIGIN_API === '1' ? [{
+        source: '/socket.io/:path*',
+        destination: `${backendOrigin}/socket.io/:path*`,
+      }] : []),
     ];
   },
 };

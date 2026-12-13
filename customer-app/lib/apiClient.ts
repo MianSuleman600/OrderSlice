@@ -1,11 +1,15 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import { triggerAuthModal } from "./authModalService";
 
-const _apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
-const REFRESH_URL = _apiBase ? `${_apiBase}/api/v1/customer/auth/refresh` : "/api/v1/customer/auth/refresh";
+// A same-origin proxy keeps the session cookie on the customer's app domain.
+const apiOrigin = process.env.NEXT_PUBLIC_SAME_ORIGIN_API === "1"
+  ? ""
+  : (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "").replace(/\/api\/v1$/, "");
+const apiBase = `${apiOrigin}/api/v1/customer`;
+const REFRESH_URL = `${apiBase}/auth/refresh`;
 
 const apiClient: AxiosInstance = axios.create({
-  baseURL: _apiBase ? `${_apiBase}/api/v1/customer` : "/api/v1/customer",
+  baseURL: apiBase,
   withCredentials: true,
   headers: { "Content-Type": "application/json" },
 });
