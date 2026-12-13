@@ -38,7 +38,7 @@ const LABELS: Record<Billing['status'], string> = {
   stopped: 'Stopped',
 };
 
-const currency = new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR' });
+const currency = new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const pakistanDate = new Intl.DateTimeFormat('en-PK', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi',
 });

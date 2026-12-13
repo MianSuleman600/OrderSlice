@@ -10,7 +10,7 @@ import { adminApi, apiGet, apiPost, extractApiError } from '@/lib/api';
 type Policy = { effectiveAt: string; monthlyFeePaisa: number; orderFeePaisa: number; trialMonths: number };
 type Schedule = { current: Policy; scheduled: Policy | null };
 const key = ['hybrid-pricing'] as const;
-const pkr = new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR' });
+const pkr = new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const pkDate = new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' });
 
 function summarize(policy: Policy) {
