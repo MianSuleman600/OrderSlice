@@ -20,8 +20,9 @@ import { env } from "./env.js";
  * requests would race and leave a live session behind. The caller must
  * sign the verifier out when it is done.
  */
-export function createAnonClient() {
+export function createAnonClient(accessToken?: string) {
   return createClient(env.supabase.url, env.supabase.anonKey, {
+    ...(accessToken ? { global: { headers: { Authorization: `Bearer ${accessToken}` } } } : {}),
     auth: {
       autoRefreshToken: false,
       persistSession: false,

@@ -2,17 +2,9 @@ import { Prisma } from "../../../generated/prisma/client.js";
 
 const EARTH_RADIUS_KM = 6371;
 
-export function shopsByDistance(input: {
-  lat: number;
-  lng: number;
-  search?: string | undefined;
-  cuisineType?: string | undefined;
-  limit: number;
-  offset: number;
-}) {
-  const { lat, lng, search, cuisineType, limit, offset } = input;
+export function deliveryCandidates(lat: number, lng: number, profileFilter = Prisma.empty) {
   return Prisma.sql`
-    WITH radius AS (
+    radius AS (
       SELECT LEAST(pi(), COALESCE(MAX("serviceRadiusKm"), 0) / ${EARTH_RADIUS_KM}) AS angle
       FROM "ShopSettings" WHERE "serviceRadiusKm" > 0
         AND "latitude" IS NOT NULL AND "longitude" IS NOT NULL
@@ -32,9 +24,24 @@ export function shopsByDistance(input: {
         AND (abs(radians(${lat})) + r.angle >= pi() / 2 OR
           LEAST(abs(cfg.longitude - ${lng}), 360 - abs(cfg.longitude - ${lng})) <=
           degrees(asin(LEAST(1, sin(r.angle) / NULLIF(cos(radians(${lat})), 0)))) + 0.00000001)
+        ${profileFilter}
+    )`;
+}
+
+export function shopsByDistance(input: {
+  lat: number;
+  lng: number;
+  search?: string | undefined;
+  cuisineType?: string | undefined;
+  limit: number;
+  offset: number;
+}) {
+  const { lat, lng, search, cuisineType, limit, offset } = input;
+  return Prisma.sql`
+    WITH ${deliveryCandidates(lat, lng, Prisma.sql`
         ${search ? Prisma.sql`AND (strpos(lower(p."shopName"), lower(${search})) > 0 OR strpos(lower(p.description), lower(${search})) > 0 OR strpos(lower(p.city), lower(${search})) > 0 OR strpos(lower(p."cuisineType"), lower(${search})) > 0)` : Prisma.empty}
         ${cuisineType ? Prisma.sql`AND strpos(lower(p."cuisineType"), lower(${cuisineType})) > 0` : Prisma.empty}
-    ), timed AS (
+    `)}, timed AS (
       SELECT *, EXTRACT(HOUR FROM now() AT TIME ZONE timezone) * 60
         + EXTRACT(MINUTE FROM now() AT TIME ZONE timezone) AS minute
       FROM candidates WHERE distance <= "serviceRadiusKm"

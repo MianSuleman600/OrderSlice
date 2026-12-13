@@ -1,3 +1,4 @@
+import { canAcceptHybridOrders } from "../../features/billing/billing.service.js";
 // src/customer/shops/shops.service.ts
 // Public, read-only service for customer-facing shop browsing.
 //
@@ -20,7 +21,7 @@ type PublicIngredientEntry = {
 };
 
 function extractPublicIngredients(
-  recipes?: Array<{
+  recipe?: {
     ingredients: Array<{
       inventoryItem: {
         name: string;
@@ -34,29 +35,26 @@ function extractPublicIngredients(
         } | null;
       };
     }>;
-  }>,
+  },
 ): PublicIngredientEntry[] {
-  if (!recipes?.length) return [];
   const seen = new Set<string>();
   const result: PublicIngredientEntry[] = [];
 
-  for (const recipe of recipes) {
-    for (const row of recipe.ingredients ?? []) {
-      const linked = row.inventoryItem?.ingredient;
-      const name = (linked?.nameEn ?? row.inventoryItem?.name)?.trim();
-      if (!name) continue;
-      const key = (linked?.slug ?? name).toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push({
-        name,
-        nameUr: linked?.nameUr ?? null,
-        category: String(row.inventoryItem.category),
-        slug: linked?.slug ?? null,
-        imageUrl: linked?.imageUrl ?? null,
-        isVeg: linked?.isVeg ?? null,
-      });
-    }
+  for (const row of recipe?.ingredients ?? []) {
+    const linked = row.inventoryItem?.ingredient;
+    const name = (linked?.nameEn ?? row.inventoryItem?.name)?.trim();
+    if (!name) continue;
+    const key = (linked?.slug ?? name).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      name,
+      nameUr: linked?.nameUr ?? null,
+      category: String(row.inventoryItem.category),
+      slug: linked?.slug ?? null,
+      imageUrl: linked?.imageUrl ?? null,
+      isVeg: linked?.isVeg ?? null,
+    });
   }
 
   return result;
@@ -124,6 +122,28 @@ class CustomerShopService {
     return { shops: results, pagination: { limit, offset, total: ranked?.total ?? total } };
   }
 
+  async searchDishes(query: {
+    search: string; limit: number; offset: number;
+    lat?: number | undefined; lng?: number | undefined; zoneId?: string | undefined;
+  }) {
+    const { search, limit, offset, lat, lng, zoneId } = query;
+    const coordinates = lat !== undefined && lng !== undefined ? { lat, lng } : undefined;
+    const { items, total } = await CustomerShopsRepository.searchDishes({
+      search, limit, offset,
+      ...(coordinates ? { coordinates } : zoneId ? {
+        zoneIds: zoneDescendants(await listActiveZones(), zoneId),
+      } : {}),
+    });
+    const dishes = items.flatMap(({ category, shop, shopId, ...item }) => shop.profile?.slug ? [{
+      item: withImage(item),
+      categoryName: category.name,
+      shopId,
+      shopName: shop.profile.shopName,
+      shopSlug: shop.profile.slug,
+    }] : []);
+    return { dishes, pagination: { total, limit, offset } };
+  }
+
   /**
    * Get a single shop by slug — public page.
    */
@@ -133,6 +153,8 @@ class CustomerShopService {
     if (!profile || !profile.shop || profile.shop.deletedAt !== null || profile.shop.status !== "active") {
       throw new AppError("Shop not found", 404);
     }
+
+    const isAcceptingOrders = profile.shop.isAcceptingOrders && await canAcceptHybridOrders(profile.shop.id);
 
     return {
       id: profile.shop.id,
@@ -150,9 +172,9 @@ class CustomerShopService {
       cuisineType: profile.cuisineType,
       avgRating: profile.avgRating,
       totalReviews: profile.totalReviews,
-      isAcceptingOrders: profile.shop.isAcceptingOrders,
+      isAcceptingOrders,
       isOpenNow:
-        profile.shop.isAcceptingOrders &&
+        isAcceptingOrders &&
         (Boolean(profile.shop.settings?.allowPreOrders) ||
           isShopOpenNow(
             profile.shop.settings?.openingMinutes,
@@ -188,7 +210,13 @@ class CustomerShopService {
           ...category,
           menuItems: category.menuItems.map(({ recipes, ...item }) => ({
             ...withImage(item),
-            ...(recipes !== undefined ? { ingredients: extractPublicIngredients(recipes) } : {}),
+            ...(recipes && {
+              ingredients: extractPublicIngredients(recipes.find(recipe => !recipe.variantId)),
+              variantIngredients: Object.fromEntries(item.variants.flatMap(variant => {
+                const recipe = recipes.find(entry => entry.variantId === variant.id);
+                return recipe ? [[variant.id, extractPublicIngredients(recipe)]] : [];
+              })),
+            }),
           })),
         })),
       deals: deals.map(deal => withImage({

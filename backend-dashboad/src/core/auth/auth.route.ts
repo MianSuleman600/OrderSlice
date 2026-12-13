@@ -28,6 +28,10 @@ const guestCheckoutLimit = rateLimit({
 export function createAuthRouter(role: UserRole): Router {
   const router = Router();
   const ctrl   = createAuthController(role);
+  if (role === "admin") router.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
 
   // Catch-all IP limiter applied to every auth endpoint before the
   // tighter per-endpoint limiters below.
@@ -35,6 +39,11 @@ export function createAuthRouter(role: UserRole): Router {
   if (role === "customer") router.post("/guest-checkout", guestCheckoutLimit, asyncHandler(ctrl.guestCheckout));
 
   router.post("/login",                loginRateLimit,          asyncHandler(ctrl.login));
+  if (role === "admin") {
+    router.post("/mfa/verify", otpVerifyRateLimit, asyncHandler(ctrl.verifyMfa));
+    router.post("/mfa/reauthenticate", otpVerifyRateLimit, asyncHandler(ctrl.reauthenticate));
+    router.post("/activity", asyncHandler(ctrl.recordActivity));
+  }
   router.post("/social-login",         loginRateLimit,          asyncHandler(ctrl.socialLogin));
   router.post("/register",             registerRateLimit,       asyncHandler(ctrl.register));
   router.post("/verify-otp",           otpVerifyRateLimit,      asyncHandler(ctrl.verifyOtp));

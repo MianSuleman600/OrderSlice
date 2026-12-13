@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -8,7 +8,7 @@ import { ChevronDown, Sparkles, X } from 'lucide-react';
 import { AppImage } from '@/src/components/media/AppImage';
 import { UiIcon } from '@/src/components/icons/UiIcon';
 import ShopCard, { type ShopCardData } from '@/src/features/shops/components/ShopCard';
-import type { DealData, MenuItemData } from '@/features/shops/api/shopApi';
+import type { CatalogDish, DealData, MenuItemData } from '@/features/shops/api/shopApi';
 import { useCart } from '@/src/providers/CartContext';
 import { useLocation } from '@/src/providers/LocationContext';
 import { getShopDeliveryMetrics } from '@/src/lib/locationMath';
@@ -36,7 +36,7 @@ export function FloatingDishCard({
   showPriceAndAdd = true,
   index = 0,
 }: {
-  dish: AggregatedDish;
+  dish: CatalogDish;
   showPriceAndAdd?: boolean;
   index?: number;
 }) {
@@ -49,13 +49,10 @@ export function FloatingDishCard({
   const priceNum = Number(item.sellingPrice || 0);
   const hasModifiers = item.modifierGroups.length > 0;
   const requiresSelection =
-    (item.hasVariants && item.variants.length > 1) ||
+    item.hasVariants ||
     item.modifierGroups.some((g) => g.isRequired || g.minSelect > 0);
 
-  const handleQuickAdd = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-
+  const handleQuickAdd = async () => {
     if (requiresSelection) {
       router.push(href);
       return;
@@ -101,11 +98,6 @@ export function FloatingDishCard({
         <h3 className="font-display text-[15px] font-bold text-[#181C2E] dark:text-foreground truncate leading-snug">
           {item.name}
         </h3>
-        {item.nameUr && (
-          <p dir="rtl" lang="ur" className="text-[12px] text-[#646982] truncate">
-            {item.nameUr}
-          </p>
-        )}
         <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
           <p className="text-[12.5px] text-[#646982] dark:text-muted-foreground truncate">
             {shopName}
@@ -118,24 +110,25 @@ export function FloatingDishCard({
         </div>
 
         {showPriceAndAdd && (
-          <div className="mt-2.5 flex items-center justify-between gap-2">
+          <div className="mt-2.5 flex min-h-11 items-center pr-12">
             <span className="text-[15px] font-bold text-[#181C2E] dark:text-foreground">
               {formatCurrency(priceNum)}
             </span>
-
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.84 }}
-              onClick={handleQuickAdd}
-              disabled={adding}
-              aria-label={`Add ${item.name} to cart`}
-              className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[#FF7622] text-white shadow-[0_6px_14px_rgba(255,118,34,0.35)] transition hover:brightness-105 disabled:opacity-60"
-            >
-              <UiIcon name="plus" className="h-3.5 w-3.5" />
-            </motion.button>
           </div>
         )}
       </Link>
+      {showPriceAndAdd && (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.84 }}
+          onClick={handleQuickAdd}
+          disabled={adding}
+          aria-label={requiresSelection ? `Customize ${item.name}` : `Add ${item.name} to cart`}
+          className="absolute bottom-4 right-4 flex size-11 items-center justify-center rounded-full bg-[#FF7622] text-white shadow-warm transition hover:brightness-105 disabled:opacity-60"
+        >
+          <UiIcon name="plus" className="h-4 w-4" />
+        </motion.button>
+      )}
     </motion.div>
   );
 }
@@ -150,6 +143,7 @@ export function SearchView({
   shops,
   dishes,
   loading, failed, onRetry, loadMore, loadingMore, loadMoreFailed,
+  dishesLoading, dishesFailed, onRetryDishes, loadMoreDishes, loadingMoreDishes, loadMoreDishesFailed,
   onBack,
 }: {
   search: string;
@@ -157,7 +151,13 @@ export function SearchView({
   recentKeywords: string[];
   onSaveKeyword: (kw: string) => void;
   shops: ShopCardData[];
-  dishes: AggregatedDish[];
+  dishes: CatalogDish[];
+  dishesLoading: boolean;
+  dishesFailed: boolean;
+  onRetryDishes: () => void;
+  loadMoreDishes?: () => void;
+  loadingMoreDishes: boolean;
+  loadMoreDishesFailed: boolean;
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
@@ -174,19 +174,7 @@ export function SearchView({
   const restaurants = shops.filter(shop => shop.profile);
   const matchingShops = q ? restaurants : restaurants.slice(0, 4);
 
-  const matchingDishes = useMemo(() => {
-    const list = q
-      ? dishes.filter(
-          (d) =>
-            d.item.name.toLowerCase().includes(q) ||
-            (d.item.nameUr ?? '').toLowerCase().includes(q) ||
-            d.categoryName.toLowerCase().includes(q) ||
-            d.shopName.toLowerCase().includes(q) ||
-            (d.item.description ?? '').toLowerCase().includes(q)
-        )
-      : dishes;
-    return list.slice(0, 8);
-  }, [dishes, q]);
+  const matchingDishes = q ? dishes : dishes.slice(0, 8);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -341,7 +329,7 @@ export function SearchView({
                     <div className="mt-1 flex items-center gap-3 text-[13.5px]">
                       <span className="inline-flex items-center gap-1 font-medium text-[#181C2E] dark:text-foreground">
                         <UiIcon name="star" className="h-4 w-4 text-[#FF7622]" />
-                        {p.avgRating > 0 ? p.avgRating.toFixed(1) : 'New'}
+                        {p.totalReviews > 0 && Number(p.avgRating) > 0 ? Number(p.avgRating).toFixed(1) : 'No ratings yet'}
                       </span>
                       {metrics.distanceKm !== null && (
                         <span className="text-[12px] text-[#646982]">
@@ -360,22 +348,38 @@ export function SearchView({
         </button>}
       </section>
 
-      {/* Popular Fast Food / Matching Dishes */}
-      {matchingDishes.length > 0 && (
-        <section className="mt-7">
-          <h2 className="font-display text-[18px] font-normal text-[#32343E] dark:text-foreground mb-3">
-            {q ? 'Matching dishes from featured restaurants' : 'Popular Fast Food'}
+      {(q || matchingDishes.length > 0) && (
+        <section className="mt-7" aria-busy={dishesLoading}>
+          <h2 className="mb-3 font-display text-[18px] text-[#32343E] dark:text-foreground">
+            {q ? 'Matching dishes' : 'Popular Fast Food'}
           </h2>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-            {matchingDishes.map((dish, idx) => (
-              <FloatingDishCard
-                key={`${dish.shopId}-${dish.item.id}`}
-                dish={dish}
-                showPriceAndAdd={Boolean(q)}
-                index={idx}
-              />
-            ))}
-          </div>
+          {dishesLoading ? (
+            <p role="status" className="py-4 text-sm text-muted-foreground">Finding dishes…</p>
+          ) : dishesFailed ? (
+            <div className="py-4 text-sm">
+              <p role="status">Could not load dishes.</p>
+              <button type="button" onClick={onRetryDishes} className="mt-2 underline">Retry dish search</button>
+            </div>
+          ) : (
+            <>
+              {matchingDishes.length === 0 && <p role="status" className="py-4 text-sm text-muted-foreground">
+                No dishes matched “{search.trim()}”.
+              </p>}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                {matchingDishes.map((dish, idx) => (
+                  <FloatingDishCard key={dish.item.id} dish={dish} showPriceAndAdd={Boolean(q)} index={idx} />
+                ))}
+              </div>
+              {q && loadMoreDishes && <button
+                type="button"
+                disabled={loadingMoreDishes}
+                onClick={loadMoreDishes}
+                className="mt-4 rounded-full border border-border px-4 py-2 text-sm font-semibold"
+              >
+                {loadingMoreDishes ? 'Loading…' : loadMoreDishesFailed ? 'Retry loading dishes' : 'Load more dishes'}
+              </button>}
+            </>
+          )}
         </section>
       )}
     </motion.div>

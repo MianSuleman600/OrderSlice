@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Leaf, ShieldAlert, X } from 'lucide-react';
-import type { MenuItemData, MenuItemIngredient } from '@/features/shops/api/shopApi';
+import { Leaf, X } from 'lucide-react';
+import type { MenuItemIngredient } from '@/features/shops/api/shopApi';
 
 type IngredientIconKind =
   | 'cheese'
@@ -18,63 +18,6 @@ type IngredientIconKind =
   | 'egg'
   | 'sauce'
   | 'oil';
-
-export type ResolvedIngredient = {
-  id: string;
-  name: string;
-  nameUr?: string | null;
-  imageUrl?: string | null;
-  largeImageUrl?: string | null;
-  isVeg?: boolean | null;
-  icon: IngredientIconKind;
-  allergyNote?: string;
-};
-
-// Known static catalog slugs under /public/ingredients/<slug>.webp for smart matching
-const STATIC_SLUG_MATCHES: Array<{ test: RegExp; slug: string; nameUr: string; isVeg: boolean | null }> = [
-  { test: /\bmozzarella\b/i, slug: 'mozzarella-cheese', nameUr: 'موزریلا چیز', isVeg: null },
-  { test: /\bcheddar\b|\bcheese\b/i, slug: 'cheddar-cheese', nameUr: 'چیز', isVeg: null },
-  { test: /\bpizza\s*sauce\b|\btomato\s*sauce\b|\btomato\b/i, slug: 'tomato', nameUr: 'ٹماٹر', isVeg: true },
-  { test: /\bchicken\s*tikka\b|\btikka\b/i, slug: 'chicken-tikka', nameUr: 'چکن تکہ', isVeg: false },
-  { test: /\bfajita\b/i, slug: 'chicken-fajita', nameUr: 'چکن فجیتا', isVeg: false },
-  { test: /\bmalai\s*boti\b/i, slug: 'malai-boti', nameUr: 'ملائی بوٹی', isVeg: false },
-  { test: /\bzinger\b/i, slug: 'zinger-fillet', nameUr: 'زنگر فلے', isVeg: false },
-  { test: /\bchicken\s*patty\b|\bchicken\b/i, slug: 'chicken-patty', nameUr: 'چکن', isVeg: false },
-  { test: /\bbeef\s*patty\b|\bbeef\b|\bsteak\b/i, slug: 'beef-patty', nameUr: 'بیف پیٹی', isVeg: false },
-  { test: /\bpepperoni\b/i, slug: 'beef-pepperoni', nameUr: 'بیف پیپرونی', isVeg: false },
-  { test: /\bseekh\b/i, slug: 'seekh-kabab', nameUr: 'سیخ کباب', isVeg: false },
-  { test: /\bchapli\b/i, slug: 'chapli-kabab', nameUr: 'چپلی کباب', isVeg: false },
-  { test: /\bshami\b/i, slug: 'shami-kabab', nameUr: 'شامی کباب', isVeg: false },
-  { test: /\bonion\b|\bpyaz\b/i, slug: 'onion', nameUr: 'پیاز', isVeg: true },
-  { test: /\bcapsicum\b|\bshimla\b/i, slug: 'capsicum', nameUr: 'شملہ مرچ', isVeg: true },
-  { test: /\bjalapeno\b|\bjalape/i, slug: 'jalapeno', nameUr: 'ہالاپینو', isVeg: true },
-  { test: /\bolive/i, slug: 'black-olives', nameUr: 'کالے زیتون', isVeg: true },
-  { test: /\bmushroom/i, slug: 'mushroom', nameUr: 'مشروم', isVeg: true },
-  { test: /\bgarlic\s*mayo\b|\bgarlic\b/i, slug: 'garlic-mayo', nameUr: 'گارلک مایونیز', isVeg: null },
-  { test: /\bmayo/i, slug: 'mayonnaise', nameUr: 'مایونیز', isVeg: null },
-  { test: /\bbbq\b/i, slug: 'bbq-sauce', nameUr: 'بار بی کیو ساس', isVeg: null },
-  { test: /\bketchup\b/i, slug: 'ketchup', nameUr: 'کیچپ', isVeg: true },
-  { test: /\bfries\b/i, slug: 'french-fries', nameUr: 'فرنچ فرائز', isVeg: true },
-  { test: /\bbun\b|\bbrioche\b/i, slug: 'burger-bun', nameUr: 'برگر بن', isVeg: null },
-  { test: /\bstuffed\s*crust\b/i, slug: 'stuffed-crust', nameUr: 'اسٹفڈ کرسٹ', isVeg: null },
-  { test: /\bthin\s*crust\b/i, slug: 'thin-crust', nameUr: 'تھن کرسٹ', isVeg: null },
-  { test: /\bcrust\b|\bdough\b|\bpan\b/i, slug: 'pan-crust', nameUr: 'پین کرسٹ', isVeg: null },
-  { test: /\begg\b/i, slug: 'fried-egg', nameUr: 'انڈا', isVeg: false },
-  { test: /\blettuce\b|\bsalad\b/i, slug: 'lettuce', nameUr: 'سلاد پتے', isVeg: true },
-  { test: /\bgreen\s*chill?i\b|\bhari\s*mirch\b/i, slug: 'green-chilli', nameUr: 'ہری مرچ', isVeg: true },
-  { test: /\bsweetcorn\b|\bcorn\b/i, slug: 'sweetcorn', nameUr: 'مکئی کے دانے', isVeg: true },
-  { test: /\boregano\b/i, slug: 'oregano', nameUr: 'اوریگانو', isVeg: true },
-  { test: /\bpineapple\b/i, slug: 'pineapple', nameUr: 'انناس', isVeg: true },
-];
-
-const ALLERGEN_RULES: Array<{ test: RegExp; note: string }> = [
-  { test: /cheese|mozzarella|cheddar|parmesan|milk|cream|butter|paneer|yogurt|dairy|raita/i, note: 'Dairy' },
-  { test: /flour|dough|bun|bread|crust|wheat|pasta|gluten|naan|paratha|tortilla/i, note: 'Gluten' },
-  { test: /egg|mayo|mayonnaise/i, note: 'Egg' },
-  { test: /peanut|almond|cashew|walnut|pistachio|nut|sesame/i, note: 'Nuts' },
-  { test: /shrimp|prawn|fish|crab|seafood|tuna/i, note: 'Seafood' },
-  { test: /soy|teriyaki/i, note: 'Soy' },
-];
 
 const ICON_RULES: Array<{ test: RegExp; icon: IngredientIconKind }> = [
   { test: /cheese|mozzarella|cheddar|parmesan|paneer|dairy|cream|butter|milk/i, icon: 'cheese' },
@@ -94,114 +37,6 @@ const ICON_RULES: Array<{ test: RegExp; icon: IngredientIconKind }> = [
 function inferIcon(name: string, category?: string): IngredientIconKind {
   const combined = `${name} ${category ?? ''}`;
   return ICON_RULES.find((r) => r.test.test(combined))?.icon ?? 'salt';
-}
-
-function inferAllergen(name: string): string | undefined {
-  return ALLERGEN_RULES.find((r) => r.test.test(name))?.note;
-}
-
-export function resolveStaticIngredientImage(name: string): {
-  imageUrl: string | null;
-  largeImageUrl: string | null;
-  nameUr: string | null;
-  isVeg: boolean | null;
-} {
-  const matched = STATIC_SLUG_MATCHES.find((m) => m.test.test(name));
-  if (!matched) return { imageUrl: null, largeImageUrl: null, nameUr: null, isVeg: null };
-  return {
-    imageUrl: `/ingredients/${matched.slug}.webp`,
-    largeImageUrl: `/ingredients/${matched.slug}@400.webp`,
-    nameUr: matched.nameUr,
-    isVeg: matched.isVeg,
-  };
-}
-
-function toLargeIngredientUrl(imageUrl?: string | null, slug?: string | null): string | null {
-  if (slug) return `/ingredients/${slug}@400.webp`;
-  if (!imageUrl) return null;
-  return imageUrl.endsWith('.webp') && !imageUrl.endsWith('@400.webp')
-    ? imageUrl.replace(/\.webp$/, '@400.webp')
-    : imageUrl;
-}
-
-export function resolveItemIngredients(
-  item: MenuItemData,
-  categoryName?: string | null
-): ResolvedIngredient[] {
-  const apiIngredients: MenuItemIngredient[] = item.ingredients ?? [];
-  if (apiIngredients.length > 0) {
-    return apiIngredients.slice(0, 10).map((ing, idx) => {
-      const staticMatch = ing.imageUrl ? null : resolveStaticIngredientImage(ing.name);
-      const imageUrl = ing.imageUrl ?? staticMatch?.imageUrl ?? null;
-      return {
-        id: `api-${idx}-${ing.slug ?? ing.name}`,
-        name: ing.name,
-        nameUr: ing.nameUr ?? staticMatch?.nameUr ?? null,
-        imageUrl,
-        largeImageUrl: toLargeIngredientUrl(imageUrl, ing.slug),
-        isVeg: ing.isVeg ?? staticMatch?.isVeg ?? null,
-        icon: inferIcon(ing.name, ing.category),
-        allergyNote: inferAllergen(ing.name),
-      };
-    });
-  }
-
-  const textSource = `${item.name} ${item.description ?? ''} ${categoryName ?? ''}`;
-  const found: ResolvedIngredient[] = [];
-  const seen = new Set<string>();
-
-  for (const entry of STATIC_SLUG_MATCHES) {
-    if (entry.test.test(textSource) && !seen.has(entry.slug)) {
-      seen.add(entry.slug);
-      const displayName = entry.slug
-        .split('-')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-      found.push({
-        id: `txt-${entry.slug}`,
-        name: displayName,
-        nameUr: entry.nameUr,
-        imageUrl: `/ingredients/${entry.slug}.webp`,
-        largeImageUrl: `/ingredients/${entry.slug}@400.webp`,
-        isVeg: entry.isVeg,
-        icon: inferIcon(displayName),
-        allergyNote: inferAllergen(displayName),
-      });
-    }
-  }
-
-  if (found.length >= 3) return found.slice(0, 8);
-
-  const lower = textSource.toLowerCase();
-  const fallbackSlugs =
-    lower.includes('pizza') || lower.includes('calzone')
-      ? ['pizza-sauce', 'mozzarella-cheese', 'capsicum', 'onion', 'black-olives']
-      : lower.includes('burger') || lower.includes('zinger')
-        ? ['chicken-patty', 'burger-bun', 'cheddar-cheese', 'lettuce', 'garlic-mayo']
-        : ['chicken-tikka', 'onion', 'tomato', 'green-chilli', 'garlic-mayo'];
-
-  for (const slug of fallbackSlugs) {
-    if (!seen.has(slug) && found.length < 5) {
-      seen.add(slug);
-      const meta = STATIC_SLUG_MATCHES.find((m) => m.slug === slug);
-      const label = slug
-        .split('-')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-      found.push({
-        id: `def-${slug}`,
-        name: label,
-        nameUr: meta?.nameUr ?? null,
-        imageUrl: `/ingredients/${slug}.webp`,
-        largeImageUrl: `/ingredients/${slug}@400.webp`,
-        isVeg: meta?.isVeg ?? null,
-        icon: inferIcon(label),
-        allergyNote: inferAllergen(label),
-      });
-    }
-  }
-
-  return found;
 }
 
 export function GenericIngredientIcon({
@@ -253,20 +88,12 @@ export function GenericIngredientIcon({
   }
 }
 
-export function IngredientGrid({
-  item,
-  categoryName,
-}: {
-  item: MenuItemData;
-  categoryName?: string | null;
-}) {
-  const ingredients = useMemo(
-    () => resolveItemIngredients(item, categoryName),
-    [item, categoryName]
-  );
-  const [selected, setSelected] = useState<ResolvedIngredient | null>(null);
+export function IngredientGrid({ ingredients }: { ingredients: MenuItemIngredient[] }) {
+  const [selected, setSelected] = useState<MenuItemIngredient | null>(null);
 
-  if (ingredients.length === 0) return null;
+  if (ingredients.length === 0) {
+    return <p className="text-sm text-muted-foreground">This restaurant hasn’t listed ingredients for this dish.</p>;
+  }
 
   return (
     <div className="pt-1">
@@ -279,11 +106,11 @@ export function IngredientGrid({
         </span>
       </div>
 
-      {/* Horizontal / wrapped image-first badges matching Figma #FFEBE4 circles */}
+      <p className="mb-3 text-sm text-muted-foreground">Contact the restaurant for allergen information.</p>
       <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-3 sm:gap-4">
         {ingredients.map((ing, idx) => (
           <motion.button
-            key={ing.id}
+            key={ing.slug ?? ing.name}
             type="button"
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -305,12 +132,6 @@ export function IngredientGrid({
                 />
               ) : (
                 <GenericIngredientIcon name={ing.name} />
-              )}
-              {ing.allergyNote && (
-                <span
-                  title={`Allergen: ${ing.allergyNote}`}
-                  className="absolute top-0.5 right-0.5 h-3 w-3 rounded-full bg-[#FF7622] border-2 border-white"
-                />
               )}
             </span>
             <span className="text-[11.5px] font-semibold text-[#181C2E] dark:text-foreground leading-tight line-clamp-1 max-w-[76px]">
@@ -352,9 +173,9 @@ export function IngredientGrid({
               </button>
 
               <div className="mx-auto mt-1 flex h-36 w-36 items-center justify-center overflow-hidden rounded-[24px] bg-[#FFEBE4] border border-[#FFDCD0] shadow-soft">
-                {selected.largeImageUrl || selected.imageUrl ? (
+                {selected.imageUrl ? (
                   <img
-                    src={selected.largeImageUrl || selected.imageUrl || ''}
+                    src={selected.imageUrl}
                     alt={selected.name}
                     width={144}
                     height={144}
@@ -373,11 +194,6 @@ export function IngredientGrid({
                 {selected.isVeg === true && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[12px] font-bold text-emerald-700">
                     <Leaf className="h-3.5 w-3.5" /> Vegetarian
-                  </span>
-                )}
-                {selected.allergyNote && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-[12px] font-bold text-amber-800">
-                    <ShieldAlert className="h-3.5 w-3.5" /> Allergy: {selected.allergyNote}
                   </span>
                 )}
               </div>

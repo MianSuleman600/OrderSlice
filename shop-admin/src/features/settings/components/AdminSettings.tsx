@@ -2,10 +2,10 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { ChangePasswordForm } from '@/features/auth';
 import { useAdminLogout } from '@/hooks/useAdminAuth';
+import PlatformControls from './PlatformControls';
+import HybridPricingSettings from '@/features/billing/components/HybridPricingSettings';
 
 export default function AdminSettings() {
   const logoutMutation = useAdminLogout();
@@ -14,27 +14,8 @@ export default function AdminSettings() {
     <div className="space-y-6">
       <ChangePasswordForm />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>General Settings</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="notifications">Email Notifications</Label>
-              <p className="text-sm text-muted-foreground">Receive notifications for new leads and shop activities</p>
-            </div>
-            <Switch id="notifications" defaultChecked />
-          </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="auto-approve">Auto-approve Shops</Label>
-              <p className="text-sm text-muted-foreground">Automatically activate new shops after invite acceptance</p>
-            </div>
-            <Switch id="auto-approve" />
-          </div>
-        </CardContent>
-      </Card>
+      <PlatformControls />
+      <HybridPricingSettings />
 
       <Card>
         <CardHeader>

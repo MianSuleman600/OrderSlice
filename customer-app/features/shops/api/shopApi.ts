@@ -146,8 +146,19 @@ export type MenuItemData = {
   variants: MenuItemVariant[];
   modifierGroups: ModifierGroup[];
   ingredients?: MenuItemIngredient[];
+  variantIngredients?: Record<string, MenuItemIngredient[]>;
   isPopular?: boolean;
   isVegetarian?: boolean;
+};
+
+export type CatalogDish = {
+  item: Pick<MenuItemData, 'id' | 'name' | 'image' | 'imageUrl' | 'sellingPrice' | 'hasVariants'> & {
+    modifierGroups: Pick<ModifierGroup, 'isRequired' | 'minSelect'>[];
+  };
+  categoryName: string;
+  shopId: string;
+  shopName: string;
+  shopSlug: string;
 };
 
 export type MenuCategory = {
@@ -210,6 +221,14 @@ export const shopApi = {
       shops: ShopListItem[];
       pagination: { limit: number; offset: number; total: number };
     } }>('/shops', { params: { ...params, limit: 20 }, signal, baseURL: '/api/v1/customer' });
+    return data.data;
+  },
+
+  searchDishes: async (params: { offset: number; search: string; zoneId?: string; lat?: number; lng?: number }, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<{ data: {
+      dishes: CatalogDish[];
+      pagination: { limit: number; offset: number; total: number };
+    } }>('/menu/search', { params, signal, baseURL: '/api/v1/customer' });
     return data.data;
   },
 

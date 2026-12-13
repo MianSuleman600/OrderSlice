@@ -11,7 +11,7 @@ export const LeadRepository = {
     return prisma.lead.findUnique({ where: { email } });
   },
 
-  async create(data: Prisma.LeadCreateInput) {
+  async create(data: Prisma.LeadUncheckedCreateInput) {
     return prisma.lead.create({
       data,
       include: { invites: true },

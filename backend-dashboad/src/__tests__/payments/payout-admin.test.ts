@@ -19,7 +19,6 @@ vi.mock("../../config/prisma.js", () => ({
 
 vi.mock("../../features/payments/payment.repository.js", () => ({
   PaymentRepository: {
-    updatePayout:     vi.fn(),
     listTransactions: vi.fn(),
     listPayouts:      vi.fn(),
   },
@@ -38,7 +37,6 @@ vi.mock("../../features/payments/encryption.service.js", () => ({
 }));
 
 import { prisma }            from "../../config/prisma.js";
-import { PaymentRepository } from "../../features/payments/payment.repository.js";
 
 const PAYOUT_ID = "po-test-1";
 const SHOP_ID   = "shop-test-1";
@@ -96,38 +94,36 @@ describe("PaymentService.approvePayout", () => {
   it("succeeds and marks as completed", async () => {
     vi.mocked(prisma.payoutRequest.findUnique).mockResolvedValue(pendingPayout() as any);
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockResolvedValue({ id: PAYOUT_ID, status: "completed" } as any);
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ id: PAYOUT_ID, status: "completed" } as any);
 
     const result = await PaymentService.approvePayout(PAYOUT_ID, { processorRef: "HBL-TXN-001" });
     expect(result).toMatchObject({ status: "completed" });
-    expect(PaymentRepository.updatePayout).toHaveBeenCalledWith(
-      PAYOUT_ID,
-      expect.objectContaining({ status: "completed", processorRef: "HBL-TXN-001" }),
-    );
+    expect(prisma.payoutRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: PAYOUT_ID, status: "pending" },
+      data: expect.objectContaining({ status: "completed", processorRef: "HBL-TXN-001" }),
+    }));
   });
 
   it("uses full requested amount when no override provided", async () => {
     vi.mocked(prisma.payoutRequest.findUnique).mockResolvedValue(pendingPayout(8000) as any);
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockResolvedValue({ id: PAYOUT_ID, status: "completed", amount: 8000 } as any);
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ id: PAYOUT_ID, status: "completed", amount: 8000 } as any);
 
     await PaymentService.approvePayout(PAYOUT_ID, { processorRef: "REF-001" });
-    expect(PaymentRepository.updatePayout).toHaveBeenCalledWith(
-      PAYOUT_ID,
-      expect.objectContaining({ amount: 8000 }),
-    );
+    expect(prisma.payoutRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ amount: 8000 }),
+    }));
   });
 
   it("allows override amount less than requested", async () => {
     vi.mocked(prisma.payoutRequest.findUnique).mockResolvedValue(pendingPayout(10000) as any);
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockResolvedValue({ id: PAYOUT_ID, status: "completed", amount: 7000 } as any);
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ id: PAYOUT_ID, status: "completed", amount: 7000 } as any);
 
     await PaymentService.approvePayout(PAYOUT_ID, { processorRef: "REF-001", approvedAmount: 7000 });
-    expect(PaymentRepository.updatePayout).toHaveBeenCalledWith(
-      PAYOUT_ID,
-      expect.objectContaining({ amount: 7000 }),
-    );
+    expect(prisma.payoutRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ amount: 7000 }),
+    }));
   });
 
   it("rejects override amount greater than requested", async () => {
@@ -141,10 +137,10 @@ describe("PaymentService.approvePayout", () => {
   it("includes adjustment note when amount is overridden", async () => {
     vi.mocked(prisma.payoutRequest.findUnique).mockResolvedValue(pendingPayout(10000) as any);
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockResolvedValue({ id: PAYOUT_ID, status: "completed" } as any);
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ id: PAYOUT_ID, status: "completed" } as any);
 
     await PaymentService.approvePayout(PAYOUT_ID, { processorRef: "REF-001", approvedAmount: 8000 });
-    const updateCall = vi.mocked(PaymentRepository.updatePayout).mock.calls[0]?.[1];
+    const updateCall = vi.mocked(prisma.payoutRequest.updateMany).mock.calls[0]?.[0].data;
     expect(updateCall?.notes).toMatch(/adjusted from Rs 10000 to Rs 8000/i);
   });
 });
@@ -207,7 +203,7 @@ describe("PaymentService.batchApprovePayout", () => {
 
     vi.mocked(prisma.payoutRequest.findUnique).mockResolvedValue(pendingPayout() as any);
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockResolvedValue({ status: "completed" } as any);
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ status: "completed" } as any);
 
     const result = await PaymentService.batchApprovePayout(ids, "BATCH-20260613");
     expect(result.succeeded).toHaveLength(3);
@@ -220,10 +216,11 @@ describe("PaymentService.batchApprovePayout", () => {
 
     vi.mocked(prisma.payoutRequest.findUnique).mockResolvedValue(pendingPayout() as any);
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockImplementation(async (_id, data) => {
+    vi.mocked(prisma.payoutRequest.updateMany).mockImplementation(async ({ data }) => {
       refs.push(data.processorRef as string);
-      return { status: "completed" } as any;
+      return { count: 1 };
     });
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ status: "completed" } as any);
 
     await PaymentService.batchApprovePayout(ids, "BATCH-20260613");
     expect(refs).toEqual(["BATCH-20260613-1", "BATCH-20260613-2"]);
@@ -236,7 +233,7 @@ describe("PaymentService.batchApprovePayout", () => {
       .mockResolvedValueOnce(pendingPayout() as any);   // po-3 → ok
 
     vi.mocked(prisma.payoutRequest.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(PaymentRepository.updatePayout).mockResolvedValue({ status: "completed" } as any);
+    vi.mocked(prisma.payoutRequest.findUniqueOrThrow).mockResolvedValue({ status: "completed" } as any);
 
     const result = await PaymentService.batchApprovePayout(["po-1", "po-2", "po-3"], "BATCH");
     expect(result.succeeded).toHaveLength(2);

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { QuotaService } from "../../services/quota.service.js";
 import { LoyaltyService } from "../shop/loyalty.service.js";
 import { balanceQuerySchema, redeemPointsSchema } from "./loyalty.schema.js";
 import { AppError } from "../../utils/AppError.js";
@@ -53,6 +54,7 @@ export async function redeemPoints(req: Request, res: Response) {
 
 export async function getLoyaltyStats(req: Request, res: Response) {
   if (!req.shopId) throw new AppError("Missing shop context", 400);
+  await QuotaService.assertFeatureEnabled(req.shopId, "loyaltyProgram");
 
   const stats = await LoyaltyService.getShopLoyaltyStats(req.shopId);
 
@@ -61,6 +63,7 @@ export async function getLoyaltyStats(req: Request, res: Response) {
 
 export async function getLoyaltyCustomers(req: Request, res: Response) {
   if (!req.shopId) throw new AppError("Missing shop context", 400);
+  await QuotaService.assertFeatureEnabled(req.shopId, "loyaltyProgram");
 
   const customers = await LoyaltyService.getShopLoyaltyCustomers(req.shopId);
 

@@ -20,6 +20,7 @@ import {
   Settings2,
   ShoppingBag,
   UtensilsCrossed,
+  Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useShop, type PlanFeatures } from '@/src/features/auth/hooks/useShop';
@@ -43,6 +44,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard/notifications/send', label: 'Notify Customers', icon: Bell },
   { href: '/dashboard/inventory', label: 'Stock Levels', icon: Box },
   { href: '/dashboard/transactions', label: 'Ledger', icon: ReceiptText },
+  { href: '/dashboard/billing', label: 'Billing', icon: Wallet },
   { href: '/dashboard/payments', label: 'Payments', icon: CreditCard },
   { href: '/dashboard/loyalty', label: 'Loyalty Program', icon: Gift },
   { href: '/dashboard/activity', label: 'Activity Log', icon: Activity },

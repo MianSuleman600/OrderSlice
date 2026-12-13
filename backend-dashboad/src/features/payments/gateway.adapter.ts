@@ -2,6 +2,7 @@ import { decrypt } from "./encryption.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { PaymentRepository } from "./payment.repository.js";
 import { env } from "../../config/env.js";
+import { QuotaService } from "../../services/quota.service.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
 /**
@@ -148,6 +149,7 @@ function getDefaultApiUrl(provider: PaymentGatewayProvider, isTestMode: boolean)
 
 export async function checkShopGatewayAvailability(shopId: string, provider: PaymentGatewayProvider): Promise<boolean> {
   try {
+    await QuotaService.assertFeatureEnabled(shopId, "onlinePayments");
     await resolveCredentials(shopId, provider);
     return true;
   } catch {

@@ -19,6 +19,7 @@ export interface InviteResponse {
   id: string;
   email: string;
   expiresAt: string;
+  emailSent: boolean;
   inviteUrl: string;
 }
 

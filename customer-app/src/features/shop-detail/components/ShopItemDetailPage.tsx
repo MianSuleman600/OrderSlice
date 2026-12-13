@@ -28,7 +28,6 @@ import {
 import {
   GenericIngredientIcon,
   IngredientGrid,
-  resolveStaticIngredientImage,
 } from '@/src/features/shop-detail/components/IngredientBadges';
 import { QUICK_INSTRUCTION_CHIPS } from '@/src/config/instructionChips';
 import { UiIcon } from '@/src/components/icons/UiIcon';
@@ -165,10 +164,7 @@ function ModifierGroupSection({
           const active = selectedOptionIds.has(opt.id);
           const disabledByMax = maxReached && !active;
           const adjNum = Number(opt.priceAdjustment);
-          const fallbackThumb = !opt.ingredient?.imageUrl
-            ? resolveStaticIngredientImage(opt.name).imageUrl
-            : null;
-          const thumbUrl = opt.ingredient?.imageUrl ?? fallbackThumb;
+          const thumbUrl = opt.ingredient?.imageUrl;
 
           return (
             <motion.button
@@ -233,11 +229,6 @@ function ModifierGroupSection({
                   >
                     {opt.name}
                   </span>
-                  {opt.ingredient?.nameUr && (
-                    <span dir="rtl" lang="ur" className="block text-[11px] text-[#646982] truncate">
-                      {opt.ingredient.nameUr}
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -804,15 +795,18 @@ export default function ShopItemDetailPage({
                 )}
               </div>
 
-              <p className="mt-2 text-[14px] leading-relaxed text-[#A0A5BA] max-w-2xl">
-                {item.description ||
-                  'Freshly prepared to order with quality ingredients and signature OrderSlice flavors.'}
-              </p>
+              {item.description && (
+                <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-muted-foreground">
+                  {item.description}
+                </p>
+              )}
 
               <div className="mt-4 flex flex-wrap items-center gap-5 text-[14px] text-[#181C2E] dark:text-foreground">
                 <span className="inline-flex items-center gap-1.5 font-bold">
                   <UiIcon name="star" className="h-[18px] w-[18px] text-[#FF7622]" />
-                  <span>{shop.avgRating > 0 ? shop.avgRating.toFixed(1) : '4.8'}</span>
+                  <span>{shop.totalReviews > 0 && Number(shop.avgRating) > 0
+                    ? Number(shop.avgRating).toFixed(1)
+                    : 'No ratings yet'}</span>
                 </span>
                 {deliveryLabel && <span className="inline-flex items-center gap-1.5 font-normal">
                   <UiIcon name="car" className="h-[18px] w-[18px] text-[#FF7622]" />
@@ -890,7 +884,10 @@ export default function ShopItemDetailPage({
             )}
 
             {/* SIGNATURE INGREDIENTS GRID */}
-            <IngredientGrid item={item} categoryName={currentCategory?.name} />
+            <IngredientGrid
+              key={chosenVariant?.id ?? item.id}
+              ingredients={(chosenVariant && item.variantIngredients?.[chosenVariant.id]) ?? item.ingredients ?? []}
+            />
 
             {/* Modifier Groups + Quick Instruction Chips + Notes */}
             <div className="space-y-4 rounded-[22px] bg-[#FAFAFA] dark:bg-card border border-[#F0F2F6] dark:border-border/60 p-4 sm:p-5">

@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import * as LeadsService from "./lead.service.js";
 import * as InvitesService from "../invite/invites.service.js";
+import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
 import {
   createLeadSchema,
   updateLeadSchema,
@@ -72,9 +73,13 @@ export const confirmLeadAndInvite = async (
   const { leadId } = leadParamsSchema.parse(req.params);
   const body = confirmLeadSchema.parse(req.body);
   const result = await LeadsService.confirmAndInvite(leadId, body);
+  auditLog("admin.invitation.created", {
+    userId: req.user?.id, ...requestContext(req),
+    metadata: { leadId, inviteId: result.invite.id, planId: body.finalPlanId, billingInterval: body.billingInterval, emailSent: result.invite.emailSent },
+  });
   return res.status(201).json({
     success: true,
-    message: "Plan confirmed & invite sent successfully",
+    message: result.invite.emailSent ? "Plan confirmed and invitation emailed" : "Plan confirmed and invite link ready",
     data: result,
   });
 };
@@ -85,11 +90,14 @@ export const createInvite = async (
 ): Promise<Response> => {
   const { leadId } = leadParamsSchema.parse(req.params);
   const body = createInviteSchema.parse(req.body);
-  const result = await InvitesService.createInvite(leadId, body);
+  const { invite } = await InvitesService.createInvite(leadId, body);
+  auditLog("admin.invitation.created", {
+    userId: req.user?.id, ...requestContext(req), metadata: { leadId, inviteId: invite.id, emailSent: invite.emailSent },
+  });
   return res.status(201).json({
     success: true,
-    message: "Invite sent successfully",
-    data: result,
+    message: invite.emailSent ? "Invitation emailed" : "Invite link ready",
+    data: invite,
   });
 };
 
@@ -108,6 +116,7 @@ export const revokeInvite = async (
 ): Promise<Response> => {
   const { inviteId } = inviteParamsSchema.parse(req.params);
   await InvitesService.revokeInvite(inviteId);
+  auditLog("admin.invitation.revoked", { userId: req.user?.id, ...requestContext(req), metadata: { inviteId } });
   return res.status(200).json({ success: true, message: "Invite revoked" });
 };
 
@@ -117,9 +126,12 @@ export const resendInvite = async (
 ): Promise<Response> => {
   const { leadId } = leadParamsSchema.parse(req.params);
   const result = await InvitesService.resendInviteEmail(leadId);
+  auditLog("admin.invitation.resent", {
+    userId: req.user?.id, ...requestContext(req), metadata: { leadId, inviteId: result.id, emailSent: result.emailSent },
+  });
   return res.status(200).json({
     success: true,
-    message: "Invite email resent successfully",
+    message: result.emailSent ? "Invitation emailed" : "Invite link ready to share manually",
     data: result,
   });
 };

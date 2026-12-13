@@ -194,6 +194,7 @@ class AdminShopsService {
   async updateLoyaltyConfig(shopId: string, data: UpdateLoyaltyConfigDTO) {
     const existing = await AdminShopsRepository.findById(shopId);
     if (!existing) throw new AppError("Shop not found", 404);
+    if (data.enableLoyaltyProgram === true) await QuotaService.assertFeatureEnabled(shopId, "loyaltyProgram");
 
     const settings = await prisma.shopSettings.upsert({
       where: { shopId },

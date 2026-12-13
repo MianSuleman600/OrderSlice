@@ -769,7 +769,19 @@ function HomePageClient() {
     staleTime: 60_000,
   });
 
-  // Aggregate real dishes & deals across top active kitchens so Search & Category Browse show real dishes
+  const dishQuery = useInfiniteQuery({
+    queryKey: ['customer-dish-search', deliveryFilter, restaurantSearch],
+    queryFn: ({ pageParam, signal }) => shopApi.searchDishes({ offset: pageParam, search: restaurantSearch, ...deliveryFilter }, signal),
+    initialPageParam: 0,
+    getNextPageParam: ({ pagination }) => {
+      const next = pagination.offset + pagination.limit;
+      return next < pagination.total ? next : undefined;
+    },
+    enabled: viewMode === 'search' && Boolean(restaurantSearch) && isLocationReady,
+    staleTime: 60_000,
+  });
+
+  // Aggregate real dishes & deals for featured dishes, category previews, and deals
   const topShopIds = useMemo(() => shops.slice(0, 5), [shops]);
   const menuQueries = useQueries({
     queries: topShopIds.map((s) => ({
@@ -977,7 +989,13 @@ function HomePageClient() {
               recentKeywords={recentKeywords}
               onSaveKeyword={saveKeyword}
               shops={search.trim() ? searchQuery.data?.pages.flatMap(page => page.shops) ?? [] : shops}
-              dishes={aggregatedDishes}
+              dishes={search.trim() ? dishQuery.data?.pages.flatMap(page => page.dishes) ?? [] : aggregatedDishes}
+              dishesLoading={Boolean(search.trim()) && (!isLocationReady || search.trim() !== restaurantSearch || dishQuery.isLoading)}
+              dishesFailed={dishQuery.isError && !dishQuery.data}
+              onRetryDishes={() => void dishQuery.refetch()}
+              loadMoreDishes={dishQuery.hasNextPage ? () => void dishQuery.fetchNextPage() : undefined}
+              loadingMoreDishes={dishQuery.isFetchingNextPage}
+              loadMoreDishesFailed={dishQuery.isFetchNextPageError}
               loading={search.trim() ? !isLocationReady || search.trim() !== restaurantSearch || searchQuery.isLoading : isLoading}
               failed={search.trim() ? searchQuery.isError && !searchQuery.data : isError}
               onRetry={() => void (search.trim() ? searchQuery.refetch() : shopQuery.refetch())}

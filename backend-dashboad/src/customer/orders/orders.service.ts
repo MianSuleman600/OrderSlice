@@ -20,6 +20,7 @@ import groupOrderService from "./group.service.js";
 import tablesService from "../../features/tables/tables.service.js";
 import { LoyaltyService } from "../../features/shop/loyalty.service.js";
 import { QuotaService } from "../../services/quota.service.js";
+import { prepareHybridOrder } from "../../features/billing/billing.service.js";
 import { getPlatformAdminState } from "../../admin/shared/admin.store.js";
 import {
   reserveOrderInventoryInTx,
@@ -323,11 +324,6 @@ class CustomerOrderService {
     const taxRate = settings?.taxRate ?? 0;
     const taxAmount = Math.round(subtotal * taxRate * 100) / 100;
 
-    // ── Platform Fee (commission kept by platform, deducted from shop payout) ──
-    // Not added to customer total — applied when calculating shop's withdrawable balance.
-    const platformSettings = await getPlatformAdminState();
-    const platformFee = Math.round(subtotal * platformSettings.commissionRate * 100) / 100;
-
     // ── Total (customer does NOT see platform fee — it is deducted from shop payout) ──
     const preDiscountTotal = Math.round((subtotal + deliveryFee + taxAmount) * 100) / 100;
 
@@ -379,12 +375,19 @@ class CustomerOrderService {
     //    inside the order-creation transaction below via a conditional increment,
     //    so two concurrent orders can never both slip past the monthly limit.
     await QuotaService.assertOrderAllowed(cart.shopId);
+    const onlineGateway = data.paymentType === "jazzcash" || data.paymentType === "easypaisa" ? data.paymentType : null;
+    if (onlineGateway) await QuotaService.assertFeatureEnabled(cart.shopId, "onlinePayments");
 
     // 5. Create order + items + notification in one transaction.
     //    The customer-scoped unique constraint is the authoritative replay guard.
     let order: Awaited<ReturnType<typeof CustomerOrdersRepository.createOrderInTx>>;
     try {
       order = await CustomerOrdersRepository.transaction(async (tx) => {
+      const hybridFeePaisa = await prepareHybridOrder(tx, cart.shopId);
+      // Only legacy plans deduct a commission from payouts. Hybrid order fees are billed separately.
+      const platformFee = hybridFeePaisa === null
+        ? Math.round(subtotal * (await getPlatformAdminState(tx)).commissionRate * 100) / 100
+        : 0;
       const needsShopConfirmation = await inspectCheckout(tx, customerId, checkoutPhone, cod);
       const newOrder = await CustomerOrdersRepository.createOrderInTx(tx, {
         shop:       { connect: { id: cart.shopId } },
@@ -414,6 +417,10 @@ class CustomerOrderService {
         tableNumber: data.tableNumber ?? null,
         notes: data.notes ?? null,
       });
+
+      if (hybridFeePaisa !== null) {
+        await tx.hybridBillingOrder.create({ data: { shopId: cart.shopId, orderId: newOrder.id, feePaisa: hybridFeePaisa } });
+      }
 
       // ── Loyalty redemption — guarded decrement + ledger (atomic) ──────────
       if (loyaltyRedeem && loyaltyDiscount > 0) {
@@ -628,9 +635,8 @@ class CustomerOrderService {
     }
 
     // If online payment gateway selected, initiate payment
-    const onlineGateways: Array<"jazzcash" | "easypaisa"> = ["jazzcash", "easypaisa"];
     let paymentInfo = null;
-    if (data.paymentType && onlineGateways.includes(data.paymentType as any)) {
+    if (onlineGateway) {
       try {
         // Look up customer email from their user record
         const customerRecord = await prisma.customer.findUnique({
@@ -643,7 +649,7 @@ class CustomerOrderService {
           orderId: order.id,
           customerId,
           amount: Number(totalAmount),
-          provider: data.paymentType as "jazzcash" | "easypaisa",
+          provider: onlineGateway,
           returnUrl: data.returnUrl ?? `${process.env.FRONTEND_URL ?? "http://localhost:3003"}/orders/${order.id}`,
           customerMobile: data.customerMobile,
           customerEmail: customerRecord?.profile?.user?.email.endsWith(guestEmailSuffix) ? undefined : customerRecord?.profile?.user?.email,

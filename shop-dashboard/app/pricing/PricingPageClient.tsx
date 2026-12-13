@@ -312,7 +312,7 @@ function PricingCard({
   onGetStarted: (plan: PlanConfig) => void;
 }) {
   const { t } = useLanguage();
-  const isPopular = plan.popular;
+  const isPopular = plan.popular && plan.id !== 'hybrid';
 
   const hasMonthlyPrice = plan.pricing.monthly > 0;
   const hasYearlyPrice = plan.pricing.yearly > 0;
@@ -589,7 +589,8 @@ function PricingCards() {
 
   if (!plans) return null;
 
-  const sorted = [...plans].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+  const hybridPlan = plans.find(plan => plan.id === 'hybrid');
+  const visiblePlans = hybridPlan ? [hybridPlan] : [...plans].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
 
   return (
     <>
@@ -603,7 +604,7 @@ function PricingCards() {
           padding: "0 24px",
         }}
       >
-        {sorted.map((plan) => (
+        {visiblePlans.map((plan) => (
           <PricingCard key={plan.id} plan={plan} onGetStarted={handleGetStarted} />
         ))}
       </div>

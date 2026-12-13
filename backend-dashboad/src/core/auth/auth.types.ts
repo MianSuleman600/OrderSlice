@@ -1,5 +1,6 @@
 // src/core/auth/auth.types.ts
 
+import type { AdminAccess } from "../../../generated/prisma/enums.js";
 import type { describeImage } from "../../features/Upload/media.view.js";
 
 export type UserRole = "admin" | "owner" | "customer";
@@ -13,6 +14,8 @@ export interface AuthUser {
   role:          UserRole;
   fullName:      string | null;
   emailVerified: boolean;
+
+  adminAccess?: AdminAccess;
 
   // Owner-only
   shopId?:   string;

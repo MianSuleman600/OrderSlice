@@ -9,30 +9,6 @@ export const InviteRepository = {
     return prisma.lead.findUnique({ where: { id: leadId } });
   },
 
-  async expireLeadInvites(leadId: string) {
-    return prisma.invite.updateMany({
-      where: { leadId, used: false },
-      data:  { expiresAt: new Date() },
-    });
-  },
-
-  async findInviteByToken(token: string) {
-    return prisma.invite.findUnique({ where: { token }, select: { id: true } });
-  },
-
-  async createInvite(data: {
-    email: string;
-    token: string;
-    expiresAt: Date;
-    leadId: string;
-  }) {
-    return prisma.invite.create({ data });
-  },
-
-  async updateLeadStatus(leadId: string, status: string) {
-    return prisma.lead.update({ where: { id: leadId }, data: { status: status as any } });
-  },
-
   async findAllInvites() {
     return prisma.invite.findMany({
       include: { lead: { select: { name: true, shopName: true } } },
@@ -51,14 +27,14 @@ export const InviteRepository = {
     return prisma.invite.findUnique({ where: { id: inviteId } });
   },
 
-  async updateInvite(inviteId: string, data: Record<string, unknown>) {
-    return prisma.invite.update({ where: { id: inviteId }, data });
+  async revokeUnusedInvite(inviteId: string, now: Date) {
+    return prisma.invite.updateMany({ where: { id: inviteId, used: false, expiresAt: { gt: now } }, data: { expiresAt: now } });
   },
 
   async findInviteByTokenWithLead(token: string) {
     return prisma.invite.findUnique({
       where:   { token },
-      include: { lead: { select: { name: true, shopName: true, email: true } } },
+      include: { lead: { select: { name: true, shopName: true, email: true, status: true } } },
     });
   },
 };

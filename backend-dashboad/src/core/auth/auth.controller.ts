@@ -7,6 +7,11 @@ import { zodParse } from "../../utils/zodParse.js";
 import { requestContext } from "./auth.audit.js";
 import { env } from "../../config/env.js";
 import type { UserRole } from "./auth.types.js";
+import { z } from "zod";
+import { prepareAdminMfa, verifyAdminMfa, verifyRecentAdminMfa } from "./admin.mfa.js";
+import { ADMIN_MFA_PENDING_MS, ADMIN_SESSION_MAX_MS, checkAdminSession, removeAdminSession, verifiedAdminSessionId } from "./admin.session.js";
+import { decodeJwtPayload } from "./auth.session.js";
+import { disconnectAdminSockets } from "../realtime/socketServer.js";
 import { createGuestSession, GUEST_SESSION_TTL, guestCheckoutSchema, isGuestToken, resolveGuestPrincipal, revokeGuestSession } from "./guestCustomer.js";
 import {
   loginSchema,
@@ -29,6 +34,9 @@ const COOKIE_BASE = {
 
 const TTL_ACCESS_MS = 7 * 24 * 60 * 60 * 1_000;
 const TTL_REFRESH_MS = 30 * 24 * 60 * 60 * 1_000;
+const ADMIN_COOKIE = { ...COOKIE_BASE, sameSite: "lax" as const };
+const PENDING_ADMIN_COOKIE = "admin_mfa_pending";
+const mfaSchema = z.object({ code: z.string().regex(/^\d{6}$/), factorId: z.uuid().optional() });
 
 const ACCESS_COOKIE_BY_ROLE: Record<UserRole, string> = {
   admin: "admin_access_token",
@@ -51,6 +59,13 @@ function readRefreshCookie(req: Request, role: UserRole): string | undefined {
 }
 
 function setTokenCookies(res: Response, role: UserRole, access: string, refresh: string): void {
+  if (role === "admin") {
+    const exp = decodeJwtPayload(access)?.exp;
+    const ttl = typeof exp === "number" ? Math.max(0, Math.min(exp * 1000 - Date.now(), ADMIN_SESSION_MAX_MS)) : 0;
+    res.cookie(ACCESS_COOKIE_BY_ROLE.admin, access, { ...ADMIN_COOKIE, maxAge: ttl });
+    res.cookie(REFRESH_COOKIE_BY_ROLE.admin, refresh, { ...ADMIN_COOKIE, maxAge: ADMIN_SESSION_MAX_MS });
+    return;
+  }
   // Clear legacy/shared cookies to avoid cross-app role collisions on localhost.
   res.clearCookie("access_token", { ...COOKIE_BASE });
   res.clearCookie("refresh_token", { ...COOKIE_BASE });
@@ -60,6 +75,12 @@ function setTokenCookies(res: Response, role: UserRole, access: string, refresh:
 }
 
 export function clearTokenCookies(res: Response, role: UserRole): void {
+  if (role === "admin") {
+    res.clearCookie(ACCESS_COOKIE_BY_ROLE.admin, ADMIN_COOKIE);
+    res.clearCookie(REFRESH_COOKIE_BY_ROLE.admin, ADMIN_COOKIE);
+    res.clearCookie(PENDING_ADMIN_COOKIE, ADMIN_COOKIE);
+    return;
+  }
   res.clearCookie(ACCESS_COOKIE_BY_ROLE[role], { ...COOKIE_BASE });
   res.clearCookie(REFRESH_COOKIE_BY_ROLE[role], { ...COOKIE_BASE });
 
@@ -93,6 +114,12 @@ export function createAuthController(role: UserRole) {
   const login = async (req: Request, res: Response): Promise<Response> => {
     const body = zodParse(loginSchema, req.body);
     const result = await AuthService.login(body, role, requestContext(req));
+    if (role === "admin") {
+      const mfa = await prepareAdminMfa(result.accessToken);
+      clearTokenCookies(res, role);
+      res.cookie(PENDING_ADMIN_COOKIE, result.accessToken, { ...ADMIN_COOKIE, maxAge: ADMIN_MFA_PENDING_MS });
+      return res.set("Cache-Control", "no-store").json({ success: true, data: { mfa } });
+    }
 
     setTokenCookies(res, role, result.accessToken, result.refreshToken);
 
@@ -101,6 +128,32 @@ export function createAuthController(role: UserRole) {
       message: "Logged in successfully",
       data: { user: result.user },
     });
+  };
+
+  const verifyMfa = async (req: Request, res: Response): Promise<Response> => {
+    const { code, factorId } = zodParse(mfaSchema, req.body);
+    const pending = req.cookies?.[PENDING_ADMIN_COOKIE] as string | undefined;
+    const result = await verifyAdminMfa(pending, code, factorId, requestContext(req));
+    res.clearCookie(PENDING_ADMIN_COOKIE, ADMIN_COOKIE);
+    setTokenCookies(res, "admin", result.accessToken, result.refreshToken);
+    return res.set("Cache-Control", "no-store").json({ success: true, data: { user: result.user } });
+  };
+
+  const recordActivity = async (req: Request, res: Response): Promise<Response> => {
+    const token = readAccessCookie(req, "admin");
+    if (!token) throw new AppError("Sign in to continue", 401);
+    const user = await AuthService.getAuthUser(token, "admin");
+    await checkAdminSession(verifiedAdminSessionId(token), user.id, true);
+    return res.status(204).end();
+  };
+
+  const reauthenticate = async (req: Request, res: Response): Promise<Response> => {
+    const token = readAccessCookie(req, "admin");
+    if (!token) throw new AppError("Sign in to continue", 401);
+    const { code } = zodParse(mfaSchema, req.body);
+    const result = await verifyRecentAdminMfa(token, code, requestContext(req));
+    setTokenCookies(res, "admin", result.accessToken, result.refreshToken);
+    return res.status(204).end();
   };
 
   const register = async (req: Request, res: Response): Promise<Response> => {
@@ -130,6 +183,7 @@ export function createAuthController(role: UserRole) {
   };
 
   const socialLogin = async (req: Request, res: Response): Promise<Response> => {
+    if (role === "admin") throw new AppError("Use your admin password and authenticator to sign in", 403);
     const body = zodParse(socialLoginSchema, req.body);
     const result = await AuthService.socialLogin(body, requestContext(req));
 
@@ -197,8 +251,16 @@ export function createAuthController(role: UserRole) {
       throw new AppError("No refresh token found - please sign in again", 401);
     }
 
-    const result = await AuthService.refreshSession(refreshToken, requestContext(req));
-    await AuthService.getAuthUser(result.accessToken, role);
+    let result: Awaited<ReturnType<typeof AuthService.refreshSession>>;
+    try {
+      result = await AuthService.refreshSession(refreshToken, requestContext(req), role);
+      await AuthService.getAuthUser(result.accessToken, role);
+    } catch (error) {
+      if (role === "admin" && error instanceof AppError && [401, 403].includes(error.statusCode)) {
+        clearTokenCookies(res, role);
+      }
+      throw error;
+    }
 
     setTokenCookies(res, role, result.accessToken, result.refreshToken);
 
@@ -210,7 +272,12 @@ export function createAuthController(role: UserRole) {
 
   const getMe = async (req: Request, res: Response): Promise<Response> => {
     const token = readAccessCookie(req, role);
-    if (!token) throw new AppError("Unauthorized", 401);
+    if (!token) {
+      if (role === "admin" && !readRefreshCookie(req, role)) {
+        throw new AppError("Sign in to continue", 401, "ADMIN_SIGN_IN_REQUIRED");
+      }
+      throw new AppError("Unauthorized", 401);
+    }
 
     try {
       const user = role === "customer" && isGuestToken(token)
@@ -222,9 +289,12 @@ export function createAuthController(role: UserRole) {
         data: { user },
       });
     } catch (err) {
-      // A rejected session (deleted account, stale token, role/state mismatch)
-      // will never recover, so drop the cookies instead of retrying forever.
-      if (err instanceof AppError && (err.statusCode === 401 || err.statusCode === 403)) {
+      // An expired admin access JWT can still be refreshed while the app session is valid.
+      const terminalAdmin = err instanceof AppError && (
+        err.statusCode === 403 || ["ADMIN_MFA_REQUIRED", "ADMIN_SESSION_EXPIRED", "ADMIN_SIGN_IN_REQUIRED"].includes(err.code)
+      );
+      if ((role === "admin" && terminalAdmin)
+        || (role !== "admin" && err instanceof AppError && [401, 403].includes(err.statusCode))) {
         clearTokenCookies(res, role);
       }
       throw err;
@@ -252,7 +322,8 @@ export function createAuthController(role: UserRole) {
     await AuthService.changePassword(user.id, token, body, {
       ...requestContext(req),
       ...(user.shopId !== undefined ? { shopId: user.shopId } : {}),
-    });
+    }, role === "admin");
+    if (role === "admin") disconnectAdminSockets(user.id);
 
     // Sessions were revoked server-side; clear this device's cookies too.
     clearTokenCookies(res, role);
@@ -293,10 +364,26 @@ export function createAuthController(role: UserRole) {
   };
 
   const logout = async (req: Request, res: Response): Promise<Response> => {
-    const token = readAccessCookie(req, role);
+    let token = readAccessCookie(req, role);
     const scope = req.query["scope"] === "local" ? "local" : "global";
 
-    if (token && role === "customer" && isGuestToken(token)) {
+    if (role === "admin") {
+      clearTokenCookies(res, role);
+      let user = token ? await AuthService.getAuthUser(token, role).catch(() => null) : null;
+      const refreshToken = readRefreshCookie(req, role);
+      if (!user && refreshToken) {
+        const session = await AuthService.refreshSession(refreshToken, requestContext(req), role).catch(() => null);
+        if (session) {
+          token = session.accessToken;
+          user = await AuthService.getAuthUser(token, role).catch(() => null);
+        }
+      }
+      if (user && token) {
+        await removeAdminSession(verifiedAdminSessionId(token), user.id, scope);
+        disconnectAdminSockets(user.id);
+        await AuthService.logout(token, scope, requestContext(req));
+      }
+    } else if (token && isGuestToken(token) && role === "customer") {
       await revokeGuestSession(token);
     } else if (token) {
       await AuthService.logout(token, scope, requestContext(req));
@@ -315,6 +402,9 @@ export function createAuthController(role: UserRole) {
   return {
     guestCheckout,
     login,
+    verifyMfa,
+    recordActivity,
+    reauthenticate,
     register,
     socialLogin,
     verifyOtp,

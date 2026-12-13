@@ -11,5 +11,6 @@ export function useAdminFinance(shopId?: string) {
     queryKey: ['admin-finance', shopId],
     queryFn: () => apiGet<FinanceHubData>('/finance', shopId ? { shopId } : undefined),
     staleTime: 60 * 1000,
+    refetchInterval: 30_000,
   });
 }

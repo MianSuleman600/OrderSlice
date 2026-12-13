@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -34,12 +35,12 @@ interface PlanTier {
   };
 }
 
-function displayPrice(plan: PlanTier) {
-  const m = plan.pricing.monthly > 0;
-  const y = plan.pricing.yearly > 0;
-  if (m) return { price: plan.pricing.monthly, label: '/mo' };
-  if (y) return { price: plan.pricing.yearly, label: '/yr' };
-  return { price: plan.pricing.lifetime, label: '' };
+const BILLING_INTERVALS = ['monthly', 'yearly', 'lifetime'] as const;
+type BillingInterval = typeof BILLING_INTERVALS[number];
+
+function getIntervals(plan: PlanTier) {
+  const offered = BILLING_INTERVALS.filter(interval => plan.pricing[interval] > 0);
+  return offered.length ? offered : BILLING_INTERVALS;
 }
 
 interface AdminLeadConfirmModalProps {
@@ -62,47 +63,53 @@ export default function AdminLeadConfirmModal({
   onConfirm,
   isPending,
 }: AdminLeadConfirmModalProps) {
-  // All hooks must run unconditionally and before any early return (Rules of Hooks).
-  const [plans, setPlans] = useState<PlanTier[]>([]);
-  const [planTier, setPlanTier] = useState<string>(lead?.planId ?? 'monthly');
+  const catalog = useQuery({
+    queryKey: ['invite-plan-tiers'],
+    queryFn: () => apiGet<PlanTier[]>('/plans/tiers'),
+    enabled: open,
+  });
+  const [planTier, setPlanTier] = useState('');
+  const [interval, setInterval] = useState<BillingInterval>('monthly');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
 
   useEffect(() => {
-    if (!open) return;
-    apiGet<PlanTier[]>('/plans/tiers').then(setPlans).catch(() => {});
-  }, [open]);
+    if (!open || !catalog.data?.length) return;
+    const plan = catalog.data.find(p => p.id === (lead.finalPlanId ?? lead.planId)) ?? catalog.data[0]!;
+    const available = getIntervals(plan);
+    const savedInterval = available.find(option => option === lead.billingInterval);
+    const selectedInterval = savedInterval ?? available[0]!;
+    setPlanTier(plan.id);
+    setInterval(selectedInterval);
+    setAmount(String(lead.finalPlanId === plan.id && lead.finalAmount != null
+      ? lead.finalAmount : plan.pricing[selectedInterval]));
+    setNote(lead.negotiationNote ?? '');
+  }, [open, catalog.data, lead]);
 
-  // Once plans load, pick the lead's chosen plan (or the first) and seed the amount.
-  useEffect(() => {
-    if (plans.length > 0) {
-      const tier = lead?.planId && plans.some((p) => p.id === lead.planId) ? lead.planId : plans[0]!.id;
-      setPlanTier(tier);
-      const plan = plans.find((p) => p.id === tier);
-      if (plan) setAmount(String(displayPrice(plan).price));
-    }
-  }, [plans, lead?.planId]);
+  const plans = catalog.data ?? [];
+  const selectedPlan = plans.find(plan => plan.id === planTier);
+  const defaultPrice = selectedPlan?.pricing[interval] ?? 0;
+  const validAmount = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0;
 
-  // Derived values (computed after hooks — no temporal-dead-zone access).
-  const selectedPlan = plans.find((p) => p.id === planTier);
-  const defaultPrice = selectedPlan ? displayPrice(selectedPlan).price : 0;
-
-  if (!lead?.id) return null;
-
-  const handlePlanChange = (value: string) => {
+  function handlePlanChange(value: string) {
+    const plan = plans.find(option => option.id === value);
+    if (!plan) return;
+    const intervals = getIntervals(plan);
+    const next = intervals.includes(interval) ? interval : intervals[0]!;
     setPlanTier(value);
-    const plan = plans.find((p) => p.id === value);
-    if (plan) setAmount(String(displayPrice(plan).price));
-  };
+    setInterval(next);
+    setAmount(String(plan.pricing[next]));
+  }
 
-  const handleSubmit = () => {
+  function handleSubmit() {
+    if (!selectedPlan || !validAmount || !getIntervals(selectedPlan).includes(interval)) return;
     onConfirm({
       finalPlanId: planTier,
-      finalAmount: Number(amount) || 0,
-      billingInterval: planTier === 'lifetime' ? 'lifetime' : planTier,
-      negotiationNote: note || undefined,
+      finalAmount: Number(amount),
+      billingInterval: interval,
+      negotiationNote: note.trim() || undefined,
     });
-  };
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -148,17 +155,29 @@ export default function AdminLeadConfirmModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {plans.map((plan) => {
-                    const dp = displayPrice(plan);
-                    return (
-                      <SelectItem key={plan.id} value={plan.id}>
-                        {plan.name} — {formatCurrencyPKR(dp.price)}{dp.label}
-                      </SelectItem>
-                    );
-                  })}
+                  {plans.map(plan => <SelectItem key={plan.id} value={plan.id}>{plan.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
+
+            {catalog.isError && <p role="alert" className="text-sm text-destructive">
+              Could not load plans. <button type="button" className="underline" onClick={() => void catalog.refetch()}>Try again</button>
+            </p>}
+            {catalog.isFetching && !catalog.data && <p role="status" className="text-sm text-muted-foreground">Loading plans…</p>}
+            {selectedPlan && <div className="space-y-1.5">
+              <Label htmlFor="billing-interval">Billing interval</Label>
+              <Select value={interval} onValueChange={(value: BillingInterval) => {
+                setInterval(value);
+                setAmount(String(selectedPlan.pricing[value]));
+              }}>
+                <SelectTrigger id="billing-interval"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {getIntervals(selectedPlan).map(value => (
+                    <SelectItem key={value} value={value} className="capitalize">{value}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>}
 
             <div className="space-y-1.5">
               <Label htmlFor="amount">
@@ -167,6 +186,7 @@ export default function AdminLeadConfirmModal({
               <Input
                 id="amount"
                 type="number"
+                readOnly={selectedPlan?.id === 'hybrid'}
                 min={0}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -194,7 +214,7 @@ export default function AdminLeadConfirmModal({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={isPending}>
+          <Button onClick={handleSubmit} disabled={isPending || !selectedPlan || !validAmount}>
             {isPending ? 'Sending...' : 'Send Invite'}
           </Button>
         </DialogFooter>

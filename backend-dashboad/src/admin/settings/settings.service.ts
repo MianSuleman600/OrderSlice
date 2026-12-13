@@ -12,12 +12,12 @@ class AdminSettingsService {
     };
   }
 
-  async updateSettings(data: UpdateAdminSettingsDTO) {
+  async updateSettings(data: UpdateAdminSettingsDTO, actorId: string) {
     const state = await updatePlatformAdminState({
       ...(data.emailNotifications !== undefined ? { emailNotifications: data.emailNotifications } : {}),
       ...(data.autoApproveShops !== undefined ? { autoApproveShops: data.autoApproveShops } : {}),
       ...(data.commissionRate !== undefined ? { commissionRate: data.commissionRate } : {}),
-    });
+    }, actorId);
 
     return {
       emailNotifications: state.emailNotifications,

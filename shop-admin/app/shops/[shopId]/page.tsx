@@ -14,8 +14,11 @@ import { Label } from '@/components/ui/label';
 import { useShopDetail } from '@/hooks/useShopDetail';
 import { useUpdateShopStatus, useUpdateShopOrderIntake } from '@/hooks/useUpdateShopStatus';
 import { useShopLoyaltyConfig, useUpdateShopLoyaltyConfig } from '@/hooks/useShopLoyaltyConfig';
+import ShopBillingPanel from '@/features/billing/components/ShopBillingPanel';
+import OnboardingChecklist from '@/features/shops/components/OnboardingChecklist';
 
 const TIER_LABELS: Record<string, string> = {
+  hybrid: 'Monthly Hybrid',
   monthly: 'Monthly',
   yearly: 'Yearly',
   lifetime: 'Lifetime',
@@ -129,6 +132,9 @@ export default function ShopDetailPage() {
         </div>
       </div>
 
+      <OnboardingChecklist key={shopId} shopId={shopId} />
+      <ShopBillingPanel key={`billing-${shopId}`} shopId={shopId} />
+
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -216,7 +222,9 @@ export default function ShopDetailPage() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Status</span>
-                  <Badge variant={sub.status === 'active' ? 'default' : 'secondary'}>{sub.status}</Badge>
+                  {sub.planTier === 'hybrid'
+                    ? <Badge variant="outline">See shop billing</Badge>
+                    : <Badge variant={sub.status === 'active' ? 'default' : 'secondary'}>{sub.status}</Badge>}
                 </div>
                 <div className="border-t pt-2 mt-2">
                   <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Resource Limits</p>

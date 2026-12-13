@@ -25,11 +25,6 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 });
 
 const SEEDS = {
-  admin: {
-    email:    "admin@orderslice.com",
-    password: "Admin@123!",
-    fullName: "Super Admin",
-  },
   owner: {
     email:    "owner@urbanpizza.com",
     password: "Owner@123!",
@@ -90,31 +85,6 @@ async function upsertSupabaseUser(opts: {
 
   console.log(`  [supabase] Created user: ${opts.email} (${data.user.id})`);
   return data.user.id;
-}
-
-async function seedAdmin() {
-  console.log("\n── Seeding Admin ───────────────────────────────────────────");
-  const uid = await upsertSupabaseUser({
-    email:    SEEDS.admin.email,
-    password: SEEDS.admin.password,
-    role:     "admin",
-    fullName: SEEDS.admin.fullName,
-  });
-
-  await prisma.user.upsert({
-    where:  { id: uid },
-    update: { role: "admin" },
-    create: {
-      id:       uid,
-      email:    SEEDS.admin.email,
-      role:     "admin",
-      password: "supabase-managed",
-      profile: {
-        create: { fullName: SEEDS.admin.fullName },
-      },
-    },
-  });
-  console.log(`  [db] Admin upserted: ${SEEDS.admin.email}`);
 }
 
 async function seedOwner() {
@@ -464,11 +434,13 @@ async function seedMenuItemsAndRecipes(shopId: string, categories: Record<string
 }
 
 async function main() {
+  if (process.env.NODE_ENV === "production" || process.env.ALLOW_DEMO_SEED !== "true") {
+    throw new Error("Demo seed requires an isolated development project and ALLOW_DEMO_SEED=true.");
+  }
   console.log("╔═════════════════════════════════════════════════════════╗");
   console.log("║              OrderSlice — Database Seed                 ║");
   console.log("╚═════════════════════════════════════════════════════════╝");
 
-  await seedAdmin();
   const { shopId } = await seedOwner();
   await seedCustomer();
   await seedInvite();
@@ -479,9 +451,6 @@ async function main() {
   console.log("\n╔═════════════════════════════════════════════════════════╗");
   console.log("║                   SEED CREDENTIALS                     ║");
   console.log("╠═════════════════════════════════════════════════════════╣");
-  console.log("║  ADMIN                                                  ║");
-  console.log(`║    Email    : ${SEEDS.admin.email.padEnd(41)}║`);
-  console.log(`║    Password : ${SEEDS.admin.password.padEnd(41)}║`);
   console.log("╠═════════════════════════════════════════════════════════╣");
   console.log("║  OWNER (Urban Pizza)                                    ║");
   console.log(`║    Email    : ${SEEDS.owner.email.padEnd(41)}║`);

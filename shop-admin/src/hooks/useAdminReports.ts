@@ -22,7 +22,7 @@ export function useAdminReports(shopId?: string) {
   });
 }
 
-export async function downloadReport(downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions', shopId?: string) {
+export async function downloadReport(downloadType: AdminReportRecord['downloadType'], shopId?: string) {
   const response = await adminApi.get(`/reports/${downloadType}/download`, {
     params: shopId ? { shopId } : undefined,
     responseType: 'blob',

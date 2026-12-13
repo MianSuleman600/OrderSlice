@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import Link from 'next/link';
+
+import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AlertTriangle, PackageCheck, ShoppingBag, TimerReset, Search } from 'lucide-react';
 import MetricCard from '@/components/admin/MetricCard';
@@ -19,6 +21,7 @@ const STATUS_OPTIONS: Array<{ value: 'all' | AdminOrderStatus; label: string }> 
   { value: 'delayed', label: 'Delayed' },
   { value: 'completed', label: 'Completed' },
   { value: 'cancelled', label: 'Cancelled' },
+  { value: 'rejected', label: 'Rejected' },
 ];
 
 const STATUS_STYLES: Record<AdminOrderStatus, string> = {
@@ -28,6 +31,7 @@ const STATUS_STYLES: Record<AdminOrderStatus, string> = {
   delayed: 'bg-destructive/10 text-destructive border-destructive/20',
   completed: 'bg-muted text-foreground border-border',
   cancelled: 'bg-muted text-muted-foreground border-border',
+  rejected: 'bg-destructive/10 text-destructive border-destructive/20',
 };
 
 export default function OrdersControlCenter() {
@@ -35,19 +39,16 @@ export default function OrdersControlCenter() {
   const initialSearch = searchParams.get('search') ?? '';
   const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<'all' | AdminOrderStatus>('all');
-  const { data, isLoading, isError } = useAdminOrders({ search, status, limit: 100 });
-  const orders = useMemo(() => data?.orders ?? [], [data?.orders]);
-
-  const stats = useMemo(() => {
-    const liveOrders = orders.filter((order) => ['new', 'preparing', 'out-for-delivery'].includes(order.status)).length;
-    const delayedOrders = orders.filter((order) => order.status === 'delayed').length;
-    const completedOrders = orders.filter((order) => order.status === 'completed').length;
-    const platformRevenue = orders
-      .filter((order) => order.status === 'completed')
-      .reduce((sum, order) => sum + order.total, 0);
-
-    return { liveOrders, delayedOrders, completedOrders, platformRevenue };
-  }, [orders]);
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isError, refetch } = useAdminOrders({ search, status, page, limit: 50 });
+  const orders = data?.orders ?? [];
+  const counts = data?.statusCounts;
+  const stats = {
+    liveOrders: (counts?.new ?? 0) + (counts?.preparing ?? 0) + (counts?.['out-for-delivery'] ?? 0) + (counts?.delayed ?? 0),
+    delayedOrders: counts?.delayed ?? 0,
+    completedOrders: counts?.completed ?? 0,
+    platformRevenue: data?.completedGmv ?? 0,
+  };
 
   return (
     <section className="space-y-6">
@@ -70,14 +71,14 @@ export default function OrdersControlCenter() {
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
               placeholder="Search order, shop, or customer..."
               className="pl-10"
             />
           </div>
           <select
             value={status}
-            onChange={(event) => setStatus(event.target.value as 'all' | AdminOrderStatus)}
+            onChange={(event) => { setStatus(event.target.value as 'all' | AdminOrderStatus); setPage(1); }}
             className="h-9 rounded-md border border-border bg-background px-3 text-sm font-medium outline-none"
           >
             {STATUS_OPTIONS.map((option) => (
@@ -86,7 +87,7 @@ export default function OrdersControlCenter() {
               </option>
             ))}
           </select>
-          <Button variant="outline" onClick={() => { setSearch(''); setStatus('all'); }}>
+          <Button variant="outline" onClick={() => { setSearch(''); setStatus('all'); setPage(1); }}>
             Reset
           </Button>
         </div>
@@ -115,7 +116,7 @@ export default function OrdersControlCenter() {
               ) : isError ? (
                 <tr>
                   <td className="px-2 py-10 text-center text-sm text-destructive" colSpan={6}>
-                    Unable to load live orders right now.
+                    Unable to load live orders. <button type="button" onClick={() => void refetch()} className="underline">Try again</button>
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
@@ -128,7 +129,7 @@ export default function OrdersControlCenter() {
                 orders.map((order) => (
                   <tr key={order.id} className="hover:bg-muted/30">
                     <td className="px-2 py-4">
-                      <p className="text-sm font-bold text-foreground">{order.id}</p>
+                      <Link href={`/orders/${order.id}`} className="text-sm font-bold text-primary hover:underline">{order.id}</Link>
                       <p className="text-xs text-muted-foreground">{new Date(order.placedAt).toLocaleTimeString()}</p>
                     </td>
                     <td className="px-2 py-4 text-sm font-medium text-foreground">{order.shopName}</td>
@@ -146,6 +147,13 @@ export default function OrdersControlCenter() {
             </tbody>
           </table>
         </div>
+        {data && (data.pagination.totalPages > 1 || page > 1) && (
+          <nav aria-label="Orders pagination" className="mt-4 flex flex-wrap items-center justify-end gap-3">
+            <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+            <span className="text-sm text-muted-foreground">Page {page} of {Math.max(1, data.pagination.totalPages)}</span>
+            <Button variant="outline" disabled={page >= data.pagination.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
+          </nav>
+        )}
       </div>
     </section>
   );

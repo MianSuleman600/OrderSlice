@@ -1,9 +1,11 @@
+import type { AdminAccess } from '@/lib/adminAccess';
 import { adminApi } from '@/lib/api';
 
 export type AdminAuthUser = {
   id: string;
   email: string | null;
   role: 'admin';
+  adminAccess?: AdminAccess;
   fullName: string | null;
   emailVerified: boolean;
 };
@@ -27,15 +29,26 @@ export type AdminResetPasswordPayload = {
   newPassword: string;
 };
 
-type LoginResponse = { success: true; message: string; data: { user: AdminAuthUser } };
+export type AdminMfa =
+  | { required: true; mode: 'challenge'; factors: { id: string; label: string }[] }
+  | { required: true; mode: 'enroll'; factorId: string; qrCode: string; secret: string };
+
+type LoginResponse = { success: true; data: { mfa: AdminMfa } };
 type MeResponse = { success: true; data: { user: AdminAuthUser } };
 type MessageResponse = { success: true; message: string };
 
 export const authService = {
-  login: async (payload: AdminLoginPayload): Promise<AdminAuthUser> => {
+  login: async (payload: AdminLoginPayload): Promise<AdminMfa> => {
     const response = await adminApi.post<LoginResponse>('/auth/login', payload);
+    return response.data.data.mfa;
+  },
+
+  verifyMfa: async (payload: { code: string; factorId?: string }): Promise<AdminAuthUser> => {
+    const response = await adminApi.post<MeResponse>('/auth/mfa/verify', payload);
     return response.data.data.user;
   },
+
+  recordActivity: () => adminApi.post('/auth/activity'),
 
   fetchAuthUser: async (): Promise<AdminAuthUser> => {
     const response = await adminApi.get<MeResponse>('/auth/me');

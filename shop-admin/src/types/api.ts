@@ -77,7 +77,8 @@ export type AdminOrderStatus =
   | 'out-for-delivery'
   | 'delayed'
   | 'completed'
-  | 'cancelled';
+  | 'cancelled'
+  | 'rejected';
 
 export type AdminOrder = {
   id: string;
@@ -104,16 +105,37 @@ export type SettlementRecord = {
   status: SettlementStatus;
 };
 
+export type HybridBillingTotals = {
+  monthlyChargesPaisa: number;
+  orderChargesPaisa: number;
+  chargedPaisa: number;
+  refundCreditsPaisa: number;
+  collectedPaisa: number;
+  outstandingPaisa: number;
+  availableCreditPaisa: number;
+};
+
+export type HybridStatementEntry = {
+  reference: string;
+  type: 'monthly_charge' | 'order_charge' | 'payment';
+  at: string;
+  amountPaisa: number;
+  creditPaisa: number;
+};
+
 export type FinanceHubData = {
   summary: {
     totalGrossSales: number;
     totalOrders: number;
     totalPendingPayouts: number;
     paidSettlements: number;
-    subscriptionRevenue: number;
     activeSubscriptions: number;
   };
   settlements: SettlementRecord[];
+  hybridBilling: {
+    totals: HybridBillingTotals;
+    shops: (HybridBillingTotals & { shopId: string; shopName: string })[];
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -158,7 +180,7 @@ export type AdminReportRecord = {
   generatedAt: string;
   rows: number;
   status: AdminReportStatus;
-  downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions';
+  downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions' | 'hybrid-billing' | 'hybrid-statement';
 };
 
 // ---------------------------------------------------------------------------
@@ -213,4 +235,5 @@ export const DOWNLOAD_TYPE_BY_ID: Record<string, AdminReportRecord['downloadType
   'orders-monitor': 'orders',
   'finance-settlement': 'finance',
   'subscriptions-registry': 'subscriptions',
+  'hybrid-billing': 'hybrid-billing',
 };

@@ -1,6 +1,6 @@
-import { prisma } from "../config/prisma.js";
 import { PlanRepository, type PlanRecord } from "../admin/plans/plan.repository.js";
-import { AppError } from "../utils/AppError.js";
+import { HYBRID_PLAN_ID } from "../features/billing/billing.terms.js";
+import { describeHybridPricing, getHybridPricing } from "../features/billing/hybrid-pricing.service.js";
 
 export type PlanData = {
   id: string;
@@ -24,8 +24,8 @@ export type PlanData = {
   supportedGateways: unknown;
 };
 
-// Hardcoded fallback in case DB has no plans yet
-const FALLBACK_PLANS: PlanData[] = [
+// Defaults for bootstrapping an empty catalog.
+const DEFAULT_PLANS: PlanData[] = [
   {
     id: "monthly", name: "Monthly", description: "Perfect for small restaurants starting online.",
     popular: false, priority: 0,
@@ -128,23 +128,19 @@ function recordToPlanData(rec: PlanRecord): PlanData {
 }
 
 async function getAllPlans(): Promise<PlanData[]> {
-  try {
-    const records = await PlanRepository.findAll();
-    if (records.length > 0) return records.map(recordToPlanData);
-  } catch {
-    // DB not migrated yet
-  }
-  return FALLBACK_PLANS;
+  return Promise.all((await PlanRepository.findAll()).map(currentPlanData));
 }
 
 async function getPlanById(id: string): Promise<PlanData | undefined> {
-  try {
-    const rec = await PlanRepository.findById(id);
-    if (rec) return recordToPlanData(rec);
-  } catch {
-    // DB not migrated yet
-  }
-  return FALLBACK_PLANS.find((p) => p.id === id);
+  const record = await PlanRepository.findById(id);
+  return record ? currentPlanData(record) : undefined;
+}
+
+async function currentPlanData(record: PlanRecord): Promise<PlanData> {
+  const plan = recordToPlanData(record);
+  if (record.id !== HYBRID_PLAN_ID) return plan;
+  const { monthlyPrice, description, displayFeatures } = describeHybridPricing(await getHybridPricing(), record.displayFeatures);
+  return { ...plan, description, displayFeatures, pricing: { ...plan.pricing, monthly: monthlyPrice } };
 }
 
 export const PlanService = {
@@ -158,7 +154,7 @@ export const PlanService = {
   async seedDefaults(): Promise<void> {
     const count = await PlanRepository.count();
     if (count > 0) return;
-    for (const plan of FALLBACK_PLANS) {
+    for (const plan of DEFAULT_PLANS) {
       await PlanRepository.upsert(plan.id, {
         name: plan.name,
         description: plan.description,

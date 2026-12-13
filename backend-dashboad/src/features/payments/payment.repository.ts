@@ -139,6 +139,26 @@ export const PaymentRepository = {
     return { items, total };
   },
 
+  async getWithdrawableBalance(shopId: string, db: Prisma.TransactionClient = prisma): Promise<number> {
+    const [payments, payouts, fees] = await Promise.all([
+      db.paymentTransaction.aggregate({
+        where: { shopId, status: { in: ["succeeded", "partially_refunded", "refunded"] } },
+        _sum: { amount: true, refundedAmount: true },
+      }),
+      db.payoutRequest.aggregate({
+        where: { shopId, status: { in: ["completed", "pending", "processing"] } },
+        _sum: { amount: true },
+      }),
+      db.order.aggregate({
+        where: { shopId, paymentStatus: "paid" },
+        _sum: { platformFee: true },
+      }),
+    ]);
+    const amount = Number(payments._sum.amount ?? 0) - Number(payments._sum.refundedAmount ?? 0)
+      - Number(payouts._sum.amount ?? 0) - Number(fees._sum.platformFee ?? 0);
+    return Number(amount.toFixed(2));
+  },
+
   async createPayoutRequest(data: {
     shopId: string;
     amount: number;
@@ -147,8 +167,8 @@ export const PaymentRepository = {
     bankAccountNumber: string;
     bankCode?: string;
     notes?: string;
-  }) {
-    return prisma.payoutRequest.create({ data });
+  }, db: Prisma.TransactionClient = prisma) {
+    return db.payoutRequest.create({ data });
   },
 
   async listPayouts(shopId?: string, options?: { status?: string; limit?: number; offset?: number }) {
@@ -165,10 +185,6 @@ export const PaymentRepository = {
       prisma.payoutRequest.count({ where }),
     ]);
     return { items, total };
-  },
-
-  async updatePayout(id: string, data: { status?: string; processorRef?: string; processedAt?: Date; notes?: string; amount?: number }) {
-    return prisma.payoutRequest.update({ where: { id }, data: { ...data as any, updatedAt: new Date() } });
   },
 
   /**
@@ -195,45 +211,24 @@ export const PaymentRepository = {
       },
     });
 
-    // Enrich each payout with the shop's current financial snapshot.
-    const enriched = await Promise.all(
-      payouts.map(async (p) => {
-        const [revenue, allPayouts, onlineFees] = await Promise.all([
-          prisma.paymentTransaction.aggregate({
-            where: { shopId: p.shopId, status: "succeeded" },
-            _sum: { amount: true },
-          }),
-          prisma.payoutRequest.findMany({
-            where: {
-              shopId: p.shopId,
-              status: { in: ["completed", "pending", "processing"] },
-            },
-            select: { amount: true },
-          }),
-          // Only online paid orders — COD commission is not collected
-          prisma.order.aggregate({
-            where: { shopId: p.shopId, paymentStatus: "paid" },
-            _sum: { platformFee: true },
-          }),
-        ]);
+    const shopIds = [...new Set(payouts.map(payout => payout.shopId))];
+    const shopBalances = new Map(await Promise.all(shopIds.map(async shopId => [
+      shopId, await PaymentRepository.getWithdrawableBalance(shopId),
+    ] as const)));
 
-        const totalRevenue      = Number(revenue._sum.amount ?? 0);
-        const totalPaidOrLocked = allPayouts.reduce((s, r) => s + Number(r.amount), 0);
-        const totalCommission   = Number(onlineFees._sum.platformFee ?? 0);
-        const availableBalance  = Number((totalRevenue - totalCommission - totalPaidOrLocked).toFixed(2));
-
-        return {
-          ...p,
-          amount: Number(p.amount),
-          shopName: p.shop?.profile?.shopName ?? "Unnamed shop",
-          shopAvailableBalance: availableBalance,
-          // Flag when shop is requesting more than their current balance allows
-          isOverBalance: Number(p.amount) > availableBalance,
-        };
-      }),
-    );
-
-    return enriched;
+    return payouts.map(payout => {
+      const amount = Number(payout.amount);
+      const pending = payout.status === "pending" || payout.status === "processing";
+      const balance = (shopBalances.get(payout.shopId) ?? 0) + (pending ? amount : 0);
+      const shopAvailableBalance = Number(balance.toFixed(2));
+      return {
+        ...payout,
+        amount,
+        shopName: payout.shop.profile?.shopName ?? "Unnamed shop",
+        shopAvailableBalance,
+        isOverBalance: pending && amount > shopAvailableBalance,
+      };
+    });
   },
 
   async getPlatformSettings() {

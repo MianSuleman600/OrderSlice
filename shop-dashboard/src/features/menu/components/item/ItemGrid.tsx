@@ -8,11 +8,14 @@ import { ItemCard } from './ItemCard';
 interface ItemGridProps {
   items: MenuItem[];
   isLoading: boolean;
+  categoryHidden: boolean;
+  isUpdating: boolean;
+  onChangeVisibility: (item: MenuItem) => void;
   onEdit: (item: MenuItem) => void;
   onDelete: (item: MenuItem) => void;
 }
 
-export function ItemGrid({ items, isLoading, onEdit, onDelete }: ItemGridProps) {
+export function ItemGrid({ items, isLoading, categoryHidden, isUpdating, onChangeVisibility, onEdit, onDelete }: ItemGridProps) {
   if (isLoading) {
     return (
       <LoadingState
@@ -43,6 +46,9 @@ export function ItemGrid({ items, isLoading, onEdit, onDelete }: ItemGridProps) 
         <ItemCard
           key={item.id}
           item={item}
+          categoryHidden={categoryHidden}
+          isUpdating={isUpdating}
+          onChangeVisibility={onChangeVisibility}
           onEdit={onEdit}
           onDelete={onDelete}
         />

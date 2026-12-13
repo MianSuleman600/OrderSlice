@@ -173,6 +173,30 @@ describe("catalog image attachment", () => {
     expect(deal.findMany).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps base ingredients separate from each published variant recipe", async () => {
+    shop.findUnique.mockResolvedValue({ status: "active" });
+    deal.findMany.mockResolvedValue([]);
+    const recipe = (variantId: string | null, name: string) => ({
+      variantId,
+      ingredients: [{ inventoryItem: { name, category: "produce", ingredient: null } }],
+    });
+    category.findMany.mockResolvedValue([{
+      id: categoryId, name: "Pizza", imageUrl: null, imageAsset: null,
+      menuItems: [{
+        id: "pizza", name: "House Pizza", imageUrl: null, imageAsset: null,
+        variants: [{ id: "small" }, { id: "large" }],
+        recipes: [recipe("small", "Basil"), recipe(null, "Tomato"), recipe("large", "Mushroom"), recipe("hidden", "Onion")],
+      }],
+    }]);
+
+    const { categories } = await publicShops.getShopMenu(shopA);
+    expect(categories[0]?.menuItems[0]).toMatchObject({
+      ingredients: [{ name: "Tomato" }],
+      variantIngredients: { small: [{ name: "Basil" }], large: [{ name: "Mushroom" }] },
+    });
+    expect(categories[0]?.menuItems[0]).not.toHaveProperty("variantIngredients.hidden");
+  });
+
   it("validates notification assets against the shop even without recipients", async () => {
     media.findUnique.mockResolvedValueOnce({ ...asset, ownerId: shopB });
     const result = await request(server).post("/api/v1/notifications/send-to-customers")

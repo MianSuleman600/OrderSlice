@@ -51,12 +51,12 @@ export default function ProfileDropdown() {
             Profile
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
+        {(session?.adminAccess ?? 'platform') === 'platform' && <DropdownMenuItem asChild>
           <Link href="/settings" className="flex items-center">
             <Settings className="mr-2 h-4 w-4" />
             Settings
           </Link>
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => logoutMutation.mutate('local')} disabled={logoutMutation.isPending}>
           <LogOut className="mr-2 h-4 w-4" />

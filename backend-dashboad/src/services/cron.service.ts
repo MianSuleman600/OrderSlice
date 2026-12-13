@@ -352,6 +352,10 @@ async function rotateAuthAuditLog(): Promise<void> {
   }
 }
 
+async function purgeExpiredAdminSessions(): Promise<void> {
+  await prisma.adminSession.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+}
+
 async function deactivatePastBanners(): Promise<void> {
   try {
     const { count } = await prisma.banner.updateMany({
@@ -750,6 +754,7 @@ const tasks: CronTask[] = [
   { name: "archive-old-orders",             schedule: "0 2 * * 0",    handler: archiveOldOrders },
   { name: "cleanup-abandoned-carts",        schedule: "0 4 * * *",    handler: cleanupAbandonedCarts },
   { name: "rotate-auth-audit-log",          schedule: "0 3 * * 1",    handler: rotateAuthAuditLog },
+  { name: "purge-expired-admin-sessions",   schedule: "17 3 * * *",   handler: purgeExpiredAdminSessions },
   { name: "deactivate-past-banners",        schedule: "0 5 * * *",    handler: deactivatePastBanners },
   { name: "cleanup-resolved-alerts",        schedule: "0 4 * * 1",    handler: cleanupResolvedAlerts },
   { name: "release-stale-reserved-tables",  schedule: "*/15 * * * *", handler: releaseStaleReservedTables },

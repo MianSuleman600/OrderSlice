@@ -1,6 +1,13 @@
 import apiClient from '@/lib/apiClient';
 import type { PaymentGatewayInfo, PaymentTransaction, PaymentSummary, PayoutRecord, PlanConfig, SubscriptionInfo, GatewayAvailability } from '@/src/features/payments/types';
 
+type PlanResponse = Omit<PlanConfig, 'features' | 'supportedPaymentGateways'> & {
+  displayFeatures?: PlanConfig['features'] | null;
+  supportedGateways?: string[] | null;
+  features?: PlanConfig['features'] | null;
+  supportedPaymentGateways?: string[] | null;
+};
+
 const unwrapData = <T,>(response: unknown): T => {
   if (response && typeof response === 'object' && 'data' in (response as Record<string, unknown>) && (response as Record<string, unknown>).data !== null) {
     const d = (response as { data: unknown }).data;
@@ -66,7 +73,16 @@ export const paymentService = {
 
   async getPlans(): Promise<PlanConfig[]> {
     const response = await apiClient.get('/admin/plans/tiers');
-    return unwrapData<PlanConfig[]>(response);
+    return unwrapData<PlanResponse[]>(response).map(plan => {
+      const features = plan.displayFeatures ?? plan.features;
+      const gateways = plan.supportedGateways ?? plan.supportedPaymentGateways;
+      return {
+        ...plan,
+        features: Array.isArray(features) ? features.filter(feature =>
+          feature && typeof feature.text === 'string' && typeof feature.included === 'boolean') : [],
+        supportedPaymentGateways: Array.isArray(gateways) ? gateways.filter(gateway => typeof gateway === 'string') : [],
+      };
+    });
   },
 
   async getSubscription(): Promise<SubscriptionInfo | null> {

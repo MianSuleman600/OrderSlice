@@ -17,9 +17,15 @@ import phonesRouter from "./phones/phones.route.js";
 import { adminRouter as paymentAdminRouter } from "../features/payments/payment.route.js";
 
 import { adminMediaReports } from "../features/Upload/mediaReports.route.js";
+import { requireAdminAccess } from "./shared/adminAccess.js";
+import adminTeamRouter from "./shared/adminTeam.route.js";
+import { adminHybridBillingRouter } from "../features/billing/billing.routes.js";
 
 const router = Router();
 
+router.use(requireAdminAccess);
+router.use(adminHybridBillingRouter);
+router.use(adminTeamRouter);
 router.use(adminMediaReports);
 router.use(overviewRouter);
 router.use(alertsRouter);

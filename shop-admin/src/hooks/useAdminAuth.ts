@@ -20,25 +20,32 @@ export function useAdminSession() {
     queryKey: ADMIN_SESSION_QUERY_KEY,
     queryFn: authService.fetchAuthUser,
     retry: false,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
+    refetchInterval: 60 * 1000,
   });
 }
 
 export function useAdminLogin() {
+  return useMutation({ mutationFn: (payload: AdminLoginPayload) => authService.login(payload), gcTime: 0 });
+}
+
+export function useAdminVerifyMfa() {
   const queryClient = useQueryClient();
   const router = useRouter();
 
   return useMutation({
-    mutationFn: (payload: AdminLoginPayload) => authService.login(payload),
+    mutationFn: authService.verifyMfa,
     onSuccess: (user: AdminAuthUser) => {
+      clientClearStaffData(queryClient);
       queryClient.setQueryData(ADMIN_SESSION_QUERY_KEY, user);
       toast.success(`Welcome back, ${user.fullName ?? 'Admin'}!`);
       router.refresh();
     },
-    onError: (error) => {
-      toast.error(extractApiError(error) || 'Sign in failed. Please check your credentials.');
-    },
   });
+}
+
+function clientClearStaffData(client: ReturnType<typeof useQueryClient>) {
+  client.removeQueries({ predicate: query => query.queryKey[0] !== ADMIN_SESSION_QUERY_KEY[0] });
 }
 
 export function useAdminLogout() {

@@ -2,9 +2,9 @@
 //
 // Data-access layer for customer-facing shop browsing.
 
-import type { Prisma } from "../../../generated/prisma/client.js";
+import { Prisma } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/prisma.js";
-import { shopsByDistance } from "./shops.distance.js";
+import { deliveryCandidates, shopsByDistance } from "./shops.distance.js";
 
 export const CustomerShopsRepository = {
   async findActiveShops(
@@ -75,6 +75,71 @@ export const CustomerShopsRepository = {
       page: Array<{ id: string; distanceKm: number; isOpenNow: boolean }>;
     }>>(shopsByDistance(input));
     return result ?? { total: 0, page: [] };
+  },
+
+  async searchDishes(input: {
+    search: string; limit: number; offset: number;
+    coordinates?: { lat: number; lng: number }; zoneIds?: string[];
+  }) {
+    const { search, limit, offset, coordinates, zoneIds } = input;
+    const [result] = await prisma.$queryRaw<Array<{ total: number; ids: string[] }>>(Prisma.sql`
+      WITH ${coordinates ? Prisma.sql`${deliveryCandidates(coordinates.lat, coordinates.lng)},` : Prisma.empty}
+      matches AS (
+        SELECT i.id, i."displayPriority",
+          CASE
+            WHEN lower(i.name) = lower(${search}) THEN 0
+            WHEN strpos(lower(i.name), lower(${search})) > 0 THEN 1
+            ELSE 2
+          END AS relevance
+        FROM "MenuItem" i
+        JOIN "Category" c ON c.id = i."categoryId" AND c."shopId" = i."shopId"
+        JOIN "Shop" s ON s.id = i."shopId"
+        JOIN "ShopProfile" p ON p."shopId" = s.id
+        ${coordinates ? Prisma.sql`JOIN candidates nearby ON nearby.id = s.id AND nearby.distance <= nearby."serviceRadiusKm"` : Prisma.empty}
+        WHERE i."isActive" AND i."deletedAt" IS NULL AND c."isActive"
+          AND s.status = 'active' AND s."deletedAt" IS NULL
+          AND p.slug IS NOT NULL AND p.slug <> ''
+          ${zoneIds ? Prisma.sql`AND p."zoneId" = ANY(${zoneIds}::text[])` : Prisma.empty}
+          AND (
+            strpos(lower(i.name), lower(${search})) > 0
+            OR strpos(lower(i."nameUr"), lower(${search})) > 0
+            OR strpos(lower(i.description), lower(${search})) > 0
+            OR strpos(lower(c.name), lower(${search})) > 0
+            OR strpos(lower(p."shopName"), lower(${search})) > 0
+          )
+      ), page AS (
+        SELECT * FROM matches ORDER BY relevance, "displayPriority" DESC, id
+        LIMIT ${limit} OFFSET ${offset}
+      )
+      SELECT (SELECT count(*)::int FROM matches) AS total,
+        COALESCE(array_agg(id ORDER BY relevance, "displayPriority" DESC, id), ARRAY[]::text[]) AS ids
+      FROM page`);
+    const ids = result?.ids ?? [];
+    const rows = ids.length ? await prisma.menuItem.findMany({
+      where: {
+        id: { in: ids }, isActive: true, deletedAt: null,
+        category: { isActive: true },
+        shop: { status: "active", deletedAt: null },
+      },
+      select: {
+        id: true, name: true, description: true, imageUrl: true, imageAsset: true,
+        sellingPrice: true, hasVariants: true, shopId: true,
+        category: { select: { name: true } },
+        shop: { select: { profile: { select: { shopName: true, slug: true } } } },
+        modifierGroups: {
+          where: { isActive: true },
+          select: { isRequired: true, minSelect: true },
+        },
+      },
+    }) : [];
+    const byId = new Map(rows.map(row => [row.id, row]));
+    return {
+      items: ids.flatMap(id => {
+        const row = byId.get(id);
+        return row ? [row] : [];
+      }),
+      total: result?.total ?? 0,
+    };
   },
 
   async findShopBySlug(slug: string) {
@@ -196,8 +261,8 @@ export const CustomerShopsRepository = {
             recipes: {
               where:   { isActive: true },
               orderBy: { createdAt: "asc" },
-              take:    2,
               select: {
+                variantId: true,
                 ingredients: {
                   orderBy: { sortOrder: "asc" },
                   select: {

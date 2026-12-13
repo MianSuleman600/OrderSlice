@@ -20,6 +20,8 @@ router.get("/shops", (req, res, next) => {
   return cachePublicShopList(req, res, next);
 }, asyncHandler(ctrl.listShops));
 
+router.get("/menu/search", asyncHandler(ctrl.searchDishes));
+
 // Get shop detail by slug — cached 60 s (profile changes rarely)
 router.get("/shops/:slug", cacheResponse(60), asyncHandler(ctrl.getShopBySlug));
 

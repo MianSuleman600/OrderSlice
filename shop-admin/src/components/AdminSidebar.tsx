@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
+  Bell,
   Building2,
   CreditCard,
   LayoutDashboard,
@@ -13,13 +14,15 @@ import {
   PhoneOff,
   ReceiptText,
   ScrollText,
+  Settings2,
   ShoppingBag,
   Users,
   Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Logo from '@/components/Logo';
-import { useAdminNotifications } from '@/hooks/useAdminNotifications';
+import { useAdminSession } from '@/hooks/useAdminAuth';
+import { adminHome, canViewAdminPage } from '@/lib/adminAccess';
 
 interface NavItem {
   href: string;
@@ -30,8 +33,10 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
   { href: '/orders', label: 'Orders', icon: ShoppingBag },
+  { href: '/alerts', label: 'Operations Alerts', icon: Bell },
   { href: '/finance', label: 'Finance', icon: ReceiptText },
   { href: '/payments', label: 'Payments', icon: Wallet },
+  { href: '/refunds', label: 'Refunds', icon: ReceiptText },
   { href: '/media-reports', label: 'Image reports', icon: ScrollText },
   { href: '/reports', label: 'Reports', icon: BarChart3 },
   { href: '/leads', label: 'Leads', icon: Users },
@@ -42,32 +47,34 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/subscriptions', label: 'Subscriptions', icon: CreditCard },
   { href: '/support', label: 'Support', icon: LifeBuoy },
   { href: '/audit', label: 'Audit Log', icon: ScrollText },
+  { href: '/team', label: 'Admin Team', icon: Users },
+  { href: '/settings', label: 'Settings', icon: Settings2 },
 ];
 
 export default function AdminSidebar() {
   const pathname = usePathname();
-  const { data: notifications = [] } = useAdminNotifications();
-  const unreadCount = notifications.filter((n) => !n.readAt).length;
+  const { data } = useAdminSession();
+  const access = data?.adminAccess ?? 'platform';
 
   return (
     <div className="flex flex-col h-full bg-card border-r border-border/50 select-none">
       {/* Branded Logo Section */}
       <div className="pt-8 pb-6 px-4 flex flex-col items-center border-b border-border/20">
-        <Logo href="/" width={148} />
+        <Logo href={adminHome(access)} width={148} />
       </div>
 
       {/* Navigation */}
       <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto scrollbar-none pt-6">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.map(item => access === 'finance' && item.href === '/plans/manage'
+          ? { ...item, href: '/plans' }
+          : item
+        ).filter(item => canViewAdminPage(access, item.href)).map((item) => {
           const Icon = item.icon;
           // Segment-aware match avoids false positives (e.g. /orders matching
           // a future /ordersX route) — only exact or a true child path.
           const isActive = item.href === '/'
             ? pathname === '/'
             : pathname === item.href || pathname.startsWith(item.href + '/');
-
-          // Show unread badge on Overview link
-          const showBadge = item.href === '/' && unreadCount > 0;
 
           return (
             <Link
@@ -99,12 +106,6 @@ export default function AdminSidebar() {
                 {item.label}
               </span>
 
-              {/* Unread notification badge */}
-              {showBadge && (
-                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-white shadow-sm">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              )}
             </Link>
           );
         })}

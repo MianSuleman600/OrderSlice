@@ -29,6 +29,7 @@ import shopRouter                                         from "../features/shop
 import reportsRouter                                      from "../features/reports/reports.route.js";
 import transactionsRouter                                 from "../features/transactions/transactions.route.js";
 import { ownerRouter as paymentOwnerRouter }              from "../features/payments/payment.route.js";
+import { ownerHybridBillingRouter }                       from "../features/billing/billing.routes.js";
 import customerRouter                                     from "../customer/index.js";
 import publicReviewsRouter                                from "../features/reviews/reviews.public.route.js";
 import supportRouter                                       from "../features/support/support.route.js";
@@ -80,7 +81,10 @@ export function setupRoutes(app: Express): void {
 
   // ── Admin routes ───────────────────────────────────────────────────────────
   app.use("/api/v1/admin", publicPlanTiersRouter);
-  app.use("/api/v1/admin", authenticate, requireRole("admin"), adminRouter);
+  app.use("/api/v1/admin", (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  }, authenticate, requireRole("admin"), adminRouter);
 
   // ── Owner routes (authenticated + shop context, single mount) ─────────────
   const ownerAuth = [authenticate, requireRole("owner"), requireShop] as const;
@@ -91,6 +95,7 @@ export function setupRoutes(app: Express): void {
   ownerV1Router.use("/menu-items", menuItemRouter);
   ownerV1Router.use("/orders",     orderRouter);
   ownerV1Router.use("/owner",      paymentOwnerRouter);
+  ownerV1Router.use(ownerHybridBillingRouter);
   ownerV1Router.use(bannerRouter);
   ownerV1Router.use(dealRouter);
   ownerV1Router.use(commentsRouter);

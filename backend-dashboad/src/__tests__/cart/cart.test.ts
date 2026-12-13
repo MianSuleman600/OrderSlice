@@ -5,6 +5,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { canAcceptHybridOrders } from "../../features/billing/billing.service.js";
+
+vi.mock("../../features/billing/billing.service.js", () => ({
+  canAcceptHybridOrders: vi.fn(),
+}));
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -67,8 +72,18 @@ describe("CartService.addItem", () => {
     const mod = await import("../../customer/cart/cart.service.js");
     CartService = mod.default;
 
+    vi.mocked(canAcceptHybridOrders).mockResolvedValue(true);
     vi.mocked(CartRepository.findMenuItemModifierGroups).mockResolvedValue([]);
     vi.mocked(CartRepository.saveCartItem).mockResolvedValue({ id: "ci-1", quantity: 1 } as any);
+  });
+
+  it("blocks cart intake when a Hybrid shop has no funded period", async () => {
+    vi.mocked(CartRepository.findShop).mockResolvedValue(activeShop());
+    vi.mocked(canAcceptHybridOrders).mockResolvedValue(false);
+
+    await expect(CartService.requireOrderableShop(SHOP_ID)).rejects.toMatchObject({
+      code: "SHOP_BILLING_INACTIVE",
+    });
   });
 
   it("throws 404 when shop is not found", async () => {

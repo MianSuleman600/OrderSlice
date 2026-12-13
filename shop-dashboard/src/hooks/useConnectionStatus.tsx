@@ -84,8 +84,7 @@ export function ConnectionProvider({ children }: ConnectionProviderProps) {
     history: [],
   });
 
-  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const healthIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const healthCheckPending = useRef(false);
   const latencySamplesRef = useRef<number[]>([]);
   const disconnectStartRef = useRef<number | null>(null);
   const wasConnectedRef = useRef(false);
@@ -112,100 +111,103 @@ export function ConnectionProvider({ children }: ConnectionProviderProps) {
   }, []);
 
   // ── Health check ping ─────────────────────────────────────────────────────
-  useEffect(() => {
-    const ping = async () => {
-      const start = performance.now();
-      try {
-        const controller = new AbortController();
-        const id = setTimeout(() => controller.abort(), 5000);
+  const ping = useCallback(async () => {
+    if (healthCheckPending.current) return false;
+    healthCheckPending.current = true;
+    const start = performance.now();
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), 5000);
 
-        await fetch(`${API_ORIGIN}/health`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        });
-        clearTimeout(id);
+    try {
+      const response = await fetch(`${API_ORIGIN}/health`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('Health check failed');
 
-        const elapsed = performance.now() - start;
-        latencySamplesRef.current = [...latencySamplesRef.current.slice(-(LATENCY_SAMPLES - 1)), elapsed];
-        const avgLatency = Math.round(
-          latencySamplesRef.current.reduce((a, b) => a + b, 0) / latencySamplesRef.current.length
-        );
+      const elapsed = performance.now() - start;
+      latencySamplesRef.current = [...latencySamplesRef.current.slice(-(LATENCY_SAMPLES - 1)), elapsed];
+      const avgLatency = Math.round(
+        latencySamplesRef.current.reduce((a, b) => a + b, 0) / latencySamplesRef.current.length
+      );
 
-        setState(prev => {
-          if (prev.status === 'disconnected' || prev.status === 'reconnecting') {
+      setState(prev => {
+        if (prev.status === 'disconnected' || prev.status === 'reconnecting') {
+          historyRef.current = [
+            {
+              type: 'reconnect',
+              timestamp: new Date().toISOString(),
+              duration: disconnectStartRef.current ? Date.now() - disconnectStartRef.current : undefined,
+            },
+            ...historyRef.current,
+          ];
+          saveHistory(historyRef.current);
+          disconnectStartRef.current = null;
+        }
+
+        return {
+          ...prev,
+          status: 'connected',
+          latency: avgLatency,
+          lastConnected: new Date(),
+          consecutiveFailures: 0,
+          isRetrying: false,
+          retryAt: null,
+        };
+      });
+
+      wasConnectedRef.current = true;
+      updateQuality(avgLatency, 0);
+      return true;
+    } catch {
+      setState(prev => {
+        const newFailures = Math.min(prev.consecutiveFailures + 1, MAX_RETRIES);
+
+        if (newFailures >= MAX_RETRIES) {
+          if (wasConnectedRef.current && disconnectStartRef.current === null) {
+            disconnectStartRef.current = Date.now();
             historyRef.current = [
-              {
-                type: 'reconnect',
-                timestamp: new Date().toISOString(),
-                duration: disconnectStartRef.current ? Date.now() - disconnectStartRef.current : undefined,
-              },
+              { type: 'disconnect', timestamp: new Date().toISOString() },
               ...historyRef.current,
             ];
             saveHistory(historyRef.current);
-            disconnectStartRef.current = null;
           }
 
           return {
             ...prev,
-            status: 'connected',
-            latency: avgLatency,
-            lastConnected: new Date(),
-            consecutiveFailures: 0,
-            isRetrying: false,
-            retryAt: null,
-          };
-        });
-
-        wasConnectedRef.current = true;
-        updateQuality(avgLatency, 0);
-      } catch {
-        setState(prev => {
-          const newFailures = prev.consecutiveFailures + 1;
-
-          if (newFailures >= MAX_RETRIES) {
-            if (wasConnectedRef.current && disconnectStartRef.current === null) {
-              disconnectStartRef.current = Date.now();
-              historyRef.current = [
-                { type: 'disconnect', timestamp: new Date().toISOString() },
-                ...historyRef.current,
-              ];
-              saveHistory(historyRef.current);
-            }
-
-            return {
-              ...prev,
-              status: 'disconnected',
-              quality: 'offline',
-              consecutiveFailures: newFailures,
-              isRetrying: false,
-              latency: null,
-            };
-          }
-
-          const retryDelay = calculateRetryDelay(newFailures);
-          const retryAt = new Date(Date.now() + retryDelay);
-
-          return {
-            ...prev,
-            status: 'reconnecting',
-            quality: 'unstable',
+            status: 'disconnected',
+            quality: 'offline',
             consecutiveFailures: newFailures,
-            isRetrying: true,
-            retryAt,
+            isRetrying: false,
+            latency: null,
           };
-        });
+        }
 
-        updateQuality(null, state.consecutiveFailures + 1);
-      }
-    };
+        const retryDelay = calculateRetryDelay(newFailures);
+        const retryAt = new Date(Date.now() + retryDelay);
 
-    healthIntervalRef.current = setInterval(ping, HEALTH_CHECK_INTERVAL);
-    ping();
+        return {
+          ...prev,
+          status: 'reconnecting',
+          quality: 'unstable',
+          consecutiveFailures: newFailures,
+          isRetrying: true,
+          retryAt,
+        };
+      });
 
-    return () => {
-      if (healthIntervalRef.current) clearInterval(healthIntervalRef.current);
-    };
-  }, [API_ORIGIN, updateQuality, state.consecutiveFailures]);
+      return false;
+    } finally {
+      clearTimeout(id);
+      healthCheckPending.current = false;
+    }
+  }, [updateQuality]);
+
+  useEffect(() => {
+    const interval = setInterval(ping, HEALTH_CHECK_INTERVAL);
+    void ping();
+    return () => clearInterval(interval);
+  }, [ping]);
 
   // ── Browser online/offline events ─────────────────────────────────────────
   useEffect(() => {
@@ -317,21 +319,13 @@ export function ConnectionProvider({ children }: ConnectionProviderProps) {
     if (state.status === 'reconnecting' && state.retryAt) {
       const delay = state.retryAt.getTime() - Date.now();
 
-      const timeout = setTimeout(() => {
-        setState(prev => ({ ...prev, status: 'connecting' }));
-        queryClient.invalidateQueries();
+      const timeout = setTimeout(async () => {
+        if (await ping()) void queryClient.invalidateQueries();
       }, Math.max(0, delay));
 
       return () => clearTimeout(timeout);
     }
-  }, [state.status, state.retryAt, queryClient]);
-
-  const clearRetryTimers = useCallback(() => {
-    if (retryTimeoutRef.current) {
-      clearTimeout(retryTimeoutRef.current);
-      retryTimeoutRef.current = null;
-    }
-  }, []);
+  }, [state.status, state.retryAt, ping, queryClient]);
 
   const triggerReconnect = useCallback(() => {
     setState(prev => ({

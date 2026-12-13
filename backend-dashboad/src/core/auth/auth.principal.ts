@@ -4,6 +4,7 @@ import { AppError } from "../../utils/AppError.js";
 import { auditLog } from "./auth.audit.js";
 import { findUserByIdentity } from "./auth.identity.js";
 import { assertSessionUsable, tokenIssuedAt } from "./auth.session.js";
+import { checkAdminSession, verifiedAdminSessionId } from "./admin.session.js";
 import type { AuthUser, UserRole } from "./auth.types.js";
 import { isGuestToken, resolveGuestPrincipal } from "./guestCustomer.js";
 
@@ -40,11 +41,12 @@ export async function findSupabaseAccount(supabaseId: string, expectedRole: User
     });
   if (expectedRole === "admin" && account?.role === "admin") {
     // Older sign-in recovery could leave a role row before provisioning a profile.
-    const profile = await prisma.profile.findUnique({
-      where: { userId: account.id },
-      select: { id: true },
+    const admin = await prisma.user.findUnique({
+      where: { id: account.id, role: "admin" },
+      select: { adminAccess: true, profile: { select: { id: true } } },
     });
-    if (!profile) return null;
+    if (!admin?.profile || !admin.adminAccess) return null;
+    return { ...account, adminAccess: admin.adminAccess };
   }
   return account;
 }
@@ -66,6 +68,7 @@ export async function resolveAccessPrincipal(
   const { user } = data;
   const internalUser = await findSupabaseAccount(user.id, expectedRole);
   if (!internalUser) {
+    if (expectedRole === "admin") throw new AppError("Sign in to continue", 401, "ADMIN_SIGN_IN_REQUIRED");
     throw new AppError("User record not found", 401);
   }
   if (internalUser.role !== expectedRole) {
@@ -86,12 +89,16 @@ export async function resolveAccessPrincipal(
     customerStatus:    internalUser.profile?.customer?.status,
     tokenIssuedAt:     tokenIssuedAt(token),
   });
+  if (expectedRole === "admin") {
+    await checkAdminSession(verifiedAdminSessionId(token), internalUser.id);
+  }
 
   const fullName: unknown = user.user_metadata?.fullName;
   const principal: AuthUser = {
     id: internalUser.id,
     email: internalUser.email,
     role: expectedRole,
+    ...("adminAccess" in internalUser && { adminAccess: internalUser.adminAccess }),
     fullName: typeof fullName === "string" ? fullName : null,
     emailVerified: Boolean(user.email_confirmed_at),
     hasPassword:

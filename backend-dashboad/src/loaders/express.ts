@@ -89,7 +89,7 @@ export function setupExpress(app: Express): void {
   };
 
   const allowedMethods = ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"];
-  const allowedHeaders = ["Content-Type", "Authorization", "x-shop-id", "x-csrf-token", "x-request-id"];
+  const allowedHeaders = ["Content-Type", "Authorization", "x-shop-id", "x-csrf-token", "x-request-id", "x-orderslice-admin"];
 
   // Explicit OPTIONS handler
   app.use((req, res, next) => {
@@ -148,11 +148,16 @@ export function setupExpress(app: Express): void {
     "/api/payments/",
   ];
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (SAFE_HTTP_METHODS.has(req.method)) return next();
-    if (CALLBACK_EXEMPT_PREFIXES.some((prefix) => req.path.startsWith(prefix))) return next();
-
+    const safeMethod = SAFE_HTTP_METHODS.has(req.method);
     const origin = req.headers.origin;
     const secFetchSite = req.headers["sec-fetch-site"];
+    const isAdmin = /^\/(?:api\/v1\/)?admin(?:\/|$)/i.test(req.path);
+    const publicPlan = safeMethod && /^\/api\/v1\/admin\/plans\/tiers\/?$/i.test(req.path);
+    if (isAdmin && !publicPlan && ((origin && secFetchSite !== "same-origin")
+      || (!safeMethod && req.get("x-orderslice-admin") !== "1"))) {
+      return res.status(403).json({ success: false, message: "Open the Admin Dashboard to continue" });
+    }
+    if (safeMethod || CALLBACK_EXEMPT_PREFIXES.some(prefix => req.path.startsWith(prefix))) return next();
 
     if (origin && !isOriginAllowed(origin)) {
       return res.status(403).json({

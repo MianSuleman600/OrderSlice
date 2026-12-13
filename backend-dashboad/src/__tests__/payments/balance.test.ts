@@ -1,167 +1,57 @@
-/**
- * PaymentService.getAvailableBalance
- * Rule: available = onlineRevenue - refunds - platformCommission(online only) - reservedPayouts
- * COD orders do NOT contribute to commission deduction (decision: COD commission not collected).
- */
-
-import { describe, it, expect, vi, beforeEach } from "vitest";
-
-// ── Mocks (must be before imports) ───────────────────────────────────────────
+import { Decimal } from "@prisma/client/runtime/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "../../config/prisma.js";
+import { PaymentRepository } from "../../features/payments/payment.repository.js";
 
 vi.mock("../../config/prisma.js", () => ({
   prisma: {
-    paymentTransaction: { findMany: vi.fn(), count: vi.fn() },
-    payoutRequest:      { findMany: vi.fn(), count: vi.fn() },
-    order:              { findMany: vi.fn() },
-    platformPaymentSettings: { findFirst: vi.fn() },
+    paymentTransaction: { aggregate: vi.fn() },
+    payoutRequest: { aggregate: vi.fn() },
+    order: { aggregate: vi.fn() },
   },
 }));
-
-vi.mock("../../features/payments/payment.repository.js", () => ({
-  PaymentRepository: {
-    listTransactions: vi.fn(),
-    listPayouts:      vi.fn(),
-    getPlatformSettings: vi.fn(),
-  },
-}));
-
-vi.mock("../../features/payments/gateway.adapter.js", () => ({
-  resolveCredentials:            vi.fn(),
-  checkShopGatewayAvailability:  vi.fn(),
-  GatewayAdapterRegistry:        { get: vi.fn() },
-}));
-
-vi.mock("../../features/payments/encryption.service.js", () => ({
-  encrypt: vi.fn((v: string) => `enc:${v}`),
-  decrypt: vi.fn((v: string) => v.replace("enc:", "")),
-  safeDecrypt: vi.fn((v: string | null) => (v ? v.replace("enc:", "") : null)),
-}));
-
-import { PaymentRepository } from "../../features/payments/payment.repository.js";
-import { prisma }            from "../../config/prisma.js";
 
 const SHOP_ID = "shop-test-1";
 
-function txn(id: string, status: string, amount: number, refunded = 0) {
-  return { id, status, amount, refundedAmount: refunded, shopId: SHOP_ID, provider: "jazzcash" };
+function setTotals(gross: number, refunds = 0, reserved = 0, fees = 0) {
+  vi.mocked(prisma.paymentTransaction.aggregate).mockResolvedValue({
+    _sum: { amount: new Decimal(gross), refundedAmount: new Decimal(refunds) },
+  } as Awaited<ReturnType<typeof prisma.paymentTransaction.aggregate>>);
+  vi.mocked(prisma.payoutRequest.aggregate).mockResolvedValue({
+    _sum: { amount: new Decimal(reserved) },
+  } as Awaited<ReturnType<typeof prisma.payoutRequest.aggregate>>);
+  vi.mocked(prisma.order.aggregate).mockResolvedValue({
+    _sum: { platformFee: new Decimal(fees) },
+  } as Awaited<ReturnType<typeof prisma.order.aggregate>>);
 }
 
-function payout(id: string, status: string, amount: number) {
-  return { id, status, amount, shopId: SHOP_ID };
-}
+describe("withdrawable payout balance", () => {
+  beforeEach(() => vi.resetAllMocks());
 
-describe("PaymentService.getAvailableBalance", () => {
-  let PaymentService: typeof import("../../features/payments/payment.service.js").default;
-
-  beforeEach(async () => {
-    vi.resetAllMocks();
-    // Fresh import each time to reset module-level state
-    const mod = await import("../../features/payments/payment.service.js");
-    PaymentService = mod.default;
+  it("uses settled transactions, reserved payouts, and fees from paid orders", async () => {
+    setTotals(20_000, 0, 13_000, 440);
+    await expect(PaymentRepository.getWithdrawableBalance(SHOP_ID)).resolves.toBe(6560);
+    expect(prisma.paymentTransaction.aggregate).toHaveBeenCalledWith({
+      where: { shopId: SHOP_ID, status: { in: ["succeeded", "partially_refunded", "refunded"] } },
+      _sum: { amount: true, refundedAmount: true },
+    });
+    expect(prisma.payoutRequest.aggregate).toHaveBeenCalledWith({
+      where: { shopId: SHOP_ID, status: { in: ["completed", "pending", "processing"] } },
+      _sum: { amount: true },
+    });
+    expect(prisma.order.aggregate).toHaveBeenCalledWith({
+      where: { shopId: SHOP_ID, paymentStatus: "paid" },
+      _sum: { platformFee: true },
+    });
   });
 
-  it("returns 0 when there are no transactions", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({ items: [], total: 0 });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({ items: [], total: 0 });
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([]);
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    expect(balance).toBe(0);
+  it("subtracts a refund once while retaining the captured revenue", async () => {
+    setTotals(12_000, 2_000);
+    await expect(PaymentRepository.getWithdrawableBalance(SHOP_ID)).resolves.toBe(10_000);
   });
 
-  it("counts only succeeded transactions as revenue", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-      items: [
-        txn("t1", "succeeded", 5000),
-        txn("t2", "failed",    3000), // ignored
-        txn("t3", "pending",   1000), // ignored
-      ],
-      total: 3,
-    });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({ items: [], total: 0 });
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([]);
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    expect(balance).toBe(5000);
-  });
-
-  it("deducts platform commission from online paid orders", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-      items: [txn("t1", "succeeded", 10000)],
-      total: 1,
-    });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({ items: [], total: 0 });
-    // platformFee = 220 (2.2% of 10000)
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([{ platformFee: 220 }]);
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    expect(balance).toBe(9780);
-  });
-
-  it("does NOT deduct commission from COD orders (decision)", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-      items: [txn("t1", "succeeded", 5000)],
-      total: 1,
-    });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({ items: [], total: 0 });
-    // Only online paid orders contribute — COD query returns empty
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([{ platformFee: 110 }]); // 2.2% of 5000
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    expect(balance).toBe(4890);
-  });
-
-  it("reserves completed AND pending AND processing payouts", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-      items: [txn("t1", "succeeded", 20000)],
-      total: 1,
-    });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({
-      items: [
-        payout("p1", "completed",  8000),
-        payout("p2", "pending",    3000),
-        payout("p3", "processing", 2000),
-        payout("p4", "failed",     1000), // NOT reserved
-        payout("p5", "cancelled",  500),  // NOT reserved
-      ],
-      total: 5,
-    });
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([{ platformFee: 440 }]); // 2.2% of 20000
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    // 20000 - 440 - (8000+3000+2000) = 6560
-    expect(balance).toBe(6560);
-  });
-
-  it("deducts refunded amounts from revenue", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-      items: [
-        txn("t1", "succeeded",  10000),
-        txn("t2", "refunded",   2000, 2000), // refundedAmount=2000
-      ],
-      total: 2,
-    });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({ items: [], total: 0 });
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([]);
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    // revenue=10000, refunds=2000, no commission, no payouts
-    expect(balance).toBe(8000);
-  });
-
-  it("returns 0 (not negative) when payouts exceed balance", async () => {
-    vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-      items: [txn("t1", "succeeded", 1000)],
-      total: 1,
-    });
-    vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({
-      items: [payout("p1", "completed", 5000)],
-      total: 1,
-    });
-    vi.mocked(prisma.order.findMany as any).mockResolvedValue([]);
-
-    const balance = await PaymentService.getAvailableBalance(SHOP_ID);
-    // Can go negative (edge case), but that shouldn't happen in practice
-    expect(balance).toBe(-4000);
+  it("keeps a deficit visible to the payout dashboard", async () => {
+    setTotals(1000, 0, 5000);
+    await expect(PaymentRepository.getWithdrawableBalance(SHOP_ID)).resolves.toBe(-4000);
   });
 });

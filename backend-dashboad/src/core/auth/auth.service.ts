@@ -23,6 +23,10 @@ import { supabase, supabaseAdmin, createAnonClient } from "../../config/supabase
 import { describeImage } from "../../features/Upload/media.view.js";
 import { prisma }                   from "../../config/prisma.js";
 import { AppError }                 from "../../utils/AppError.js";
+import { HYBRID_PLAN_ID } from "../../features/billing/billing.terms.js";
+import { claimOwnerInvite, invitedSubscriptionTerms } from "../../services/invite-claim.js";
+import { getPlatformAdminState } from "../../admin/shared/admin.store.js";
+import { notifyOperations } from "../../admin/shared/operations-email.js";
 import { QuotaService }             from "../../services/quota.service.js";
 import { auditLog }                 from "./auth.audit.js";
 import { assertSessionUsable, decodeJwtPayload, tokenIssuedAt } from "./auth.session.js";
@@ -34,7 +38,7 @@ import {
   authUserHasPassword,
   resolveAuthUserHasPassword,
 } from "./auth.identity.js";
-import { findSupabaseAccount } from "./auth.principal.js";
+import { findSupabaseAccount, resolveAccessPrincipal } from "./auth.principal.js";
 import type { AuthError }           from "@supabase/supabase-js";
 import type {
   UserRole,
@@ -103,6 +107,8 @@ async function registerOwnerWithExistingSupabaseUser(
 
   try {
     await prisma.$transaction(async (tx) => {
+      const lead = await claimOwnerInvite(tx, invite.id, invite.leadId, data.email);
+      const { autoApproveShops } = await getPlatformAdminState(tx);
       // Create profile if missing
       let profile = await tx.profile.findUnique({
         where: { userId: internalUser.id },
@@ -121,25 +127,23 @@ async function registerOwnerWithExistingSupabaseUser(
       const shop = await tx.shop.create({
         data: {
           ownerId: profile.id,
-          leadId:  invite.id,
-          status:  "active",
+          leadId:  invite.leadId,
+          status:  autoApproveShops ? "active" : "pending",
         },
       });
       shopId = shop.id;
 
-      const lead = invite.lead;
-      const planId = lead.finalPlanId ?? lead.planId ?? "monthly";
-      const billingInterval = (lead.billingInterval ?? "monthly") as "monthly" | "yearly" | "lifetime";
-
+      const terms = await invitedSubscriptionTerms(tx, lead);
       await tx.subscription.create({
         data: {
           shopId:   shop.id,
-          planId,
           status: "active",
-          amount: lead.finalAmount != null ? Number(lead.finalAmount) : 0,
-          billingInterval,
+          ...terms,
         },
       });
+      if (terms.planId === HYBRID_PLAN_ID) {
+        await tx.hybridBillingAccount.create({ data: { shopId, startedAt: terms.currentPeriodStart } });
+      }
 
       await tx.shopProfile.create({
         data: {
@@ -169,6 +173,7 @@ async function registerOwnerWithExistingSupabaseUser(
       });
     });
   } catch (dbError) {
+    if (dbError instanceof AppError) throw dbError;
     console.error("[AUTH] registerOwner: recovery tx failed", {
       uid:   supabaseUid,
       email: data.email,
@@ -180,6 +185,7 @@ async function registerOwnerWithExistingSupabaseUser(
     );
   }
 
+  void notifyOperations("Shop invitation accepted", `${invite.lead.shopName} accepted its invitation. Review onboarding in the Admin Dashboard.`);
   return { id: internalUser.id, email: data.email };
 }
 
@@ -359,6 +365,9 @@ async function resolveOwnerShop(
   });
 
   if (!profile) throw new AppError("Profile not found", 404);
+  if (profile.shops?.status === "pending") {
+    throw new AppError("Your shop is awaiting admin approval", 403, "SHOP_APPROVAL_PENDING");
+  }
   if (!profile.shops || profile.shops.status !== "active") {
     throw new AppError("No active shop found for this account", 403);
   }
@@ -479,7 +488,11 @@ export async function login(
   role:    UserRole,
   context?: { ipAddress?: string | undefined; userAgent?: string | undefined; shopId?: string | undefined },
 ): Promise<LoginResponse> {
-  const { data: session, error } = await supabase.auth.signInWithPassword({
+  if (role === "admin" && data.password === "Admin@123!") {
+    throw new AppError("Invalid email or password", 401);
+  }
+  const authClient = role === "admin" ? createAnonClient() : supabase;
+  const { data: session, error } = await authClient.auth.signInWithPassword({
     email:    data.email,
     password: data.password,
   });
@@ -554,7 +567,7 @@ export async function login(
     }
     internalUser = recovered;
   }
-  if (!internalUser || internalUser.role !== role) {
+  if (!internalUser || internalUser.role !== role || (role === "admin" && !user.email_confirmed_at)) {
     throw new AppError("Invalid credentials", 403);
   }
 
@@ -562,6 +575,7 @@ export async function login(
     id:            internalUser.id,
     email:         user.email ?? null,
     role,
+    ...("adminAccess" in internalUser && { adminAccess: internalUser.adminAccess }),
     fullName:      (user.user_metadata?.fullName as string | undefined) ?? null,
     emailVerified: !!user.email_confirmed_at,
     hasPassword:   await resolveAuthUserHasPassword(user),
@@ -602,7 +616,7 @@ export async function login(
     authUser.customerId = customerId;
   }
 
-  auditLog("auth.login.success", {
+  if (role !== "admin") auditLog("auth.login.success", {
     userId:    internalUser.id,
     email:     data.email,
     shopId:    authUser.shopId ?? context?.shopId,
@@ -873,8 +887,10 @@ export async function socialLogin(
 export async function refreshSession(
   refreshToken: string,
   context?:     { ipAddress?: string | undefined; userAgent?: string | undefined },
+  role?: UserRole,
 ): Promise<RefreshResponse> {
-  const { data, error } = await supabase.auth.refreshSession({ refresh_token: refreshToken });
+  const authClient = role === "admin" ? createAnonClient() : supabase;
+  const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
 
   if (error) throw parseSupabaseError(error, "token");
   if (!data.session) throw new AppError("Session expired — please sign in again", 401);
@@ -967,6 +983,8 @@ export async function registerOwner(
 
   try {
     await prisma.$transaction(async (tx) => {
+      const lead = await claimOwnerInvite(tx, invite.id, invite.leadId, data.email);
+      const { autoApproveShops } = await getPlatformAdminState(tx);
       const profile = await tx.profile.create({
         data: {
           userId:   internalUser.id,
@@ -979,25 +997,23 @@ export async function registerOwner(
         data: {
           ownerId: profile.id,
           leadId:  invite.leadId,
-          status:  "active",
+          status:  autoApproveShops ? "active" : "pending",
         },
       });
 
       shopId = shop.id;
 
-      const lead = invite.lead;
-      const planId = lead.finalPlanId ?? lead.planId ?? "monthly";
-      const billingInterval = (lead.billingInterval ?? "monthly") as "monthly" | "yearly" | "lifetime";
-
+      const terms = await invitedSubscriptionTerms(tx, lead);
       await tx.subscription.create({
         data: {
           shopId,
-          planId,
           status: "active",
-          amount: lead.finalAmount != null ? Number(lead.finalAmount) : 0,
-          billingInterval,
+          ...terms,
         },
       });
+      if (terms.planId === HYBRID_PLAN_ID) {
+        await tx.hybridBillingAccount.create({ data: { shopId, startedAt: terms.currentPeriodStart } });
+      }
 
       await tx.shopProfile.create({
         data: {
@@ -1036,6 +1052,7 @@ export async function registerOwner(
       message: dbError instanceof Error ? dbError.message : String(dbError),
     });
     await supabaseAdmin.auth.admin.deleteUser(supabaseUid).catch(() => {});
+    if (dbError instanceof AppError) throw dbError;
     throw new AppError(
       IS_DEV
         ? `DB write failed: ${dbError instanceof Error ? dbError.message : String(dbError)}`
@@ -1064,6 +1081,7 @@ export async function registerOwner(
   });
 
   console.info(`[AUTH] Owner registered uid=${supabaseUid} internalId=${internalUser.id} email=${data.email}`);
+  void notifyOperations("Shop invitation accepted", `${invite.lead.shopName} accepted its invitation. Review onboarding in the Admin Dashboard.`);
   return { id: internalUser.id, email: created.user.email };
 }
 
@@ -1376,6 +1394,7 @@ export async function getAuthUser(
   accessToken: string,
   role:        UserRole,
 ): Promise<AuthUser> {
+  if (role === "admin") return resolveAccessPrincipal(accessToken, role);
   const { data, error } = await supabaseAdmin.auth.getUser(accessToken);
 
   if (error) throw parseSupabaseError(error, "token");
@@ -1398,6 +1417,7 @@ export async function getAuthUser(
     id:            internalUser.id,
     email:         data.user.email ?? null,
     role,
+    ...("adminAccess" in internalUser && { adminAccess: internalUser.adminAccess }),
     fullName:      (data.user.user_metadata?.fullName as string | undefined) ?? null,
     emailVerified: !!data.user.email_confirmed_at,
     hasPassword:   await resolveAuthUserHasPassword(data.user),
@@ -1486,7 +1506,9 @@ export async function changePassword(
   accessToken:    string,
   data:           ChangePasswordDTO,
   context?:       { ipAddress?: string | undefined; userAgent?: string | undefined; shopId?: string | undefined },
+  isAdmin = false,
 ): Promise<void> {
+  if (isAdmin) assertStrongAdminPassword(data.newPassword);
   // The internal User.id is NOT the Supabase UID for accounts created after
   // the identity migration — never pass it to the admin API directly.
   const authUser = await findSupabaseAuthUser(internalUserId);
@@ -1535,11 +1557,7 @@ export async function changePassword(
   if (updateErr) throw parseSupabaseError(updateErr, "password");
 
   // Stamp passwordUpdatedAt for audit / "log out all other sessions" flows
-  await prisma.user
-    .update({ where: { id: internalUserId }, data: { passwordUpdatedAt: new Date() } })
-    .catch((err: unknown) => {
-      console.warn(`[AUTH] passwordUpdatedAt stamp failed uid=${internalUserId}`, err);
-    });
+  await recordPasswordChange(internalUserId, isAdmin);
 
   // Revoke every session on every device. The current cookie is cleared by
   // the controller, so the user must sign in again with the new password.
@@ -1667,30 +1685,22 @@ export async function resetPassword(
     throw new AppError("Invalid or expired reset token", 400);
   }
 
-  const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(
-    userData.user.id,
-    { password: data.newPassword },
-  );
-
-  if (updateErr) throw parseSupabaseError(updateErr, "password");
-
-  // Resolve the internal user to stamp passwordUpdatedAt. Identity lookup
-  // covers migrated accounts; the id fallback covers legacy rows where
-  // User.id === Supabase UID. The stamp is what kills access tokens that were
-  // issued before this reset (they remain valid at Supabase until expiry).
+  // Resolve the account before changing credentials so admin policy also applies to recovery tokens.
   const internalUser =
     (await findUserByIdentity("supabase", userData.user.id)) ??
     (await prisma.user.findUnique({
       where:  { id: userData.user.id },
-      select: { id: true },
+      select: { id: true, role: true },
     }));
 
+  if (internalUser?.role === "admin") assertStrongAdminPassword(data.newPassword);
+  const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(
+    userData.user.id, { password: data.newPassword },
+  );
+  if (updateErr) throw parseSupabaseError(updateErr, "password");
+
   if (internalUser) {
-    await prisma.user
-      .update({ where: { id: internalUser.id }, data: { passwordUpdatedAt: new Date() } })
-      .catch((err: unknown) => {
-        console.warn(`[AUTH] passwordUpdatedAt stamp failed uid=${userData.user.id}`, err);
-      });
+    await recordPasswordChange(internalUser.id, internalUser.role === "admin");
   }
 
   auditLog("auth.password.reset_complete", {
@@ -1698,6 +1708,24 @@ export async function resetPassword(
     email:     userData.user.email,
     ipAddress: context?.ipAddress,
     userAgent: context?.userAgent,
+  });
+}
+
+function assertStrongAdminPassword(password: string) {
+  if (password.length < 14) throw new AppError("Use at least 14 characters for an admin password", 422);
+}
+
+async function recordPasswordChange(userId: string, isAdmin: boolean) {
+  const data = { passwordUpdatedAt: new Date() };
+  if (isAdmin) {
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data }),
+      prisma.adminSession.deleteMany({ where: { userId } }),
+    ]);
+    return;
+  }
+  await prisma.user.update({ where: { id: userId }, data }).catch((err: unknown) => {
+    console.warn(`[AUTH] passwordUpdatedAt stamp failed uid=${userId}`, err);
   });
 }
 

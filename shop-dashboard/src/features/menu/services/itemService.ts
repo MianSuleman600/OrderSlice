@@ -183,6 +183,10 @@ export const itemService = {
     return normalizeMenuItem((resData as { data?: MenuItem }).data ?? (resData as MenuItem));
   },
 
+  setMenuItemVisibility: async (menuItemId: string, isActive: boolean): Promise<void> => {
+    await apiClient.patch(`/menu-items/${menuItemId}`, { isActive });
+  },
+
   deleteMenuItem: async (menuItemId: string): Promise<void> => {
     await apiClient.delete(`/menu-items/${menuItemId}`);
   },

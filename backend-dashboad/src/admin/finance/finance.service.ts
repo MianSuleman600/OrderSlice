@@ -1,6 +1,8 @@
 import { AdminFinanceRepository } from "./finance.repository.js";
 import { toNumber } from "../shared/admin.utils.js";
 import { prisma } from "../../config/prisma.js";
+import { getHybridFinance } from "../../features/billing/billing-finance.service.js";
+import { HYBRID_PLAN_ID } from "../../features/billing/billing.terms.js";
 
 type SettlementStatus = "pending" | "processing" | "paid" | "failed";
 
@@ -92,13 +94,16 @@ class AdminFinanceService {
     // Real settled shops = shops with a completed payout and nothing outstanding.
     const paidSettlements = aggregates.filter((a) => a.paidOut > 0 && a.pendingPayout === 0).length;
 
-    const subscriptions = await prisma.subscription.findMany({
-      where: { status: "active", ...(shopId ? { shopId } : {}) },
-      select: { amount: true, planId: true, billingInterval: true },
-    });
-
-    const subscriptionRevenue = subscriptions.reduce((sum, sub) => sum + toNumber(sub.amount ?? 0), 0);
-    const activeSubscriptions = subscriptions.length;
+    const now = new Date();
+    const [legacySubscribers, paidHybridShops, hybridBilling] = await Promise.all([
+      prisma.subscription.count({ where: { status: "active", planId: { not: HYBRID_PLAN_ID }, ...(shopId ? { shopId } : {}) } }),
+      prisma.hybridBillingAccount.count({ where: {
+        ...(shopId ? { shopId } : {}),
+        OR: [{ stopAt: null }, { stopAt: { gt: now } }],
+        cycles: { some: { startsAt: { lte: now }, endsAt: { gt: now } } },
+      } }),
+      getHybridFinance(shopId),
+    ]);
 
     return {
       summary: {
@@ -106,10 +111,10 @@ class AdminFinanceService {
         totalOrders,
         totalPendingPayouts: Number(totalPendingPayouts.toFixed(2)),
         paidSettlements,
-        subscriptionRevenue: Number(subscriptionRevenue.toFixed(2)),
-        activeSubscriptions,
+        activeSubscriptions: legacySubscribers + paidHybridShops,
       },
       settlements,
+      hybridBilling,
     };
   }
 }

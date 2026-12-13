@@ -13,7 +13,7 @@ import { useReconciliation } from '@/hooks/useReconciliation';
 import toast from 'react-hot-toast';
 
 function formatPKR(amount: number): string {
-  return `Rs. ${amount.toLocaleString('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+  return `Rs. ${amount.toLocaleString('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
 const STATUS_STYLES: Record<AdminReportStatus, string> = {
@@ -32,7 +32,7 @@ export default function ReportsCenter() {
   const processingReports = reports.filter((report) => report.status === 'processing').length;
   const failedReports = reports.filter((report) => report.status === 'failed').length;
 
-  const handleDownload = async (downloadType: 'shops' | 'leads' | 'orders' | 'finance' | 'subscriptions') => {
+  const handleDownload = async (downloadType: Parameters<typeof downloadReport>[0]) => {
     try {
       await downloadReport(downloadType, selectedShop !== 'all' ? selectedShop : undefined);
       toast.success('Report downloaded');
@@ -82,7 +82,7 @@ export default function ReportsCenter() {
                 <p className="text-xl font-black text-foreground">{formatPKR(recon.gmv)}</p>
               </div>
               <div className="space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Platform Commission</p>
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Legacy Commission</p>
                 <p className="text-xl font-black text-emerald-600">{formatPKR(recon.platformRevenue)}</p>
               </div>
               <div className="space-y-1">
@@ -98,6 +98,14 @@ export default function ReportsCenter() {
                   Pending Payouts <span className="normal-case font-medium">({recon.pendingCount})</span>
                 </p>
                 <p className="text-xl font-black text-amber-600">{formatPKR(recon.pendingAmount)}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Hybrid order fees after refund credits</p>
+                <p className="text-xl font-semibold">{formatPKR((recon.hybridOrderChargesPaisa - recon.hybridOrderCreditsPaisa) / 100)}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Hybrid payments collected</p>
+                <p className="text-xl font-semibold">{formatPKR(recon.hybridCollectedPaisa / 100)}</p>
               </div>
             </div>
           ) : (

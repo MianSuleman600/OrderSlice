@@ -1,8 +1,11 @@
 import { PlansRepository } from "./plans.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { QuotaService } from "../../services/quota.service.js";
-import { PlanService, planRank } from "../../services/plan.service.js";
-import { PaymentRepository } from "../../features/payments/payment.repository.js";
+import { PlanService } from "../../services/plan.service.js";
+import { enableHybridBilling, stopHybridBilling } from "../../features/billing/billing.service.js";
+import { HYBRID_PLAN_ID } from "../../features/billing/billing.terms.js";
+import { planBillingIntervals, subscriptionPeriodEnd } from "../../services/subscription-period.js";
+import type { BillingInterval } from "../../../generated/prisma/enums.js";
 import type { AssignPlanDTO, UpdateLimitsDTO, GrantGraceDTO, PlanListQueryDTO, SubscriptionListQueryDTO } from "./plans.schema.js";
 
 class AdminPlansService {
@@ -89,39 +92,35 @@ class AdminPlansService {
   async assignPlan(shopId: string, dto: AssignPlanDTO, adminId: string) {
     const shop = await PlansRepository.findShopById(shopId);
     if (!shop) throw new AppError("Shop not found", 404);
+    if (dto.tier === HYBRID_PLAN_ID) {
+      if ((dto.billingInterval && dto.billingInterval !== "monthly") || dto.graceDays || dto.customLimits) {
+        throw new AppError("Use Shop Billing to set the Hybrid plan or its trial", 400);
+      }
+      await enableHybridBilling(shopId, false);
+      return PlansRepository.findSubscriptionByShopId(shopId);
+    }
 
     const planDef = await PlanService.getById(dto.tier);
     if (!planDef) throw new AppError(`Plan "${dto.tier}" not found`, 404);
 
     return PlansRepository.transaction(async (tx: any) => {
+      await tx.$queryRaw`SELECT id FROM "Shop" WHERE id = ${shopId} FOR UPDATE`;
       const existing = await PlansRepository.findSubscriptionByShopId(shopId, tx);
+      if (existing?.planId === HYBRID_PLAN_ID) throw new AppError("Manage Monthly Hybrid from Shop Billing", 409);
 
-      const billingInterval = dto.billingInterval
-        ?? (dto.tier === "lifetime" ? "lifetime"
-          : dto.tier === "yearly" ? "yearly"
-          : "monthly");
+      const intervals = planBillingIntervals(planDef.pricing);
+      const billingInterval = dto.billingInterval ?? intervals[0]!;
+      if (!intervals.includes(billingInterval)) {
+        throw new AppError("This plan is not offered for the selected billing interval", 400);
+      }
 
-      const isDowngrade = existing && planRank(dto.tier) < planRank(existing.planId);
-      const grantGrace = Boolean(isDowngrade && dto.graceDays && existing);
-      const gracePeriodUntil = grantGrace
-        ? new Date(Date.now() + dto.graceDays! * 86_400_000)
-        : null;
-
+      const previousPlan = existing ? await PlanService.getById(existing.planId) : null;
+      const isDowngrade = Boolean(previousPlan && planDef.priority < previousPlan.priority);
       const now = new Date();
-      const periodEnd =
-        billingInterval === "lifetime"
-          ? null
-          : (() => {
-              const d = new Date(now);
-              d.setMonth(d.getMonth() + (billingInterval === "yearly" ? 12 : 1));
-              return d;
-            })();
-
-      const amount = billingInterval === "yearly"
-        ? (planDef?.pricing?.yearly ?? 0)
-        : billingInterval === "lifetime"
-          ? (planDef?.pricing?.lifetime ?? 0)
-          : (planDef?.pricing?.monthly ?? 0);
+      const gracePeriodUntil = isDowngrade && dto.graceDays
+        ? new Date(now.getTime() + dto.graceDays * 86_400_000)
+        : null;
+      const periodEnd = subscriptionPeriodEnd(now, billingInterval);
 
       const subscription = await PlansRepository.upsertSubscription(
         shopId,
@@ -131,10 +130,12 @@ class AdminPlansService {
           currentPeriodStart: now,
           currentPeriodEnd: periodEnd,
           billingInterval,
-          amount: amount || 0,
-          billingCycleStart: now,
+          amount: planDef.pricing[billingInterval],
+          currency: planDef.pricing.currency,
+          cancelledAt: null,
+          billingCycleStart: existing?.billingCycleStart ?? now,
           gracePeriodUntil: gracePeriodUntil,
-          gracePlanId: grantGrace ? existing!.planId : null,
+          gracePlanId: gracePeriodUntil ? existing!.planId : null,
           ...(dto.customLimits ? { ...dto.customLimits } : {}),
         } as any,
         tx,
@@ -150,7 +151,7 @@ class AdminPlansService {
           reason: existing
             ? isDowngrade
               ? "downgrade"
-              : planRank(dto.tier) > planRank(existing.planId)
+              : previousPlan && planDef.priority > previousPlan.priority
               ? "upgrade"
               : "admin_assigned"
             : "admin_assigned",
@@ -196,15 +197,19 @@ class AdminPlansService {
   }
 
   async grantGrace(shopId: string, dto: GrantGraceDTO, adminId: string) {
-    const existing = await PlansRepository.findSubscriptionByShopId(shopId);
-    if (!existing) throw new AppError("Shop has no subscription yet", 404);
-
-    const gracePeriodUntil = new Date(Date.now() + dto.graceDays * 86_400_000);
-
     return PlansRepository.transaction(async (tx: any) => {
+      await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "shopId" = ${shopId} FOR UPDATE`;
+      const existing = await PlansRepository.findSubscriptionByShopId(shopId, tx);
+      if (existing?.planId === HYBRID_PLAN_ID) throw new AppError("Manage Monthly Hybrid from Shop Billing", 409);
+      if (!existing) throw new AppError("Shop has no subscription yet", 404);
+      if (existing.billingInterval === "lifetime" || existing.status === "cancelled") {
+        throw new AppError("This subscription cannot be extended", 409);
+      }
+      const start = Math.max(existing.currentPeriodEnd?.getTime() ?? 0, Date.now());
+      const currentPeriodEnd = new Date(start + dto.graceDays * 86_400_000);
       const sub = await PlansRepository.upsertSubscription(
         shopId,
-        { currentPeriodEnd: gracePeriodUntil } as any,
+        { currentPeriodEnd, status: "active" },
         tx,
       );
 
@@ -218,45 +223,31 @@ class AdminPlansService {
           reason: "grace_period",
           changedBy: adminId,
           note: dto.note ?? `Grace period: ${dto.graceDays} days`,
-          snapshot: { planId: existing.planId, gracePeriodUntil: gracePeriodUntil.toISOString() },
+          snapshot: { planId: existing.planId, currentPeriodEnd: currentPeriodEnd.toISOString() },
         },
         tx,
       );
 
-      return { ...sub, gracePeriodUntil: gracePeriodUntil.toISOString() };
+      return sub;
     });
   }
 
-  async createSubscription(shopId: string, tier: string, billingInterval: "monthly" | "yearly" = "monthly") {
-    const planDef = await PlanService.getById(tier);
-    if (!planDef) {
-      throw new AppError(`Unknown plan tier "${tier}"`, 400, "INVALID_PLAN_TIER");
-    }
-    const amount = billingInterval === "yearly" ? (planDef.pricing.yearly ?? 0) : (planDef.pricing.monthly ?? 0);
-    const now = new Date();
-    const periodEnd = new Date(now);
-    periodEnd.setMonth(periodEnd.getMonth() + (billingInterval === "yearly" ? 12 : 1));
-
-    const subscription = await PaymentRepository.createOrUpdateSubscription(shopId, {
-      planId: tier,
-      status: "active",
-      currentPeriodStart: now,
-      currentPeriodEnd: periodEnd,
-      billingInterval,
-      amount: amount || 0,
-    });
-
-    return subscription;
+  async createSubscription(shopId: string, tier: string, adminId: string, billingInterval?: BillingInterval) {
+    return this.assignPlan(shopId, { tier, ...(billingInterval && { billingInterval }) }, adminId);
   }
 
   async cancelSubscription(shopId: string) {
-    const sub = await PaymentRepository.getSubscription(shopId);
-    if (!sub) throw new AppError("No active subscription found", 404);
-
-    return PaymentRepository.createOrUpdateSubscription(shopId, {
-      status: "cancelled",
-      cancelledAt: new Date(),
+    const cancelled = await PlansRepository.transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Shop" WHERE id = ${shopId} FOR UPDATE`;
+      const sub = await PlansRepository.findSubscriptionByShopId(shopId, tx);
+      if (!sub) throw new AppError("No active subscription found", 404);
+      if (sub.planId === HYBRID_PLAN_ID) return null;
+      return PlansRepository.upsertSubscription(shopId, {
+        status: "cancelled",
+        cancelledAt: new Date(),
+      }, tx);
     });
+    return cancelled ?? stopHybridBilling(shopId);
   }
 
   async listSubscriptions(query: SubscriptionListQueryDTO) {
@@ -279,7 +270,7 @@ class AdminPlansService {
   }
 
   async getShopSubscription(shopId: string) {
-    return PaymentRepository.getSubscription(shopId);
+    return PlansRepository.findSubscriptionByShopId(shopId);
   }
 }
 

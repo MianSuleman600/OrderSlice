@@ -93,7 +93,8 @@ export default function CategoryItemsPage() {
     );
   }
 
-  const activeCount = items.filter((i) => i.isActive).length;
+  const categoryHidden = category?.isActive === false;
+  const activeCount = categoryHidden ? 0 : items.filter((i) => i.isActive).length;
   const badgedCount = items.filter((i) => i.isFeatured || i.isBestseller || i.isNew).length;
 
   return (
@@ -153,9 +154,15 @@ export default function CategoryItemsPage() {
 
         {/* Main Content Grid */}
         <div className="pt-2">
+          {categoryHidden && (
+            <p className="mb-4 text-sm text-muted-foreground">This category is hidden from customers. Show the category to publish its enabled items.</p>
+          )}
           <ItemGrid
             items={items}
             isLoading={isLoading}
+            categoryHidden={categoryHidden}
+            isUpdating={isUpdating || isDeleting}
+            onChangeVisibility={(item) => updateItem({ id: item.id, data: { isActive: !item.isActive }, visibilityOnly: true })}
             onEdit={handleEditItem}
             onDelete={handleDeleteItem}
           />

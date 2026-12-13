@@ -5,7 +5,8 @@ import { GatewayAdapterRegistry, resolveCredentials, checkShopGatewayAvailabilit
 import { AppError } from "../../utils/AppError.js";
 import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
-import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
+import { QuotaService } from "../../services/quota.service.js";
+import type { PaymentGatewayProvider, Prisma } from "../../../generated/prisma/client.js";
 
 export class PaymentService {
   async saveGatewayConfig(
@@ -109,6 +110,7 @@ export class PaymentService {
       );
     }
 
+    await QuotaService.assertFeatureEnabled(shopId, "onlinePayments");
     const credentials = await resolveCredentials(shopId, provider);
 
     const transaction = await PaymentRepository.createTransaction({
@@ -355,38 +357,8 @@ export class PaymentService {
     };
   }
 
-  /**
-   * Computes a shop's withdrawable balance from succeeded revenue minus refunds
-   * minus payouts that are completed OR still in-flight (pending/processing).
-   * Single source of truth shared by the summary endpoint and payout validation.
-   */
-  async getAvailableBalance(shopId: string): Promise<number> {
-    const [transactions, payouts, paidOrders] = await Promise.all([
-      PaymentRepository.listTransactions(shopId).then((r) => r.items),
-      PaymentRepository.listPayouts(shopId).then((r) => r.items),
-      // Only online paid orders — COD commission is not collected
-      prisma.order.findMany({
-        where: { shopId, paymentStatus: "paid" },
-        select: { platformFee: true },
-      }),
-    ]);
-
-    const totalRevenue = transactions
-      .filter((t) => t.status === "succeeded")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
-    const totalRefunded = transactions
-      .filter((t) => t.status === "refunded" || t.status === "partially_refunded")
-      .reduce((sum, t) => sum + Number(t.refundedAmount ?? 0), 0);
-    // Platform commission deducted from shop's withdrawable balance.
-    const totalPlatformCommission = paidOrders
-      .reduce((sum, o) => sum + Number(o.platformFee), 0);
-    // Reserve funds for payouts that are completed AND those already in-flight,
-    // otherwise two concurrent requests could each pass the balance check.
-    const reservedPayouts = payouts
-      .filter((p) => p.status === "completed" || p.status === "pending" || p.status === "processing")
-      .reduce((sum, p) => sum + Number(p.amount), 0);
-
-    return Number((totalRevenue - totalRefunded - totalPlatformCommission - reservedPayouts).toFixed(2));
+  async getAvailableBalance(shopId: string, tx?: Prisma.TransactionClient): Promise<number> {
+    return PaymentRepository.getWithdrawableBalance(shopId, tx);
   }
 
   async requestPayout(shopId: string, data: {
@@ -397,7 +369,7 @@ export class PaymentService {
     bankCode?: string;
     notes?: string;
   }) {
-    if (data.amount <= 0) {
+    if (!Number.isFinite(data.amount) || data.amount <= 0) {
       throw new AppError("Payout amount must be greater than 0", 400, "INVALID_PAYOUT_AMOUNT");
     }
 
@@ -412,17 +384,18 @@ export class PaymentService {
       );
     }
 
-    // Server-side balance enforcement — never trust a client-side cap.
-    const available = await this.getAvailableBalance(shopId);
-    if (data.amount > available) {
-      throw new AppError(
-        `Payout amount (Rs ${data.amount.toFixed(2)}) exceeds available balance (Rs ${available.toFixed(2)})`,
-        400,
-        "INSUFFICIENT_BALANCE",
-      );
-    }
-
-    return PaymentRepository.createPayoutRequest({ shopId, ...data });
+    return prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Shop" WHERE id = ${shopId} FOR UPDATE`;
+      const available = await this.getAvailableBalance(shopId, tx);
+      if (data.amount > available) {
+        throw new AppError(
+          `Payout amount (Rs ${data.amount.toFixed(2)}) exceeds available balance (Rs ${available.toFixed(2)})`,
+          400,
+          "INSUFFICIENT_BALANCE",
+        );
+      }
+      return PaymentRepository.createPayoutRequest({ shopId, ...data }, tx);
+    });
   }
 
   /**
@@ -455,26 +428,24 @@ export class PaymentService {
       );
     }
 
-    // Atomic claim: only one admin wins if two click simultaneously.
-    const claimed = await prisma.payoutRequest.updateMany({
-      where: { id: payoutId, status: "pending" },
-      data:  { status: "processing", updatedAt: new Date() },
-    });
-    if (claimed.count === 0) throw new AppError("Payout was already claimed by another admin", 409);
-
     const noteLines: string[] = [];
     if (options.approvedAmount && options.approvedAmount !== Number(payout.amount)) {
       noteLines.push(`Amount adjusted from Rs ${Number(payout.amount)} to Rs ${finalAmount} by admin.`);
     }
     if (options.notes) noteLines.push(options.notes);
 
-    return PaymentRepository.updatePayout(payoutId, {
-      status: "completed",
-      processedAt: new Date(),
-      processorRef: options.processorRef,
-      amount: finalAmount,
-      notes: noteLines.join(" ") || undefined,
+    const updated = await prisma.payoutRequest.updateMany({
+      where: { id: payoutId, status: "pending" },
+      data: {
+        status: "completed",
+        processedAt: new Date(),
+        processorRef: options.processorRef,
+        amount: finalAmount,
+        ...(noteLines.length && { notes: noteLines.join(" ") }),
+      },
     });
+    if (!updated.count) throw new AppError("Payout was already claimed by another admin", 409);
+    return prisma.payoutRequest.findUniqueOrThrow({ where: { id: payoutId } });
   }
 
   /** Admin rejects a payout — shop can request again after fixing the issue. */

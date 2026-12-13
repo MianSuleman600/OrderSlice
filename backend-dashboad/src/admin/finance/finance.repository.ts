@@ -5,6 +5,13 @@ import { prisma } from "../../config/prisma.js";
  * so we never pull whole shops x orders / shops x payouts result sets into memory.
  */
 export const AdminFinanceRepository = {
+  listShopOptions() {
+    return prisma.shop.findMany({
+      select: { id: true, profile: { select: { shopName: true } } },
+      orderBy: [{ profile: { shopName: "asc" } }, { id: "asc" }],
+    });
+  },
+
   /**
    * Real gross online revenue per shop = sum of SUCCEEDED PaymentTransactions.
    * Optionally filtered by shop and by transaction createdAt window.

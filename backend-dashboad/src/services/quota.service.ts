@@ -76,11 +76,12 @@ export class QuotaService {
       sub.gracePeriodUntil && sub.gracePlanId && new Date(sub.gracePeriodUntil) > now,
     );
     const limitsPlanId = inGrace ? sub.gracePlanId! : sub.planId;
+    const featuresActive = sub.status !== "expired" && sub.status !== "cancelled";
 
     const planDef = await PlanService.getById(limitsPlanId);
     if (!planDef) {
       logger.warn({ shopId, planId: limitsPlanId }, "Plan not found in DB — applying fallback");
-      return { ...fallback, status: sub.status, orderCount: sub.orderCount };
+      return { ...fallback, onlinePayments: featuresActive && fallback.onlinePayments, status: sub.status, orderCount: sub.orderCount };
     }
 
     return {
@@ -92,10 +93,10 @@ export class QuotaService {
       maxInventoryItems: sub.maxInventoryItems ?? planDef.maxInventoryItems,
       maxOrdersPerDay:   sub.maxOrdersPerDay   ?? planDef.maxOrdersPerDay,
       maxTeamMembers:    sub.maxTeamMembers    ?? planDef.maxTeamMembers,
-      pushNotifications: sub.featurePushNotifications ?? planDef.pushNotifications,
-      onlinePayments:    sub.featureOnlinePayments    ?? planDef.onlinePayments,
-      advancedReports:   sub.featureAdvancedReports   ?? planDef.advancedReports,
-      loyaltyProgram:    sub.featureLoyaltyProgram    ?? planDef.loyaltyProgram,
+      pushNotifications: featuresActive && (sub.featurePushNotifications ?? planDef.pushNotifications),
+      onlinePayments:    featuresActive && (sub.featureOnlinePayments    ?? planDef.onlinePayments),
+      advancedReports:   featuresActive && (sub.featureAdvancedReports   ?? planDef.advancedReports),
+      loyaltyProgram:    featuresActive && (sub.featureLoyaltyProgram    ?? planDef.loyaltyProgram),
       warningThresholdPct: 80,
       status: sub.status,
       orderCount: sub.orderCount,
@@ -188,53 +189,36 @@ export class QuotaService {
     const startOfToday = new Date();
     startOfToday.setUTCHours(0, 0, 0, 0);
 
-    const [sub, banners, menuItems, categories, inventory, teamMembers, todayOrders] =
+    const [plan, sub, banners, menuItems, categories, inventory, teamMembers, todayOrders] =
       await Promise.all([
-        prisma.subscription.findUnique({ where: { shopId } }),
+        QuotaService.getEffectivePlan(shopId),
+        prisma.subscription.findUnique({ where: { shopId }, select: { id: true } }),
         prisma.banner.count({ where: { shopId } }),
-        prisma.menuItem.count({ where: { shopId } }),
+        prisma.menuItem.count({ where: { shopId, deletedAt: null } }),
         prisma.category.count({ where: { shopId } }),
         prisma.inventoryItem.count({ where: { shopId } }),
         prisma.invite.count({ where: { shopId, used: true } }),
         prisma.order.count({ where: { shopId, createdAt: { gte: startOfToday } } }),
       ]);
 
-    const tier = sub?.planId ?? "monthly";
-    const planDef = await PlanService.getById(tier);
-
-    const limits: QuotaLimits = planDef
-      ? {
-          maxBanners: planDef.maxBanners,
-          maxMenuItems: planDef.maxMenuItems,
-          maxCategories: planDef.maxCategories,
-          maxInventoryItems: planDef.maxInventoryItems,
-          maxOrdersPerDay: planDef.maxOrdersPerDay,
-          maxTeamMembers: planDef.maxTeamMembers,
-        }
-      : { maxBanners: 0, maxMenuItems: 0, maxCategories: 0, maxInventoryItems: 0, maxOrdersPerDay: 0, maxTeamMembers: 0 };
-
-    const features: PlanFeatures = planDef
-      ? {
-          pushNotifications: planDef.pushNotifications,
-          onlinePayments: planDef.onlinePayments,
-          advancedReports: planDef.advancedReports,
-          loyaltyProgram: planDef.loyaltyProgram,
-        }
-      : { pushNotifications: false, onlinePayments: true, advancedReports: false, loyaltyProgram: false };
-
     return {
       plan: sub
-        ? { tier: sub.planId, status: sub.status, orderCount: sub.orderCount }
+        ? { tier: plan.tier, status: plan.status, orderCount: plan.orderCount }
         : null,
       usage: {
-        banners:        { used: banners,      limit: limits.maxBanners        },
-        menuItems:      { used: menuItems,    limit: limits.maxMenuItems      },
-        categories:     { used: categories,   limit: limits.maxCategories     },
-        inventoryItems: { used: inventory,    limit: limits.maxInventoryItems },
-        ordersToday:    { used: todayOrders,  limit: limits.maxOrdersPerDay   },
-        teamMembers:    { used: teamMembers,  limit: limits.maxTeamMembers    },
+        banners:        { used: banners,      limit: plan.maxBanners        },
+        menuItems:      { used: menuItems,    limit: plan.maxMenuItems      },
+        categories:     { used: categories,   limit: plan.maxCategories     },
+        inventoryItems: { used: inventory,    limit: plan.maxInventoryItems },
+        ordersToday:    { used: todayOrders,  limit: plan.maxOrdersPerDay   },
+        teamMembers:    { used: teamMembers,  limit: plan.maxTeamMembers    },
       },
-      features,
+      features: {
+        pushNotifications: plan.pushNotifications,
+        onlinePayments: plan.onlinePayments,
+        advancedReports: plan.advancedReports,
+        loyaltyProgram: plan.loyaltyProgram,
+      },
     };
   }
 }

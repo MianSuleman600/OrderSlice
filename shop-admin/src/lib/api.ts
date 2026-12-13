@@ -7,6 +7,7 @@ type RetriableRequestConfig = InternalAxiosRequestConfig & {
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
+  'x-orderslice-admin': '1',
 };
 
 export const adminApi = axios.create({
@@ -22,10 +23,11 @@ const refreshClient = axios.create({
 });
 
 let refreshPromise: Promise<void> | null = null;
+export const ADMIN_REAUTH_REQUIRED = 'admin-reauth-required';
 
 adminApi.interceptors.response.use(
   (response) => response,
-  async (error: AxiosError<{ error?: { message?: string }; message?: string }>) => {
+  async (error: AxiosError<{ error?: { message?: string; code?: string }; code?: string; message?: string }>) => {
     const originalRequest = error.config as RetriableRequestConfig | undefined;
     const status = error.response?.status;
     const requestUrl = originalRequest?.url ?? '';
@@ -39,7 +41,15 @@ adminApi.interceptors.response.use(
       }
     }
 
-    if (!originalRequest || status !== 401 || originalRequest._retry || requestUrl.includes('/auth/refresh')) {
+    const authRequest = requestUrl.startsWith('/auth/');
+    const mayRefresh = !authRequest || ['/auth/me', '/auth/activity', '/auth/change-password', '/auth/set-password', '/auth/mfa/reauthenticate']
+      .includes(requestUrl.split('?')[0]);
+    const code = responseData?.error?.code ?? responseData?.code;
+    if (code === 'ADMIN_MFA_RECENT_REQUIRED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(ADMIN_REAUTH_REQUIRED));
+    }
+    if (!originalRequest || status !== 401 || originalRequest._retry || !mayRefresh
+      || code === 'ADMIN_SIGN_IN_REQUIRED' || code === 'ADMIN_SESSION_EXPIRED' || code === 'ADMIN_MFA_REQUIRED') {
       return Promise.reject(error);
     }
 
@@ -56,8 +66,8 @@ adminApi.interceptors.response.use(
       await refreshPromise;
 
       return adminApi(originalRequest);
-    } catch (refreshError) {
-      return Promise.reject(refreshError);
+    } catch {
+      return Promise.reject(error);
     }
   }
 );
@@ -102,4 +112,8 @@ export function extractApiError(error: unknown): string {
       ?? error.message;
   }
   return error instanceof Error ? error.message : 'Something went wrong';
+}
+
+export function extractApiCode(error: unknown): string | undefined {
+  return axios.isAxiosError(error) ? error.response?.data?.error?.code ?? error.response?.data?.code : undefined;
 }

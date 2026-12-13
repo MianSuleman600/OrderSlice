@@ -2,8 +2,8 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { apiGet, apiPost, apiPut, apiDelete, extractApiError } from '@/lib/api';
-import type { Lead, ConfirmInviteResponse } from '@/types/leads';
+import { apiGet, apiPost, apiPatch, apiDelete, extractApiError } from '@/lib/api';
+import type { Lead, ConfirmInviteResponse, InviteResponse } from '@/types/leads';
 
 export function useLeads(status?: string) {
   return useQuery<{ leads: Lead[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>({
@@ -18,7 +18,7 @@ export function useCreateLead() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name: string; shopName: string; phone: string; email: string }) =>
+    mutationFn: (data: { name: string; shopName: string; phone: string; email: string; planId: string }) =>
       apiPost<Lead>('/leads', data),
     onSuccess: () => {
       toast.success('Lead created successfully');
@@ -35,7 +35,7 @@ export function useUpdateLead() {
 
   return useMutation({
     mutationFn: ({ leadId, data }: { leadId: string; data: Partial<Lead> }) =>
-      apiPut<Lead>(`/leads/${leadId}`, data),
+      apiPatch<Lead>(`/leads/${leadId}`, data),
     onSuccess: () => {
       toast.success('Lead updated successfully');
       queryClient.invalidateQueries({ queryKey: ['leads'] });
@@ -66,7 +66,7 @@ export function useCreateInvite() {
 
   return useMutation({
     mutationFn: (leadId: string) =>
-      apiPost<{ id: string; email: string; expiresAt: string; inviteUrl: string }>(
+      apiPost<InviteResponse>(
         `/leads/${leadId}/invites`,
         { expiresInDays: 1 },
       ),
@@ -85,11 +85,12 @@ export function useResendInviteEmail() {
 
   return useMutation({
     mutationFn: (leadId: string) =>
-      apiPost<{ id: string; email: string; expiresAt: string; inviteUrl: string }>(
+      apiPost<InviteResponse>(
         `/leads/${leadId}/resend-invite`,
       ),
-    onSuccess: () => {
-      toast.success('Invite email resent successfully!');
+    onSuccess: (invite) => {
+      if (invite.emailSent) toast.success('Invitation emailed');
+      else toast('Email was unavailable. Use Copy Link to share the invitation.');
       queryClient.invalidateQueries({ queryKey: ['leads'] });
       queryClient.invalidateQueries({ queryKey: ['invites'] });
     },
@@ -115,9 +116,14 @@ export function useConfirmLeadAndInvite() {
         negotiationNote?: string;
       };
     }) => apiPost<ConfirmInviteResponse>(`/leads/${leadId}/confirm-invite`, data),
-    onSuccess: (result) => {
-      navigator.clipboard.writeText(result.invite.inviteUrl);
-      toast.success('Plan confirmed & invite sent — URL copied to clipboard');
+    onSuccess: async (result) => {
+      if (result.invite.emailSent) toast.success('Plan confirmed and invitation emailed');
+      else toast('Plan confirmed. Email was unavailable. Use Copy Link to share the invitation.');
+      try {
+        await navigator.clipboard.writeText(result.invite.inviteUrl);
+      } catch {
+        // The invitation remains available from the lead and invitation lists.
+      }
       queryClient.invalidateQueries({ queryKey: ['leads'] });
       queryClient.invalidateQueries({ queryKey: ['invites'] });
       return result;

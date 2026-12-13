@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowDownToLine, Landmark, ShoppingCart, WalletCards, RotateCcw, Users, CreditCard } from 'lucide-react';
+import { ArrowDownToLine, Landmark, ShoppingCart, WalletCards, RotateCcw, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import MetricCard from '@/components/admin/MetricCard';
 import PageHeader from '@/components/admin/PageHeader';
@@ -10,6 +10,7 @@ import { LoadingInline } from '@/components/ui/loading';
 import { useAdminFinance } from '@/hooks/useAdminFinance';
 import { formatCurrencyPKR } from '@/lib/formatters';
 import type { SettlementStatus } from '@/hooks/useAdminFinance';
+import HybridFinanceSummary from './HybridFinanceSummary';
 
 const STATUS_STYLES: Record<SettlementStatus, string> = {
   pending: 'bg-secondary/15 text-secondary-foreground border-border',
@@ -25,7 +26,6 @@ export default function FinanceHub() {
   const totalOrders = data?.summary.totalOrders ?? 0;
   const totalPendingPayouts = data?.summary.totalPendingPayouts ?? 0;
   const paidSettlements = data?.summary.paidSettlements ?? 0;
-  const subscriptionRevenue = data?.summary.subscriptionRevenue ?? 0;
   const activeSubscriptions = data?.summary.activeSubscriptions ?? 0;
   const settlementRecords = data?.settlements ?? [];
 
@@ -44,7 +44,7 @@ export default function FinanceHub() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {isLoading ? (
           <>
-            {[1, 2, 3, 4, 5, 6].map((i) => (
+            {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="rounded-2xl border border-border bg-card p-5 animate-pulse">
                 <div className="h-3 w-20 rounded bg-muted mb-3" />
                 <div className="h-7 w-28 rounded bg-muted" />
@@ -55,13 +55,14 @@ export default function FinanceHub() {
           <>
             <MetricCard label="Gross Sales" value={formatCurrencyPKR(totalGrossSales)} helper="Platform sales volume in current cycle" icon={Landmark} />
             <MetricCard label="Total Orders" value={totalOrders.toString()} helper="Delivered orders in the cycle" icon={ShoppingCart} />
-            <MetricCard label="Subscription Revenue" value={formatCurrencyPKR(subscriptionRevenue)} helper="Revenue from active subscriptions" icon={CreditCard} />
-            <MetricCard label="Active Subscribers" value={activeSubscriptions.toString()} helper="Shops with active subscription" icon={Users} />
+            <MetricCard label="Active Subscribers" value={activeSubscriptions.toString()} helper="Active legacy plans and prepaid Hybrid periods" icon={Users} />
             <MetricCard label="Pending Payouts" value={formatCurrencyPKR(totalPendingPayouts)} helper="Still awaiting release or review" icon={WalletCards} />
             <MetricCard label="Settled Shops" value={paidSettlements.toString()} helper="Successfully paid in the cycle" icon={ArrowDownToLine} />
           </>
         )}
       </div>
+
+      {data?.hybridBilling && <HybridFinanceSummary billing={data.hybridBilling} shopId={selectedShop === 'all' ? undefined : selectedShop} />}
 
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="border-b border-border px-5 py-4">

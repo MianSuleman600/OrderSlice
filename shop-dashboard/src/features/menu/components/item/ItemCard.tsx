@@ -8,11 +8,16 @@ import { cn } from '@/lib/utils';
 
 interface ItemCardProps {
   item: MenuItem;
+  categoryHidden: boolean;
+  isUpdating: boolean;
+  onChangeVisibility: (item: MenuItem) => void;
   onEdit: (item: MenuItem) => void;
   onDelete: (item: MenuItem) => void;
 }
 
-export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
+export function ItemCard({ item, categoryHidden, isUpdating, onChangeVisibility, onEdit, onDelete }: ItemCardProps) {
+  const visibleOnMenu = item.isActive && !categoryHidden;
+  const visibilityAction = item.isActive ? 'Hide' : categoryHidden ? 'Enable' : 'Publish';
   const primaryImage =
     (item.image?.src ? item.image : null) ||
     item.imageUrl ||
@@ -55,9 +60,9 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
         <div className="absolute top-4 left-4 right-4 z-20 flex justify-between items-start">
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 px-3 py-1 bg-black/40 backdrop-blur-md border border-white/10 rounded-full">
-              <div className={cn('w-1.5 h-1.5 rounded-full', item.isActive ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-600')} />
+              <div className={cn('w-1.5 h-1.5 rounded-full', visibleOnMenu ? 'bg-emerald-500' : 'bg-zinc-600')} />
               <span className="text-[9px] font-black text-white uppercase tracking-widest">
-                {item.isActive ? 'Active' : 'Hidden'}
+                {visibleOnMenu ? 'Published' : item.isActive ? 'Category hidden' : 'Hidden'}
               </span>
             </div>
             {badge && (
@@ -77,11 +82,10 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
         </div>
 
         <div className="absolute bottom-4 left-5 right-5 z-20 transition-transform duration-500 group-hover:-translate-y-1">
-          <div className="flex items-center gap-2 mb-1">
+          {item.rating != null && item.rating > 0 && <div className="flex items-center gap-2 mb-1">
             <Star className="w-3 h-3 text-primary fill-primary" />
-            <span className="text-[11px] font-black text-white">{item.rating?.toFixed(1) || '5.0'}</span>
-            <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-tighter">({item.orderCount || 0})</span>
-          </div>
+            <span className="text-[11px] font-black text-white">{Number(item.rating).toFixed(1)}</span>
+          </div>}
           <h3 className="text-xl font-black text-white uppercase italic tracking-tighter line-clamp-1 drop-shadow-md">
             {item.name}
           </h3>
@@ -126,6 +130,17 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
 
         <div className="px-5 pb-5 flex items-center gap-2">
           <button
+            type="button"
+            disabled={isUpdating}
+            aria-label={`${visibilityAction} ${item.name}`}
+            onClick={() => onChangeVisibility(item)}
+            className="h-10 rounded-lg bg-zinc-900 px-3 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {visibilityAction}
+          </button>
+          <button
+            type="button"
+            disabled={isUpdating}
             onClick={(e) => {
               e.stopPropagation();
               onEdit(item);
@@ -137,6 +152,9 @@ export function ItemCard({ item, onEdit, onDelete }: ItemCardProps) {
           </button>
 
           <button
+            type="button"
+            disabled={isUpdating}
+            aria-label={`Delete ${item.name}`}
             onClick={(e) => {
               e.stopPropagation();
               onDelete(item);

@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../../config/prisma.js", () => ({
   prisma: {
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
     paymentTransaction:      { findMany: vi.fn(), count: vi.fn() },
     payoutRequest:           { findMany: vi.fn(), count: vi.fn(), create: vi.fn() },
     order:                   { findMany: vi.fn() },
@@ -19,8 +21,7 @@ vi.mock("../../config/prisma.js", () => ({
 
 vi.mock("../../features/payments/payment.repository.js", () => ({
   PaymentRepository: {
-    listTransactions:    vi.fn(),
-    listPayouts:         vi.fn(),
+    getWithdrawableBalance: vi.fn(),
     getPlatformSettings: vi.fn(),
     createPayoutRequest: vi.fn(),
   },
@@ -54,15 +55,8 @@ const WALLET_DATA = {
 };
 
 function setupBalance(available: number) {
-  vi.mocked(PaymentRepository.listTransactions).mockResolvedValue({
-    items: [{ id: "t1", status: "succeeded", amount: available + 500, refundedAmount: 0 }] as any,
-    total: 1,
-  });
-  vi.mocked(PaymentRepository.listPayouts).mockResolvedValue({
-    items: [{ id: "p1", status: "completed", amount: 500 }] as any,
-    total: 1,
-  });
-  vi.mocked(prisma.order.findMany as any).mockResolvedValue([]);
+  vi.mocked(prisma.$transaction).mockImplementation((async operation => operation(prisma)) as typeof prisma.$transaction);
+  vi.mocked(PaymentRepository.getWithdrawableBalance).mockResolvedValue(available);
 }
 
 describe("PaymentService.requestPayout — threshold enforcement", () => {
@@ -150,8 +144,11 @@ describe("PaymentService.requestPayout — payout creation", () => {
 
     const result = await PaymentService.requestPayout(SHOP_ID, { amount: 5000, ...BANK_DATA });
     expect(result.id).toBe("po-new");
+    expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+    expect(prisma.$queryRaw).toHaveBeenCalledBefore(PaymentRepository.getWithdrawableBalance);
+    expect(PaymentRepository.getWithdrawableBalance).toHaveBeenCalledBefore(PaymentRepository.createPayoutRequest);
     expect(vi.mocked(PaymentRepository.createPayoutRequest)).toHaveBeenCalledWith(
-      expect.objectContaining({ shopId: SHOP_ID, amount: 5000, bankName: "HBL" }),
+      expect.objectContaining({ shopId: SHOP_ID, amount: 5000, bankName: "HBL" }), prisma,
     );
   });
 
@@ -163,7 +160,7 @@ describe("PaymentService.requestPayout — payout creation", () => {
     const result = await PaymentService.requestPayout(SHOP_ID, { amount: 2000, ...WALLET_DATA });
     expect(result.id).toBe("po-wallet");
     expect(vi.mocked(PaymentRepository.createPayoutRequest)).toHaveBeenCalledWith(
-      expect.objectContaining({ bankName: "JazzCash", bankAccountNumber: "03001234567" }),
+      expect.objectContaining({ bankName: "JazzCash", bankAccountNumber: "03001234567" }), prisma,
     );
   });
 

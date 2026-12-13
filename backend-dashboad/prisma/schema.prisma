@@ -16,15 +16,29 @@ model User {
   passwordUpdatedAt  DateTime?
   createdAt          DateTime            @default(now())
   role               UserRole            @default(customer)
+  adminAccess        AdminAccess?
   updatedAt          DateTime            @default(now()) @updatedAt
   AdminAlert         AdminAlert[]
   inventoryMovements InventoryMovement[]
   profile            Profile?
   identities         UserIdentity[]
   guestSession       GuestCustomerSession?
+  adminSessions      AdminSession[]
 
   @@index([email])
   @@index([role])
+}
+
+model AdminSession {
+  id           String   @id
+  userId       String
+  expiresAt    DateTime
+  lastActiveAt DateTime
+  verifiedAt   DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model GuestCustomerSession {
@@ -265,6 +279,9 @@ model Shop {
 
   @@index([status])
   @@index([deletedAt])
+  onboardingCheck ShopOnboardingCheck?
+
+  hybridBilling HybridBillingAccount?
 }
 
 /// Shop table management for dine-in tracking.
@@ -696,6 +713,11 @@ model Order {
   paymentTransactions PaymentTransaction[]
   reviews             Review[]
   comments            OrderComment[]
+  statusEvents        OrderStatusEvent[]
+  adminCase           OrderAdminCase?
+  onboardingCheck     ShopOnboardingCheck?
+
+  hybridBilling HybridBillingOrder?
 
   @@unique([customerId, idempotencyKey])
   @@index([deliveryZoneId])
@@ -743,6 +765,8 @@ model OrderItem {
   unitPrice     Decimal  @db.Decimal(12, 2)
   subtotal      Decimal  @db.Decimal(12, 2)
   baseUnitPrice Decimal  @db.Decimal(12, 2)
+  /// Historical commission snapshots remain available in the database.
+  unitCommissionAmount Decimal @default(0) @db.Decimal(12, 2) @ignore
   /// Customer-selected recipe modifiers captured at checkout.
   /// Shape: Array<{ modifierId: string; quantity?: number }>. Null/[] = no modifiers.
   selectedModifiers Json?
@@ -1036,6 +1060,7 @@ model Refund {
   @@index([transactionId])
   @@index([shopId])
   @@index([status])
+  @@index([orderId])
 }
 
 /// Payout requests from shops to their bank accounts
@@ -1232,6 +1257,13 @@ enum SubscriptionStatus {
   cancelled
   expired
   trialing
+}
+
+enum AdminAccess {
+  platform
+  operations
+  finance
+  support
 }
 
 enum UserRole {
@@ -1578,4 +1610,106 @@ model MediaAsset {
   @@index([ownerType, ownerId, status])
   @@index([status, createdAt])
   @@index([status, deletedAt])
+}
+
+
+enum OrderCaseStatus {
+  open
+  in_progress
+  resolved
+}
+
+model OrderStatusEvent {
+  id        BigInt      @id @default(autoincrement())
+  orderId   String
+  status    OrderStatus
+  createdAt DateTime    @default(now())
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, id])
+}
+
+model OrderAdminCase {
+  orderId    String           @id
+  status     OrderCaseStatus  @default(open)
+  assignedTo String?
+  followUpAt DateTime?
+  updatedAt  DateTime         @updatedAt
+  order      Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events     OrderCaseEvent[]
+}
+
+model OrderCaseEvent {
+  id        BigInt         @id @default(autoincrement())
+  orderId   String
+  actorId   String
+  actorName String
+  note      String?
+  changes   Json?
+  createdAt DateTime       @default(now())
+  orderCase OrderAdminCase @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+
+  @@index([orderId, id])
+}
+
+model ShopOnboardingCheck {
+  shopId     String   @id
+  orderId    String   @unique
+  verifiedBy String
+  verifiedAt DateTime @default(now())
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model HybridPricingPolicy {
+  effectiveAt     DateTime @id
+  monthlyFeePaisa Int
+  orderFeePaisa   Int
+  trialMonths     Int
+  createdBy       String?
+  createdAt       DateTime @default(now())
+}
+
+model HybridBillingAccount {
+  shopId       String   @id
+  startedAt    DateTime
+  trialEndsAt  DateTime?
+  stopAt       DateTime?
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  cycles       HybridBillingCycle[]
+  payments     HybridBillingPayment[]
+  orders       HybridBillingOrder[]
+}
+
+model HybridBillingCycle {
+  shopId       String
+  startsAt     DateTime
+  endsAt       DateTime
+  feePaisa     Int
+  account      HybridBillingAccount @relation(fields: [shopId], references: [shopId], onDelete: Restrict)
+
+  @@id([shopId, startsAt])
+}
+
+model HybridBillingPayment {
+  shopId       String
+  reference    String
+  amountPaisa  Int
+  recordedBy   String
+  recordedAt   DateTime @default(now())
+  account      HybridBillingAccount @relation(fields: [shopId], references: [shopId], onDelete: Restrict)
+
+  @@id([shopId, reference])
+}
+
+model HybridBillingOrder {
+  orderId             String @id
+  shopId              String
+  feePaisa            Int
+  cashRefundReference String?
+  cashRefundedAt      DateTime?
+  order               Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  account             HybridBillingAccount @relation(fields: [shopId], references: [shopId], onDelete: Restrict)
+
+  @@index([shopId])
 }

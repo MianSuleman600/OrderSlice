@@ -1,8 +1,12 @@
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { LeadStatus } from "../../../generated/prisma/enums.js";
 import { LeadRepository } from "./lead.repository.js";
+import { notifyOperations } from "../shared/operations-email.js";
 import { AppError } from "../../utils/AppError.js";
 import { buildInviteUrl } from "../shared/admin.utils.js";
+import { planBillingIntervals } from "../../services/subscription-period.js";
+import { HYBRID_PLAN_ID } from "../../features/billing/billing.terms.js";
+import { PlanService } from "../../services/plan.service.js";
 import { createInvite } from "../invite/invites.service.js";
 import type { CreateLeadDTO, UpdateLeadDTO, ConfirmLeadDTO } from "./lead.schema.js";
 
@@ -41,10 +45,13 @@ const mapLead = (lead: {
 };
 
 export async function createLead(data: CreateLeadDTO) {
-  const existing = await LeadRepository.findByEmail(data.email);
+  const email = data.email.trim().toLowerCase();
+  const existing = await LeadRepository.findByEmail(email);
   if (existing) throw new AppError("A lead with this email already exists", 409);
 
-  const lead = await LeadRepository.create(data as any);
+  if (!await PlanService.getById(data.planId)) throw new AppError("Plan not found", 400);
+  const lead = await LeadRepository.create({ ...data, email });
+  void notifyOperations("New shop lead", `${lead.shopName} submitted an application. Review it in the Admin Dashboard.`);
   return mapLead(lead);
 }
 
@@ -85,25 +92,17 @@ export async function getLeadById(leadId: string) {
 }
 
 export async function confirmAndInvite(leadId: string, data: ConfirmLeadDTO) {
-  const lead = await LeadRepository.findByIdSimple(leadId);
-  if (!lead) throw new AppError("Lead not found", 404);
-  if (lead.status === "converted") throw new AppError("This lead has already registered", 400);
-  if (lead.status === "rejected") throw new AppError("This lead has been rejected", 400);
+  const plan = await PlanService.getById(data.finalPlanId);
+  if (!plan) throw new AppError("Plan not found", 400);
+  if (data.finalPlanId === HYBRID_PLAN_ID && data.finalAmount !== plan.pricing.monthly) {
+    throw new AppError("Hybrid pricing has changed or the entered fee differs. Refresh the plan before sending the invite.", 409);
+  }
+  if (!planBillingIntervals(plan.pricing).includes(data.billingInterval)) {
+    throw new AppError("This plan is not offered for the selected billing interval", 400);
+  }
 
-  const updated = await LeadRepository.update(leadId, {
-    finalPlanId: data.finalPlanId,
-    finalAmount: data.finalAmount,
-    billingInterval: data.billingInterval,
-    negotiationNote: data.negotiationNote ?? null,
-    status: "invited",
-  } as any);
-
-  const invite = await createInvite(leadId, { expiresInDays: data.expiresInDays });
-
-  return {
-    lead: mapLead(updated),
-    invite,
-  };
+  const { lead, invite } = await createInvite(leadId, { expiresInDays: data.expiresInDays }, data);
+  return { lead: { ...mapLead(lead), inviteUrl: invite.inviteUrl }, invite };
 }
 
 export async function updateLead(leadId: string, data: UpdateLeadDTO) {

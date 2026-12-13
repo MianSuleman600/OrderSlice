@@ -88,9 +88,17 @@ export const useMenuItems = (categoryId?: string) => {
 
   // ─── UPDATE (Optimistic) ──────────────────────────────────────────────────
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<MenuItemFormData> }) =>
-      itemService.updateMenuItem(id, data),
-    onMutate: async ({ id, data }) => {
+    mutationFn: async (update:
+      | { id: string; data: Partial<MenuItemFormData>; visibilityOnly?: false }
+      | { id: string; data: { isActive: boolean }; visibilityOnly: true }
+    ) => {
+      if (update.visibilityOnly) {
+        await itemService.setMenuItemVisibility(update.id, update.data.isActive);
+      } else {
+        await itemService.updateMenuItem(update.id, update.data);
+      }
+    },
+    onMutate: async ({ id, data }: { id: string; data: Partial<MenuItemFormData> }) => {
       await queryClient.cancelQueries({ queryKey: itemsKey });
       const previousItems = queryClient.getQueryData<MenuItem[]>(itemsKey);
 

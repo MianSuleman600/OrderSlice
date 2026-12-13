@@ -3,35 +3,31 @@ import { toNumber } from "../shared/admin.utils.js";
 import type { AdminOrdersQueryDTO } from "./orders.schema.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 
-type AdminOrderStatus = "new" | "preparing" | "out-for-delivery" | "delayed" | "completed" | "cancelled" | "rejected";
+const orderFilters = (cutoff: Date) => ({
+  new: { status: "new", createdAt: { gte: cutoff } },
+  preparing: { status: { in: ["accepted", "preparing"] }, createdAt: { gte: cutoff } },
+  "out-for-delivery": { status: { in: ["ready", "dispatched"] } },
+  delayed: { status: { in: ["new", "accepted", "preparing"] }, createdAt: { lt: cutoff } },
+  completed: { status: "delivered" },
+  cancelled: { status: "cancelled" },
+  rejected: { status: "rejected" },
+} satisfies Record<Exclude<AdminOrdersQueryDTO["status"], "all">, Prisma.OrderWhereInput>);
 
-const mapOrderStatus = (status: string, createdAt: Date): AdminOrderStatus => {
-  if (status === "rejected")  return "rejected";
-  if (status === "cancelled") return "cancelled";
+function mapOrderStatus(status: string, createdAt: Date, cutoff: Date): Exclude<AdminOrdersQueryDTO["status"], "all"> {
+  if (status === "rejected" || status === "cancelled") return status;
   if (status === "delivered") return "completed";
   if (status === "dispatched" || status === "ready") return "out-for-delivery";
-  if (Date.now() - createdAt.getTime() > 90 * 60 * 1000 && status !== "delivered") return "delayed";
-  if (status === "new") return "new";
-  return "preparing";
-};
+  if (createdAt < cutoff) return "delayed";
+  return status === "new" ? "new" : "preparing";
+}
 
 class AdminOrdersService {
   async listOrders(query: AdminOrdersQueryDTO) {
     const search = query.search?.toLowerCase();
     const where: Prisma.OrderWhereInput = { deletedAt: null };
 
-    if (query.status !== "all") {
-      const statusMap: Record<string, string[]> = {
-        "new":              ["new"],
-        "preparing":        ["accepted", "preparing"],
-        "out-for-delivery": ["ready", "dispatched"],
-        "delayed":          ["new", "accepted", "preparing"],
-        "completed":        ["delivered"],
-        "cancelled":        ["cancelled"],
-        "rejected":         ["rejected"],
-      };
-      where.status = { in: (statusMap[query.status] ?? [query.status]) as any };
-    }
+    const cutoff = new Date(Date.now() - 90 * 60 * 1000);
+    const filters = orderFilters(cutoff);
 
     if (query.shopId) {
       where.shopId = query.shopId;
@@ -40,7 +36,11 @@ class AdminOrdersService {
     if (query.dateFrom || query.dateTo) {
       where.createdAt = {};
       if (query.dateFrom) where.createdAt.gte = new Date(query.dateFrom);
-      if (query.dateTo) where.createdAt.lte = new Date(query.dateTo);
+      if (query.dateTo) {
+        const end = new Date(query.dateTo);
+        if (query.dateTo.length === 10) where.createdAt.lt = new Date(end.getTime() + 86_400_000);
+        else where.createdAt.lte = end;
+      }
     }
 
     if (search) {
@@ -57,16 +57,19 @@ class AdminOrdersService {
     else orderBy.status = query.sortOrder;
 
     const skip = (query.page - 1) * query.limit;
-    const { orders, total } = await AdminOrdersRepository.findManyPaginated({
-      skip, take: query.limit, where, orderBy,
-    });
+    const visibleFilter = query.status === "all" ? where : { AND: [where, filters[query.status]] };
+    const [{ orders, total }, statusCounts, completedGmv] = await Promise.all([
+      AdminOrdersRepository.findManyPaginated({ skip, take: query.limit, where: visibleFilter, orderBy }),
+      AdminOrdersRepository.countByStatus(where, filters),
+      AdminOrdersRepository.sumCompleted(where),
+    ]);
 
     const mapped = orders.map((order) => ({
       id: order.id,
       shopName: order.shop.profile?.shopName ?? "Unnamed shop",
       customer: order.customer?.profile?.fullName ?? "Guest customer",
       city: order.address?.city ?? order.shop.profile?.city ?? "N/A",
-      status: mapOrderStatus(order.status, order.createdAt),
+      status: mapOrderStatus(order.status, order.createdAt, cutoff),
       total: toNumber(order.totalAmount),
       placedAt: order.createdAt.toISOString(),
       items: order.items.map((item) => ({
@@ -75,8 +78,6 @@ class AdminOrdersService {
         unitPrice: toNumber(item.unitPrice),
       })),
     }));
-
-    const statusCounts = await AdminOrdersRepository.countByStatus();
 
     return {
       orders: mapped,
@@ -87,6 +88,7 @@ class AdminOrdersService {
         totalPages: Math.ceil(total / query.limit),
       },
       statusCounts,
+      completedGmv: toNumber(completedGmv),
     };
   }
 }

@@ -3,13 +3,13 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import toast from 'react-hot-toast';
 import { LoginFormData, loginSchema } from '@/features/auth/schemas/authSchemas';
 import { useAdminLogin } from '@/hooks/useAdminAuth';
 import { extractApiError } from '@/lib/api';
 import { AuthField } from './ui/AuthField';
 import { AuthForm } from './ui/AuthForm';
 import ForgotPasswordForm from './ForgotPasswordForm';
+import AdminMfaForm from './AdminMfaForm';
 
 function FooterMuted({ children }: { children: React.ReactNode }) {
   return (
@@ -31,24 +31,31 @@ function FooterMuted({ children }: { children: React.ReactNode }) {
 export default function LoginForm() {
   const loginMutation = useAdminLogin();
   const [showForgot, setShowForgot] = useState(false);
+  const [error, setError] = useState('');
 
   const {
     register,
     handleSubmit,
+    resetField,
     formState: { errors },
   } = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) });
 
   const onSubmit = handleSubmit(async (data) => {
+    setError('');
     try {
       await loginMutation.mutateAsync({
         email: data.identifier,
         password: data.password,
       });
-      toast.success('Signed in as admin');
+      resetField('password');
     } catch (error: unknown) {
-      toast.error(extractApiError(error));
+      setError(extractApiError(error));
     }
   });
+
+  if (loginMutation.data) {
+    return <AdminMfaForm mfa={loginMutation.data} onBack={() => loginMutation.reset()} />;
+  }
 
   if (showForgot) {
     return <ForgotPasswordForm onBack={() => setShowForgot(false)} />;
@@ -91,6 +98,7 @@ export default function LoginForm() {
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <AuthField
           id="identifier"
           label="Email Address"

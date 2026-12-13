@@ -232,7 +232,7 @@ export default function ShopCard({ shop }: { shop: ShopCardData }) {
           <div className="mt-2.5 flex items-center gap-6 text-[14px] text-[#181C2E] dark:text-foreground">
             <span className="inline-flex items-center gap-1.5 font-bold">
               <UiIcon name="star" filled className="h-[18px] w-[18px] text-[#FF7622]" />
-              <span>{profile.avgRating > 0 ? profile.avgRating.toFixed(1) : 'New'}</span>
+              <span>{profile.totalReviews > 0 && Number(profile.avgRating) > 0 ? Number(profile.avgRating).toFixed(1) : 'No ratings yet'}</span>
             </span>
 
             {deliveryLabel && <span className="inline-flex items-center gap-1.5 font-normal">

@@ -3,6 +3,7 @@
 // Business logic layer — delegates DB access to the repository.
 
 import { z } from "zod";
+import { canAcceptHybridOrders } from "../../features/billing/billing.service.js";
 import { CartRepository } from "./cart.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { isShopOpenNow } from "../../utils/time.utils.js";
@@ -46,6 +47,9 @@ class CustomerCartService {
     }
     if (!settings?.allowPreOrders && !isShopOpenNow(settings?.openingMinutes, settings?.closingMinutes, settings?.timezone)) {
       throw new AppError("This restaurant is currently closed.", 409, "SHOP_CLOSED");
+    }
+    if (!await canAcceptHybridOrders(shopId)) {
+      throw new AppError("This restaurant is not accepting online orders right now", 409, "SHOP_BILLING_INACTIVE");
     }
     return shop;
   }

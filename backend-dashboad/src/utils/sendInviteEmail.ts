@@ -1,5 +1,5 @@
-import nodemailer from "nodemailer";
 import { env } from "../config/env.js";
+import { createMailTransport } from "./mailTransport.js";
 
 interface SendInviteEmailInput {
   to: string;
@@ -9,24 +9,11 @@ interface SendInviteEmailInput {
   expiresAt: Date;
 }
 
-function createTransporter() {
-  if (!env.smtp.isConfigured) {
-    return null;
-  }
-
-  return nodemailer.createTransport({
-    host:   env.smtp.host,
-    port:   env.smtp.port,
-    secure: env.smtp.port === 465,
-    auth: { user: env.smtp.user!, pass: env.smtp.pass! },
-  });
-}
-
-export async function sendInviteEmail(input: SendInviteEmailInput): Promise<void> {
-  const transporter = createTransporter();
+export async function sendInviteEmail(input: SendInviteEmailInput): Promise<boolean> {
+  const transporter = createMailTransport();
   if (!transporter) {
     console.warn("SMTP is not configured; invite email was skipped.");
-    return;
+    return false;
   }
 
   await transporter.sendMail({
@@ -41,4 +28,5 @@ export async function sendInviteEmail(input: SendInviteEmailInput): Promise<void
       `This link expires on ${input.expiresAt.toISOString()}.`,
     ].join("\n"),
   });
+  return true;
 }

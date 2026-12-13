@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdminSession } from '@/hooks/useAdminAuth';
 import { useState, useEffect, useCallback } from 'react';
 import {
   RotateCcw, Check, X, Clock3, Loader2, TriangleAlert, AlertCircle,
@@ -485,6 +486,8 @@ const PAYOUT_FILTERS = ['pending', 'completed', 'cancelled', 'all'];
 
 export default function AdminPaymentsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('payouts');
+  const { data: admin } = useAdminSession();
+  const canConfigureGateways = (admin?.adminAccess ?? 'platform') === 'platform';
 
   // ── Transactions state ──────────────────────────────────────────────────────
   const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
@@ -559,7 +562,7 @@ export default function AdminPaymentsPage() {
           { key: 'payouts', label: 'Payouts' },
           { key: 'transactions', label: 'Transactions' },
           { key: 'settings', label: 'Gateway Settings' },
-        ] as { key: Tab; label: string }[]).map(({ key, label }) => (
+        ] as { key: Tab; label: string }[]).filter(tab => tab.key !== 'settings' || canConfigureGateways).map(({ key, label }) => (
           <button key={key} onClick={() => setActiveTab(key)}
             className={`relative px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${
               activeTab === key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -756,7 +759,7 @@ export default function AdminPaymentsPage() {
       )}
 
       {/* ─── PLATFORM SETTINGS TAB ─── */}
-      {activeTab === 'settings' && <PlatformSettingsTab />}
+      {canConfigureGateways && activeTab === 'settings' && <PlatformSettingsTab />}
 
       {/* Dialogs */}
       {approveTarget && (

@@ -34,6 +34,7 @@ import {
 import { apiGet, apiPatch, apiPut, apiPost, apiDelete } from '@/lib/api';
 import { formatCurrencyPKR } from '@/lib/formatters';
 import toast from 'react-hot-toast';
+import ShopBillingPanel from '@/features/billing/components/ShopBillingPanel';
 
 type ShopSub = {
   id: string;
@@ -86,6 +87,7 @@ const STATUS_META: Record<string, { label: string; icon: typeof CheckCircle; var
 
 export default function SubscriptionsPage() {
   const queryClient = useQueryClient();
+  const [billingShop, setBillingShop] = useState<ShopSub | null>(null);
   const [selectedShop, setSelectedShop] = useState<ShopSub | null>(null);
   const [action, setAction] = useState<'limits' | 'grace' | 'cancel' | null>(null);
   const [pendingPlanChange, setPendingPlanChange] = useState<{ sub: ShopSub; newPlanId: string } | null>(null);
@@ -168,6 +170,15 @@ export default function SubscriptionsPage() {
 
   return (
     <div className="space-y-6">
+      <Dialog open={Boolean(billingShop)} onOpenChange={open => { if (!open) setBillingShop(null); }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{billingShop?.shop?.profile?.shopName ?? 'Shop subscription'}</DialogTitle>
+            <DialogDescription>Manage online ordering charges and payments for this shop.</DialogDescription>
+          </DialogHeader>
+          {billingShop && <ShopBillingPanel key={billingShop.shopId} shopId={billingShop.shopId} />}
+        </DialogContent>
+      </Dialog>
       {/* Page header */}
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Subscriptions</h1>
@@ -223,6 +234,7 @@ export default function SubscriptionsPage() {
               <TableBody>
                 {subscriptions.map((sub) => {
                   const currentPlanId = sub.planId;
+                  const isHybrid = currentPlanId === 'hybrid';
                   const meta = STATUS_META[sub.status] ?? { label: sub.status, icon: XCircle, variant: 'outline' as const };
                   const StatusIcon = meta.icon;
 
@@ -242,9 +254,9 @@ export default function SubscriptionsPage() {
 
                       {/* Status badge */}
                       <TableCell>
-                        <Badge variant={meta.variant} className="gap-1">
+                        <Badge variant={isHybrid ? 'outline' : meta.variant} className="gap-1">
                           <StatusIcon className="h-3 w-3" />
-                          {meta.label}
+                          {isHybrid ? 'See billing' : meta.label}
                         </Badge>
                       </TableCell>
 
@@ -255,7 +267,7 @@ export default function SubscriptionsPage() {
 
                       {/* Plan changer */}
                       <TableCell>
-                        {plans && plans.length > 0 && (
+                        {!isHybrid && plans && plans.length > 0 && (
                           <Select
                             value={currentPlanId}
                             onValueChange={(v) => handlePlanChange(sub.id, v)}
@@ -265,7 +277,7 @@ export default function SubscriptionsPage() {
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {plans.map((p) => (
+                              {plans.filter(p => p.id !== 'hybrid').map((p) => (
                                 <SelectItem key={p.id} value={p.id}>
                                   {p.name}
                                   {p.monthlyPrice > 0 && ` (${formatCurrencyPKR(p.monthlyPrice)}/mo)`}
@@ -280,6 +292,7 @@ export default function SubscriptionsPage() {
                       {/* Action buttons */}
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
+                          <Button variant="ghost" size="sm" onClick={() => setBillingShop(sub)}>Billing</Button>
                           <Button
                             variant="ghost"
                             size="sm"
@@ -288,15 +301,15 @@ export default function SubscriptionsPage() {
                           >
                             <Save className="h-3.5 w-3.5 mr-1" /> Limits
                           </Button>
-                          <Button
+                          {!isHybrid && <Button
                             variant="ghost"
                             size="sm"
                             title="Give the shop extra days before their plan expires"
                             onClick={() => { setSelectedShop(sub); setAction('grace'); setGraceDays(7); }}
                           >
                             <Clock className="h-3.5 w-3.5 mr-1" /> Extend
-                          </Button>
-                          {sub.status !== 'cancelled' && (
+                          </Button>}
+                          {!isHybrid && sub.status !== 'cancelled' && (
                             <Button
                               variant="ghost"
                               size="sm"

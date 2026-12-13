@@ -8,6 +8,7 @@ type AdminOrdersResponse = {
   orders: AdminOrder[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
   statusCounts: Record<string, number>;
+  completedGmv: number;
 };
 
 export function useAdminOrders(params?: {

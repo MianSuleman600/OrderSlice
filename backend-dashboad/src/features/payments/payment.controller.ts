@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { z } from "zod";
 import { prisma } from "../../config/prisma.js";
 import paymentService from "./payment.service.js";
 import { PaymentRepository } from "./payment.repository.js";
@@ -71,53 +72,64 @@ export async function refundPayment(req: Request, res: Response) {
   res.status(200).json({ success: true, data: result });
 }
 
-/** Admin: update refund status after manual processing via gateway portal. */
+const refundUpdateSchema = z.object({
+  status: z.enum(["processing", "succeeded", "failed"]),
+  gatewayRefId: z.string().trim().min(1).max(200).optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+/** Record the result of manual processing in the payment provider's portal. */
 export async function updateRefundStatus(req: Request, res: Response) {
-  const refundId = req.params.refundId as string;
-  const { status, gatewayRefId, notes } = req.body as {
-    status: "processing" | "succeeded" | "failed";
-    gatewayRefId?: string;
-    notes?: string;
-  };
-
-  const VALID_STATUSES = ["processing", "succeeded", "failed"];
-  if (!VALID_STATUSES.includes(status)) {
-    throw new AppError(`status must be one of: ${VALID_STATUSES.join(", ")}`, 400, "INVALID_STATUS");
-  }
-
+  const refundId = z.uuid().parse(req.params.refundId);
+  const { status, gatewayRefId, notes } = refundUpdateSchema.parse(req.body);
   const refund = await prisma.refund.findUnique({ where: { id: refundId } });
   if (!refund) throw new AppError("Refund not found", 404);
+  if (refund.status === status) return res.status(200).json({ success: true, data: refund });
+  if (refund.status === "succeeded" || refund.status === "failed") {
+    throw new AppError("This refund already has a final outcome", 409, "REFUND_FINALIZED");
+  }
 
-  const updated = await prisma.refund.update({
-    where: { id: refundId },
+  const updated = await prisma.refund.updateMany({
+    where: { id: refundId, status: refund.status },
     data: {
       status,
-      gatewayRefId: gatewayRefId ?? refund.gatewayRefId ?? undefined,
-      notes:        notes ?? refund.notes ?? undefined,
-      processedAt:  status === "succeeded" || status === "failed" ? new Date() : refund.processedAt,
+      ...(gatewayRefId !== undefined && { gatewayRefId }),
+      ...(notes !== undefined && { notes }),
+      ...(status !== "processing" && { processedAt: new Date() }),
     },
   });
-
-  res.status(200).json({ success: true, data: updated });
+  if (!updated.count) throw new AppError("The refund changed. Refresh and try again.", 409);
+  auditLog("admin.refund.status_changed", {
+    userId: req.user?.id,
+    shopId: refund.shopId,
+    ...requestContext(req),
+    metadata: { refundId, from: refund.status, to: status },
+  });
+  return res.status(200).json({ success: true, data: await prisma.refund.findUnique({ where: { id: refundId } }) });
 }
 
-/** Admin: list all refunds (optionally filtered by shop or status). */
+const refundQuerySchema = z.object({
+  shopId: z.uuid().optional(),
+  status: z.enum(["requested", "processing", "succeeded", "failed"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 export async function listRefunds(req: Request, res: Response) {
-  const { shopId, status, limit = "50", offset = "0" } = req.query as Record<string, string>;
-  const take = Math.min(Number(limit) || 50, 100);
-  const skip = Number(offset) || 0;
+  const { shopId, status, limit, offset } = refundQuerySchema.parse(req.query);
+  const where = { ...(shopId && { shopId }), ...(status && { status }) };
+  const [refunds, total] = await Promise.all([
+    prisma.refund.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      take: limit,
+      skip: offset,
+      include: { shop: { select: { profile: { select: { shopName: true } } } } },
+    }),
+    prisma.refund.count({ where }),
+  ]);
 
-  const refunds = await prisma.refund.findMany({
-    where: {
-      ...(shopId ? { shopId } : {}),
-      ...(status  ? { status: status as any } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    take,
-    skip,
-  });
-
-  res.status(200).json({ success: true, data: refunds });
+  res.status(200).json({ success: true, data: refunds, meta: { total, limit, offset } });
 }
 
 export async function getTransaction(req: Request, res: Response) {

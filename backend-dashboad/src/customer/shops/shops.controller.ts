@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import customerShopService from "./shops.service.js";
-import { listShopsQuerySchema, shopSlugParamsSchema, shopIdParamsSchema } from "./shops.schema.js";
+import { listShopsQuerySchema, searchDishesQuerySchema, shopSlugParamsSchema, shopIdParamsSchema } from "./shops.schema.js";
 import { checkShopGatewayAvailability } from "../../features/payments/gateway.adapter.js";
 import type { PaymentGatewayProvider } from "../../../generated/prisma/client.js";
 
@@ -15,6 +15,12 @@ export async function listShops(req: Request, res: Response) {
     success: true,
     data: { shops, count: shops.length, pagination },
   });
+}
+
+export async function searchDishes(req: Request, res: Response) {
+  const query = searchDishesQuerySchema.parse(req.query);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ success: true, data: await customerShopService.searchDishes(query) });
 }
 
 export async function getShopBySlug(req: Request, res: Response) {

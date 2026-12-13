@@ -19,19 +19,25 @@ export const AdminOrdersRepository = {
           address:  { select: { city: true } },
           items:    { select: { quantity: true, name: true, unitPrice: true } },
         },
-        orderBy: params.orderBy,
+        orderBy: [params.orderBy, { id: "asc" }],
       }),
       prisma.order.count({ where: params.where }),
     ]);
     return { orders, total };
   },
 
-  async countByStatus() {
-    const counts = await prisma.order.groupBy({
-      by: ["status"],
-      where: { deletedAt: null },
-      _count: true,
+  async countByStatus(where: Prisma.OrderWhereInput, filters: Record<string, Prisma.OrderWhereInput>) {
+    const counts = await Promise.all(Object.entries(filters).map(async ([status, filter]) => [
+      status, await prisma.order.count({ where: { AND: [where, filter] } }),
+    ] as const));
+    return Object.fromEntries(counts);
+  },
+
+  async sumCompleted(where: Prisma.OrderWhereInput) {
+    const result = await prisma.order.aggregate({
+      where: { AND: [where, { status: "delivered" }] },
+      _sum: { totalAmount: true },
     });
-    return Object.fromEntries(counts.map((c) => [c.status, c._count]));
+    return result._sum.totalAmount;
   },
 };

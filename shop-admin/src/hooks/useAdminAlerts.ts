@@ -19,6 +19,7 @@ export function useAcknowledgeAdminAlert() {
     onSuccess: () => {
       toast.success('Alert acknowledged');
       queryClient.invalidateQueries({ queryKey: ['overview'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-alerts'] });
     },
     onError: (error) => {
       toast.error(extractApiError(error));
@@ -36,6 +37,7 @@ export function useResolveAdminAlert() {
     onSuccess: () => {
       toast.success('Alert resolved');
       queryClient.invalidateQueries({ queryKey: ['overview'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-alerts'] });
     },
     onError: (error) => {
       toast.error(extractApiError(error));

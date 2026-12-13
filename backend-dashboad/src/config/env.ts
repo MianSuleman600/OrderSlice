@@ -59,10 +59,6 @@ const envSchema = z.object({
   REDIS_PORT:     z.coerce.number().default(6379),
   REDIS_PASSWORD: z.string().optional(),
 
-  // ── Admin defaults ────────────────────────────────────────────────────────
-  ADMIN_EMAIL_NOTIFICATIONS:  z.string().optional(),
-  ADMIN_AUTO_APPROVE_SHOPS:   z.string().optional(),
-
   // ── Payment Gateways ────────────────────────────────────────────────────
   JAZZCASH_MERCHANT_ID:      z.string().optional(),
   JAZZCASH_SECRET_KEY:       z.string().optional(),
@@ -185,11 +181,6 @@ export const env = {
     port:     v.REDIS_PORT,
     password: v.REDIS_PASSWORD,
     isConfigured: !!(v.REDIS_URL?.trim() || v.REDIS_HOST?.trim()),
-  },
-
-  admin: {
-    emailNotifications: v.ADMIN_EMAIL_NOTIFICATIONS,
-    autoApproveShops:   v.ADMIN_AUTO_APPROVE_SHOPS,
   },
 
   // Public base URL of this backend (used to build gateway return URLs).

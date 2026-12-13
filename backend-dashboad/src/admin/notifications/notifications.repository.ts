@@ -7,7 +7,7 @@ import { prisma } from "../../config/prisma.js";
 export const AdminNotificationsRepository = {
   async markAsRead(notificationId: string) {
     return prisma.notification.update({
-      where: { id: notificationId },
+      where: { id: notificationId, customerId: null },
       data:  { readAt: new Date() },
     });
   },
@@ -21,7 +21,7 @@ export const AdminNotificationsRepository = {
 
   async findMany(opts: { unreadOnly: boolean; limit: number }) {
     return prisma.notification.findMany({
-      ...(opts.unreadOnly ? { where: { readAt: null } } : {}),
+      where: { customerId: null, ...(opts.unreadOnly && { readAt: null }) },
       select: {
         id: true,
         title: true,

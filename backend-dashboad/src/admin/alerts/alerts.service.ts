@@ -49,7 +49,7 @@ function resolveAlertHref(alert: {
   shopName: string;
 }) {
   if (alert.type === "stuck_order" && alert.sourceRefId) {
-    return `/orders?search=${encodeURIComponent(alert.sourceRefId)}`;
+    return `/orders/${encodeURIComponent(alert.sourceRefId)}`;
   }
 
   return `/shops?search=${encodeURIComponent(alert.shopName)}`;

@@ -9,7 +9,7 @@ const featureOverride = z.boolean().optional();
 
 export const createSubscriptionSchema = z.object({
   tier: z.string().min(1, "Plan tier is required").max(50),
-  billingInterval: z.enum(["monthly", "yearly"]).default("monthly"),
+  billingInterval: z.enum(["monthly", "yearly", "lifetime"]).optional(),
 });
 
 export const assignPlanSchema = z.object({
