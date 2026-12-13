@@ -186,13 +186,12 @@ export function setupExpress(app: Express): void {
 
     const p = req.path;
 
-    // Public menu/shop browsing — safe to cache for 30 s (stale-while-revalidate
-    // lets the CDN serve stale content while it refreshes in the background)
+    // Public browsing can serve stale content during background revalidation.
+    // Pricing must reflect the currently effective rates on every request.
     if (
       p.startsWith("/api/v1/customer/shops") ||
       p.startsWith("/api/v1/customer/menu/") ||
-      p.startsWith("/api/v1/reviews/") ||
-      p.startsWith("/api/v1/admin/plans/tiers")
+      p.startsWith("/api/v1/reviews/")
     ) {
       res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
       return next();
