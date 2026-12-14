@@ -117,10 +117,14 @@ export type HybridBillingTotals = {
 
 export type HybridStatementEntry = {
   reference: string;
-  type: 'monthly_charge' | 'order_charge' | 'payment';
+  type: 'monthly_charge' | 'order_charge' | 'payment' | 'payment_correction';
   at: string;
   amountPaisa: number;
   creditPaisa: number;
+  correctionId: string | null;
+  previousAmountPaisa: number | null;
+  correctedAmountPaisa: number | null;
+  reason: string | null;
 };
 
 export type FinanceHubData = {

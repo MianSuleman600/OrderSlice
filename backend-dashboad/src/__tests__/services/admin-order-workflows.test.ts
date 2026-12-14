@@ -63,7 +63,7 @@ describe("admin order and onboarding workflows", () => {
     tx.order.findFirst.mockResolvedValue(null);
     await request(app).put(`/shops/${shopId}/onboarding/test-order`).send({ orderId }).expect(422);
     expect(tx.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      shopId, id: orderId, status: "delivered", deletedAt: null,
+      shopId, id: orderId, status: "delivered", deletedAt: null, customerCheckout: true,
     }) }));
     expect(tx.shopOnboardingCheck.upsert).not.toHaveBeenCalled();
   });

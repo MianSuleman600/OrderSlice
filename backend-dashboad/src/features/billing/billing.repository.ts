@@ -48,10 +48,19 @@ export async function getUsage(db: Db, shopId: string, period: BillingWindow) {
 }
 
 export async function getBillingTotals(db: Db, shopId: string, period: BillingWindow) {
-  const [cycles, payments, usage] = await Promise.all([
+  const [cycles, payments, correctionPaisa, usage] = await Promise.all([
     db.hybridBillingCycle.aggregate({ where: { shopId }, _sum: { feePaisa: true } }),
     db.hybridBillingPayment.aggregate({ where: { shopId }, _sum: { amountPaisa: true } }),
+    getPaymentCorrectionPaisa(db, shopId),
     getUsage(db, shopId, period),
   ]);
-  return { subscription: cycles._sum.feePaisa ?? 0, paid: payments._sum.amountPaisa ?? 0, usage };
+  return { subscription: cycles._sum.feePaisa ?? 0, paid: (payments._sum.amountPaisa ?? 0) + correctionPaisa, usage };
+}
+
+export async function getPaymentCorrectionPaisa(db: Db, shopId: string, paymentReference?: string) {
+  const { _sum } = await db.hybridBillingPaymentCorrection.aggregate({
+    where: { shopId, ...(paymentReference !== undefined && { paymentReference }) },
+    _sum: { previousAmountPaisa: true, correctedAmountPaisa: true },
+  });
+  return (_sum.correctedAmountPaisa ?? 0) - (_sum.previousAmountPaisa ?? 0);
 }

@@ -1,20 +1,42 @@
 import { Router } from "express";
+import { buildPaymentReceipt } from "./billing-receipt.service.js";
 import { z } from "zod";
 import { auditLog, requestContext } from "../../core/auth/auth.audit.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { enableHybridBilling, getHybridBilling, recordHybridCashRefund, recordHybridPayment, resumeHybridBilling, startHybridTrial, stopHybridBilling } from "./billing.service.js";
 import { cancelScheduledHybridPricing, getHybridPricingSchedule, publishHybridPricing } from "./hybrid-pricing.service.js";
 import { buildHybridStatementCsv, getHybridStatement } from "./billing-finance.service.js";
+import { listHybridRenewals, renewalFilters } from "./billing-renewals.service.js";
+import { correctHybridPayment, getHybridPaymentForCorrection } from "./billing-payment-correction.service.js";
 
 export const adminHybridBillingRouter = Router();
 export const ownerHybridBillingRouter = Router();
 const reference = z.string().trim().min(1).max(100).transform(value => value.toLowerCase());
+const correctionAmount = z.number().int().min(0).max(100_000_000);
+const correctionInput = z.object({
+  requestId: z.uuid().transform(value => value.toLowerCase()),
+  reference,
+  expectedAmountPaisa: correctionAmount,
+  correctedAmountPaisa: correctionAmount,
+  reason: z.string().trim().min(1).max(500),
+});
 const pricingInput = z.object({
   monthlyFeePaisa: z.number().int().positive().max(100_000_000),
   orderFeePaisa: z.number().int().nonnegative().max(100_000_000),
   trialMonths: z.number().int().min(0).max(3),
   effectiveAt: z.iso.datetime().transform(value => new Date(value)).optional(),
 });
+
+const renewalQuery = z.object({
+  filter: z.enum(renewalFilters).default("all"),
+  search: z.string().trim().max(100).default(""),
+  page: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+adminHybridBillingRouter.get("/subscriptions/hybrid-renewals", asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await listHybridRenewals(renewalQuery.parse(req.query)) });
+}));
 
 adminHybridBillingRouter.get("/hybrid-pricing", asyncHandler(async (_req, res) => {
   res.json({ success: true, data: await getHybridPricingSchedule() });
@@ -39,7 +61,19 @@ adminHybridBillingRouter.get("/hybrid-billing/:shopId", asyncHandler(async (req,
 }));
 
 adminHybridBillingRouter.get("/hybrid-billing/:shopId/statement", asyncHandler(async (req, res) => {
-  res.json({ success: true, data: await getHybridStatement(z.uuid().parse(req.params.shopId), 50) });
+  const includeReason = req.user?.adminAccess === "platform" || req.user?.adminAccess === "finance";
+  res.json({ success: true, data: await getHybridStatement(z.uuid().parse(req.params.shopId), 50, includeReason) });
+}));
+
+adminHybridBillingRouter.get("/hybrid-billing/:shopId/payment-corrections", asyncHandler(async (req, res) => {
+  const shopId = z.uuid().parse(req.params.shopId);
+  res.json({ success: true, data: await getHybridPaymentForCorrection(shopId, reference.parse(req.query.reference)) });
+}));
+
+adminHybridBillingRouter.post("/hybrid-billing/:shopId/payment-corrections", asyncHandler(async (req, res) => {
+  const shopId = z.uuid().parse(req.params.shopId);
+  const { correction, created } = await correctHybridPayment(shopId, correctionInput.parse(req.body), req.user!.id, requestContext(req));
+  res.status(created ? 201 : 200).json({ success: true, data: correction });
 }));
 
 adminHybridBillingRouter.post("/hybrid-billing/:shopId", asyncHandler(async (req, res) => {
@@ -93,6 +127,11 @@ ownerHybridBillingRouter.get("/owner/billing", asyncHandler(async (req, res) => 
 
 ownerHybridBillingRouter.get("/owner/billing/statement", asyncHandler(async (req, res) => {
   res.json({ success: true, data: await getHybridStatement(req.shopId!, 50) });
+}));
+
+ownerHybridBillingRouter.get("/owner/billing/receipt", asyncHandler(async (req, res) => {
+  const csv = await buildPaymentReceipt(z.uuid().parse(req.shopId), reference.parse(req.query.reference));
+  res.set("Cache-Control", "private, no-store").attachment("orderslice-payment-receipt.csv").type("text/csv").send(csv);
 }));
 
 ownerHybridBillingRouter.get("/owner/billing/statement/download", asyncHandler(async (req, res) => {

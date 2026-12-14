@@ -692,6 +692,7 @@ model Order {
   recipientName       String?
   recipientPhone      String?
   checkoutPhone       String?
+  customerCheckout    Boolean @default(false)
   needsShopConfirmation Boolean @default(false)
   isCustomerNoShow    Boolean @default(false)
   groupOrderId        String?
@@ -1699,7 +1700,23 @@ model HybridBillingPayment {
   recordedAt   DateTime @default(now())
   account      HybridBillingAccount @relation(fields: [shopId], references: [shopId], onDelete: Restrict)
 
+  corrections HybridBillingPaymentCorrection[]
+
   @@id([shopId, reference])
+}
+
+model HybridBillingPaymentCorrection {
+  requestId            String               @id @db.Uuid
+  shopId               String
+  paymentReference     String
+  previousAmountPaisa  Int
+  correctedAmountPaisa Int
+  reason               String
+  recordedBy           String
+  recordedAt           DateTime             @default(now())
+  payment              HybridBillingPayment @relation(fields: [shopId, paymentReference], references: [shopId, reference], onDelete: Restrict)
+
+  @@index([shopId, paymentReference])
 }
 
 model HybridBillingOrder {

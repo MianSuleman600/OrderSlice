@@ -11,6 +11,7 @@ import { useAdminSession } from '@/hooks/useAdminAuth';
 import { apiGet, apiPost, extractApiError } from '@/lib/api';
 import { downloadReport } from '@/hooks/useAdminReports';
 import type { HybridStatementEntry } from '@/types/api';
+import PaymentCorrectionForm from './PaymentCorrectionForm';
 
 type Billing = {
   status: 'trial' | 'active' | 'awaiting_payment' | 'stopped';
@@ -41,7 +42,7 @@ const pakistanDate = new Intl.DateTimeFormat('en-PK', {
 const money = (paisa: number) => currency.format(paisa / 100);
 const date = (value: string) => pakistanDate.format(new Date(value));
 const entryLabels: Record<HybridStatementEntry['type'], string> = {
-  monthly_charge: 'Monthly charge', order_charge: 'Order fee', payment: 'Payment',
+  monthly_charge: 'Monthly charge', order_charge: 'Order fee', payment: 'Payment', payment_correction: 'Payment correction',
 };
 
 export default function ShopBillingPanel({ shopId }: { shopId: string }) {
@@ -50,6 +51,7 @@ export default function ShopBillingPanel({ shopId }: { shopId: string }) {
   const [confirmation, setConfirmation] = useState<'enable' | 'stop' | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
+  const [correcting, setCorrecting] = useState(false);
   const [refundOrderId, setRefundOrderId] = useState('');
   const [refundReference, setRefundReference] = useState('');
   const queryKey = ['hybrid-billing', shopId] as const;
@@ -86,6 +88,7 @@ export default function ShopBillingPanel({ shopId }: { shopId: string }) {
         setRefundOrderId('');
         setRefundReference('');
       }
+      if (suffix === '/payment-corrections') setCorrecting(false);
       setConfirmation(null);
       await Promise.all([
         client.invalidateQueries({ queryKey }),
@@ -93,6 +96,7 @@ export default function ShopBillingPanel({ shopId }: { shopId: string }) {
         client.invalidateQueries({ queryKey: ['admin-finance'] }),
         client.invalidateQueries({ queryKey: ['reconciliation'] }),
         client.invalidateQueries({ queryKey: ['subscriptions'] }),
+        client.invalidateQueries({ queryKey: ['hybrid-renewals'] }),
         client.invalidateQueries({ queryKey: ['shop-onboarding', shopId] }),
       ]);
       toast.success('Billing updated');
@@ -187,10 +191,16 @@ export default function ShopBillingPanel({ shopId }: { shopId: string }) {
                 <div className="max-h-64 overflow-auto rounded-md border">
                   <ul className="divide-y">
                     {statement.data?.map(entry => (
-                      <li key={`${entry.type}:${entry.reference}`} className="flex flex-wrap justify-between gap-2 p-3 text-sm">
+                      <li key={entry.correctionId ?? `${entry.type}:${entry.reference}`} className="flex flex-wrap justify-between gap-2 p-3 text-sm">
                         <span>{entryLabels[entry.type]} <span className="text-muted-foreground">· {date(entry.at)}</span></span>
                         <span>{money(entry.amountPaisa)}{entry.creditPaisa > 0 && ` · ${money(entry.creditPaisa)} refund credit`}</span>
                         {entry.type !== 'monthly_charge' && <span className="w-full break-all text-xs text-muted-foreground">{entry.reference}</span>}
+                        {entry.previousAmountPaisa != null && entry.correctedAmountPaisa != null && (
+                          <p className="w-full text-xs text-muted-foreground">
+                            {money(entry.previousAmountPaisa)} → {money(entry.correctedAmountPaisa)}
+                            {entry.reason && <> · {entry.reason}</>}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -208,6 +218,11 @@ export default function ShopBillingPanel({ shopId }: { shopId: string }) {
                   </div>
                   <Button type="submit" size="sm" disabled={busy}>Record payment</Button>
                 </form>
+                {correcting ? (
+                  <PaymentCorrectionForm path={`${path}/payment-corrections`} busy={busy}
+                    onSave={body => mutation.mutateAsync({ suffix: '/payment-corrections', body })}
+                    onClose={() => setCorrecting(false)} />
+                ) : <Button variant="outline" size="sm" disabled={busy} onClick={() => setCorrecting(true)}>Correct payment</Button>}
                 <form onSubmit={submitRefund} className="space-y-2 border-t pt-4">
                   <p className="text-sm font-medium">Record a verified full cash refund</p>
                   <p className="text-sm text-muted-foreground">Record the refund after the customer has received the full cash amount. This reverses the order fee.</p>

@@ -23,11 +23,10 @@ export async function getHybridPricing(db: Prisma.TransactionClient = prisma, no
   return policy;
 }
 
-export async function getHybridPricingSchedule() {
-  const now = new Date();
+export async function getHybridPricingSchedule(db: Prisma.TransactionClient = prisma, now = new Date()) {
   const [current, scheduled] = await Promise.all([
-    getHybridPricing(prisma, now),
-    prisma.hybridPricingPolicy.findFirst({ where: { effectiveAt: { gt: now } }, orderBy: { effectiveAt: "asc" } }),
+    getHybridPricing(db, now),
+    db.hybridPricingPolicy.findFirst({ where: { effectiveAt: { gt: now } }, orderBy: { effectiveAt: "asc" } }),
   ]);
   return { current, scheduled };
 }

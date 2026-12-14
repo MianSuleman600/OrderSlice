@@ -35,6 +35,7 @@ import { apiGet, apiPatch, apiPut, apiPost, apiDelete } from '@/lib/api';
 import { formatCurrencyPKR } from '@/lib/formatters';
 import toast from 'react-hot-toast';
 import ShopBillingPanel from '@/features/billing/components/ShopBillingPanel';
+import HybridRenewalsQueue from '@/features/billing/components/HybridRenewalsQueue';
 
 type ShopSub = {
   id: string;
@@ -87,7 +88,8 @@ const STATUS_META: Record<string, { label: string; icon: typeof CheckCircle; var
 
 export default function SubscriptionsPage() {
   const queryClient = useQueryClient();
-  const [billingShop, setBillingShop] = useState<ShopSub | null>(null);
+  const [view, setView] = useState<'subscriptions' | 'renewals'>('subscriptions');
+  const [billingShop, setBillingShop] = useState<{ shopId: string; shopName?: string } | null>(null);
   const [selectedShop, setSelectedShop] = useState<ShopSub | null>(null);
   const [action, setAction] = useState<'limits' | 'grace' | 'cancel' | null>(null);
   const [pendingPlanChange, setPendingPlanChange] = useState<{ sub: ShopSub; newPlanId: string } | null>(null);
@@ -99,6 +101,7 @@ export default function SubscriptionsPage() {
   const { data, isLoading, isError } = useQuery<SubscriptionsResponse>({
     queryKey: ['subscriptions', page, limit],
     queryFn: () => apiGet<SubscriptionsResponse>('/subscriptions', { page, limit }),
+    enabled: view === 'subscriptions',
   });
 
   const subscriptions = data?.subscriptions;
@@ -107,6 +110,7 @@ export default function SubscriptionsPage() {
   const { data: plans } = useQuery<PlanDef[]>({
     queryKey: ['plan-definitions'],
     queryFn: () => apiGet<PlanDef[]>('/plans/definitions'),
+    enabled: view === 'subscriptions',
   });
 
   const assignPlanMutation = useMutation({
@@ -173,7 +177,7 @@ export default function SubscriptionsPage() {
       <Dialog open={Boolean(billingShop)} onOpenChange={open => { if (!open) setBillingShop(null); }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{billingShop?.shop?.profile?.shopName ?? 'Shop subscription'}</DialogTitle>
+            <DialogTitle>{billingShop?.shopName ?? 'Shop subscription'}</DialogTitle>
             <DialogDescription>Manage online ordering charges and payments for this shop.</DialogDescription>
           </DialogHeader>
           {billingShop && <ShopBillingPanel key={billingShop.shopId} shopId={billingShop.shopId} />}
@@ -187,6 +191,15 @@ export default function SubscriptionsPage() {
         </p>
       </div>
 
+      <div role="group" aria-label="Subscription views" className="flex flex-wrap gap-2">
+        <Button variant={view === 'subscriptions' ? 'default' : 'outline'} aria-pressed={view === 'subscriptions'}
+          onClick={() => setView('subscriptions')}>All subscriptions</Button>
+        <Button variant={view === 'renewals' ? 'default' : 'outline'} aria-pressed={view === 'renewals'}
+          onClick={() => setView('renewals')}>Hybrid Renewals</Button>
+      </div>
+      {view === 'renewals' && <HybridRenewalsQueue onOpenBilling={setBillingShop} />}
+
+      <div hidden={view !== 'subscriptions'} className="space-y-6">
       {/* Loading */}
       {isLoading && (
         <Card>
@@ -292,7 +305,7 @@ export default function SubscriptionsPage() {
                       {/* Action buttons */}
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => setBillingShop(sub)}>Billing</Button>
+                          <Button variant="ghost" size="sm" onClick={() => setBillingShop({ shopId: sub.shopId, shopName: sub.shop?.profile?.shopName })}>Billing</Button>
                           <Button
                             variant="ghost"
                             size="sm"
@@ -372,6 +385,7 @@ export default function SubscriptionsPage() {
           </CardContent>
         </Card>
       )}
+      </div>
 
       {/* ──────────────────────────────────────────────── */}
       {/* ACTION: Edit resource limits */}

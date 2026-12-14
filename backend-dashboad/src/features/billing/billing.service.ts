@@ -2,7 +2,7 @@ import type { HybridBillingAccount, Prisma } from "../../../generated/prisma/cli
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import { getBillingTotals, latestBillingCycle, lockBillingAccount } from "./billing.repository.js";
-import { billingBalance, HYBRID_PLAN_ID, nextBillingMonth } from "./billing.terms.js";
+import { billingBalance, hybridBillingStatus, HYBRID_PLAN_ID, nextBillingMonth, renewalShortfall } from "./billing.terms.js";
 
 import { getHybridPricing } from "./hybrid-pricing.service.js";
 
@@ -19,7 +19,7 @@ async function getLockedAccount(tx: Db, shopId: string) {
 }
 
 /** A paid month starts only when the credit has cleared the base fee and existing usage. */
-async function openFundedCycle(tx: Db, account: HybridBillingAccount, now: Date, monthlyFeePaisa?: number) {
+export async function openFundedCycle(tx: Db, account: HybridBillingAccount, now: Date, monthlyFeePaisa?: number) {
   if ((account.stopAt && now >= account.stopAt) || inTrial(account, now)) return null;
   const cycle = await latestBillingCycle(tx, account.shopId);
   if (cycle && now < cycle.endsAt) return cycle;
@@ -124,27 +124,36 @@ export async function recordHybridCashRefund(shopId: string, orderId: string, re
   });
 }
 
-export async function getHybridBilling(shopId: string) {
-  const account = await prisma.hybridBillingAccount.findUnique({ where: { shopId } });
-  if (!account) return null;
-  const now = new Date();
-  const [cycle, pricing] = await Promise.all([latestBillingCycle(prisma, shopId), getHybridPricing(prisma, now)]);
-  const totals = await getBillingTotals(prisma, shopId, cycle);
-  const balance = billingBalance(totals.paid, totals.subscription, totals.usage.amount);
-  const status = account.stopAt && now >= account.stopAt ? "stopped"
-    : inTrial(account, now) ? "trial" : cycle && now < cycle.endsAt ? "active" : "awaiting_payment";
-  const renewAt = status === "active" ? cycle?.endsAt : status === "trial" ? account.trialEndsAt : null;
-  const renewalPricing = renewAt ? await getHybridPricing(prisma, renewAt) : pricing;
-  return {
-    ...account, cycle, status,
-    monthlyFeePaisa: pricing.monthlyFeePaisa, orderFeePaisa: pricing.orderFeePaisa, trialMonths: pricing.trialMonths,
-    renewalMonthlyFeePaisa: renewalPricing.monthlyFeePaisa,
-    canStartTrial: pricing.trialMonths > 0 && !account.trialEndsAt && !account.stopAt && !cycle && totals.paid === 0,
-    balancePaisa: balance, paidPaisa: totals.paid,
-    subscriptionPaisa: totals.subscription, orderFeesPaisa: totals.usage.amount,
-    billedOrders: totals.usage.orders, cycleOrders: totals.usage.periodOrders, cycleOrderFeesPaisa: totals.usage.periodAmount,
-    amountToStartPaisa: status === "awaiting_payment" ? Math.max(0, pricing.monthlyFeePaisa - balance) : 0,
-  };
+export function getHybridBilling(shopId: string) {
+  return prisma.$transaction(async db => {
+    const account = await db.hybridBillingAccount.findUnique({ where: { shopId } });
+    if (!account) return null;
+    const now = new Date();
+    const [cycle, pricing] = await Promise.all([latestBillingCycle(db, shopId), getHybridPricing(db, now)]);
+    const totals = await getBillingTotals(db, shopId, cycle);
+    const balance = billingBalance(totals.paid, totals.subscription, totals.usage.amount);
+    const status = hybridBillingStatus(account, cycle, now);
+    const renewAt = status === "active" ? cycle?.endsAt : status === "trial" ? account.trialEndsAt : null;
+    const renewalPricing = renewAt ? await getHybridPricing(db, renewAt) : pricing;
+    let canStartTrial = false;
+    if (pricing.trialMonths > 0 && !account.trialEndsAt && !account.stopAt && !cycle && totals.paid === 0) {
+      const [payment, order] = await Promise.all([
+        db.hybridBillingPayment.findFirst({ where: { shopId }, select: { reference: true } }),
+        db.hybridBillingOrder.findFirst({ where: { shopId }, select: { orderId: true } }),
+      ]);
+      canStartTrial = !payment && !order;
+    }
+    return {
+      ...account, cycle, status,
+      monthlyFeePaisa: pricing.monthlyFeePaisa, orderFeePaisa: pricing.orderFeePaisa, trialMonths: pricing.trialMonths,
+      renewalMonthlyFeePaisa: renewalPricing.monthlyFeePaisa,
+      canStartTrial,
+      balancePaisa: balance, paidPaisa: totals.paid,
+      subscriptionPaisa: totals.subscription, orderFeesPaisa: totals.usage.amount,
+      billedOrders: totals.usage.orders, cycleOrders: totals.usage.periodOrders, cycleOrderFeesPaisa: totals.usage.periodAmount,
+      amountToStartPaisa: status === "awaiting_payment" ? renewalShortfall(pricing.monthlyFeePaisa, balance) : 0,
+    };
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 /** A read-only availability check for the shop page and cart; checkout rechecks under its transaction. */
@@ -157,7 +166,7 @@ export async function canAcceptHybridOrders(shopId: string) {
   const cycle = await latestBillingCycle(prisma, shopId);
   if (cycle && now < cycle.endsAt) return true;
   const [totals, pricing] = await Promise.all([getBillingTotals(prisma, shopId, null), getHybridPricing(prisma, now)]);
-  return billingBalance(totals.paid, totals.subscription, totals.usage.amount) >= pricing.monthlyFeePaisa;
+  return renewalShortfall(pricing.monthlyFeePaisa, billingBalance(totals.paid, totals.subscription, totals.usage.amount)) === 0;
 }
 
 /** null is the legacy fee policy; zero is a waived Hybrid order. */

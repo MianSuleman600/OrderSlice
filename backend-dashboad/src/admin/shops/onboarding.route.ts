@@ -13,10 +13,13 @@ const router = Router();
 function eligibleTestOrder(shopId: string): Prisma.OrderWhereInput {
   return {
     shopId, status: "delivered", deletedAt: null,
-    OR: [
-      { paymentType: null },
-      { paymentType: { notIn: ["jazzcash", "easypaisa"] } },
-      { paymentStatus: "paid" },
+    customerCheckout: true,
+    AND: [
+      { OR: [
+        { paymentStatus: "paid" },
+        { paymentStatus: "unpaid", OR: [{ paymentType: null }, { paymentType: "cash" }] },
+      ] },
+      { OR: [{ hybridBilling: null }, { hybridBilling: { cashRefundedAt: null } }] },
     ],
   };
 }
@@ -70,7 +73,7 @@ router.put("/shops/:shopId/onboarding/test-order", asyncHandler(async (req, res)
     const [shop] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Shop" WHERE id = ${shopId} AND "deletedAt" IS NULL FOR UPDATE`;
     if (!shop) throw new AppError("Shop not found", 404);
     const order = await tx.order.findFirst({ where: { ...eligibleTestOrder(shopId), id: orderId }, select: { id: true } });
-    if (!order) throw new AppError("Select a completed order for this shop with any online payment confirmed", 422);
+    if (!order) throw new AppError("Select a delivered customer checkout order with no refund and any online payment confirmed", 422);
     const data = { orderId, verifiedBy: req.user!.id, verifiedAt: new Date() };
     return tx.shopOnboardingCheck.upsert({ where: { shopId }, create: { shopId, ...data }, update: data });
   });

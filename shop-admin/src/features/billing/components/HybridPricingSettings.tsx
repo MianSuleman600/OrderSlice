@@ -24,6 +24,7 @@ export default function HybridPricingSettings() {
     client.invalidateQueries({ queryKey: key }),
     client.invalidateQueries({ queryKey: ['plan-definitions'] }),
     client.invalidateQueries({ queryKey: ['hybrid-billing'] }),
+    client.invalidateQueries({ queryKey: ['hybrid-renewals'] }),
   ]);
   const publish = useMutation({
     mutationFn: (input: Omit<Policy, 'effectiveAt'> & { effectiveAt?: string }) => apiPost('/hybrid-pricing', input),

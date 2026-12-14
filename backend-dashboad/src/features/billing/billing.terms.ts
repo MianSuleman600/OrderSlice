@@ -16,3 +16,18 @@ export function nextBillingMonth(start: Date, months = 1): Date {
 export function billingBalance(paid: number, subscription: number, usage: number) {
   return paid - subscription - usage;
 }
+
+export function hybridBillingStatus(
+  account: { stopAt: Date | null; trialEndsAt: Date | null },
+  cycle: { endsAt: Date } | null,
+  now: Date,
+) {
+  if (account.stopAt && now >= account.stopAt) return "stopped";
+  if (account.trialEndsAt && now < account.trialEndsAt) return "trial";
+  if (cycle && now < cycle.endsAt) return "active";
+  return "awaiting_payment";
+}
+
+export function renewalShortfall(monthlyFeePaisa: number, balancePaisa: number) {
+  return Math.max(0, monthlyFeePaisa - balancePaisa);
+}

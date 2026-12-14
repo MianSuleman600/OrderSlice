@@ -411,6 +411,7 @@ class CustomerOrderService {
         deliveryFee,
         platformFee,
         checkoutPhone,
+        customerCheckout: true,
         needsShopConfirmation,
         ...(idempotencyKey ? { idempotencyKey, idempotencyFingerprint: fingerprint } : {}),
         paymentType: data.paymentType ?? (cod ? "cash" : null),

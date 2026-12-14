@@ -18,7 +18,10 @@ export function canAccessAdminRoute(access: AdminAccess | undefined, method: str
 
   const [, section = "", resource, action, extra] = path.toLowerCase().replace(/\/$/, "").split("/");
   const read = method === "GET" || method === "HEAD";
-  if (section === "hybrid-billing") return access === "finance" || (access === "operations" && read);
+  if (section === "hybrid-billing") {
+    if (action === "payment-corrections") return access === "finance" && (read || method === "POST");
+    return access === "finance" || (access === "operations" && read);
+  }
   if (section === "hybrid-pricing") return access === "finance" && read;
   if (section === "payments" && resource === "platform-settings") return false;
   if (section === "plans" && resource === "definitions") return read && access === "finance";
@@ -46,6 +49,7 @@ function needsRecentMfa(method: string, path: string) {
   const normalized = path.toLowerCase().replace(/\/$/, "");
   return (method === "PATCH" && /^\/(team\/[^/]+|payments\/refunds\/[^/]+\/status)$/.test(normalized))
     || (method === "POST" && /^\/(hybrid-pricing|payments\/payouts\/(batch-approve|[^/]+\/(approve|reject|process)))$/.test(normalized))
+    || (method === "POST" && /^\/hybrid-billing\/[^/]+\/payment-corrections$/.test(normalized))
     || (method === "PUT" && normalized === "/settings")
     || (method === "DELETE" && normalized === "/hybrid-pricing/scheduled");
 }

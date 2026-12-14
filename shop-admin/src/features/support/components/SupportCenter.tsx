@@ -39,7 +39,8 @@ const PRIORITY_STYLES: Record<SupportPriority, string> = {
 };
 
 export default function SupportCenter() {
-  const { data, isLoading, isError } = useAdminSupport();
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isError, refetch } = useAdminSupport(page);
   const updateTicketMutation = useUpdateTicket();
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null);
 
@@ -88,6 +89,7 @@ export default function SupportCenter() {
           ) : isError ? (
             <div className="px-5 py-10 text-center text-sm text-destructive">
               Unable to load support tickets
+              <Button variant="outline" onClick={() => void refetch()}>Retry</Button>
             </div>
           ) : tickets.length === 0 ? (
             <div className="px-5 py-10 text-center text-sm text-muted-foreground">
@@ -133,6 +135,14 @@ export default function SupportCenter() {
           )}
         </div>
       </div>
+
+      {(page > 1 || (data?.pagination.totalPages ?? 0) > 1) && (
+        <nav aria-label="Ticket pages" className="flex items-center justify-end gap-3 text-sm">
+          <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          <span aria-live="polite">Page {page}{data && ` of ${data.pagination.totalPages} · ${data.pagination.total} tickets`}</span>
+          <Button variant="outline" disabled={!data || page >= data.pagination.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
+        </nav>
+      )}
 
       <Dialog open={Boolean(selectedTicket)} onOpenChange={(open) => !open && setSelectedTicket(null)}>
         <DialogContent className="max-w-xl rounded-3xl border-border p-0">

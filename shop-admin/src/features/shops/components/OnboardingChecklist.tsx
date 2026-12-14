@@ -68,7 +68,7 @@ export default function OnboardingChecklist({ shopId }: { shopId: string }) {
           {data.testOrder && <p className="text-sm text-muted-foreground">
             Verified <Link className="font-medium text-primary underline" href={`/orders/${data.testOrder.orderId}`}>order #{data.testOrder.orderId.slice(-8)}</Link> on {new Date(data.testOrder.verifiedAt).toLocaleString()}.
           </p>}
-          {!data.testOrder && !data.testOrders.length && <p className="text-sm text-muted-foreground">Complete a test order for this shop to verify the checkout and fulfillment flow.</p>}
+          {!data.testOrder && !data.testOrders.length && <p className="text-sm text-muted-foreground">Place an order through customer checkout and mark it delivered. Confirm any online payment. POS, phone and refunded orders do not qualify.</p>}
           {data.testOrders.length > 0 && <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
             event.preventDefault();
             if (orderId) verify.mutate(orderId);

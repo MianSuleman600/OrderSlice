@@ -3,6 +3,24 @@ import { canAccessAdminRoute } from "../../admin/shared/adminAccess.js";
 import { planBillingIntervals, subscriptionPeriodEnd } from "../../services/subscription-period.js";
 
 describe("platform admin access", () => {
+  it("limits payment correction lookup and writes to Platform and Finance", () => {
+    const path = "/hybrid-billing/shop/payment-corrections";
+    for (const method of ["GET", "POST"]) {
+      expect(canAccessAdminRoute("platform", method, path)).toBe(true);
+      expect(canAccessAdminRoute("finance", method, path)).toBe(true);
+      expect(canAccessAdminRoute("operations", method, path)).toBe(false);
+      expect(canAccessAdminRoute("support", method, path)).toBe(false);
+    }
+  });
+
+  it("restricts the renewal queue to Platform and Finance admins", () => {
+    const path = "/subscriptions/hybrid-renewals";
+    expect(canAccessAdminRoute("platform", "GET", path)).toBe(true);
+    expect(canAccessAdminRoute("finance", "GET", path)).toBe(true);
+    expect(canAccessAdminRoute("operations", "GET", path)).toBe(false);
+    expect(canAccessAdminRoute("support", "GET", path)).toBe(false);
+  });
+
   it("allows operations to onboard shops while limiting billing and platform actions", () => {
     expect(canAccessAdminRoute("operations", "POST", "/leads/lead/confirm-invite")).toBe(true);
     expect(canAccessAdminRoute("operations", "PATCH", "/shops/shop")).toBe(true);

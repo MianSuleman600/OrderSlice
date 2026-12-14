@@ -21,17 +21,22 @@ export const AdminSupportRepository = {
     take: number;
     where?: Prisma.SupportTicketWhereInput;
   }) {
-    const [tickets, total] = await Promise.all([
+    const totals = prisma.supportTicket.groupBy({
+      by: ["status", "priority"],
+      where: params.where,
+      _count: { _all: true },
+    });
+    const [tickets, groups] = await prisma.$transaction([
       prisma.supportTicket.findMany({
         skip: params.skip,
         take: params.take,
         where: params.where,
         include: ticketInclude,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }),
-      prisma.supportTicket.count({ where: params.where }),
-    ]);
-    return { tickets, total };
+      totals,
+    ], { isolationLevel: "RepeatableRead" });
+    return { tickets, groups };
   },
 
   async findTicketById(ticketId: string) {

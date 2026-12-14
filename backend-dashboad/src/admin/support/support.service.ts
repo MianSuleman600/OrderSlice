@@ -21,28 +21,26 @@ class AdminSupportService {
   async listTickets(page = 1, limit = 50) {
     const skip = (page - 1) * limit;
 
-    const { tickets, total } = await AdminSupportRepository.findTicketsPaginated({
+    const { tickets, groups } = await AdminSupportRepository.findTicketsPaginated({
       skip,
       take: limit,
     });
 
-    const mapped = tickets.map(toDTO);
-
+    const stats = { open: 0, inReview: 0, critical: 0, resolved: 0 };
+    let total = 0;
+    for (const { status, priority, _count } of groups) {
+      total += _count._all;
+      if (status === "resolved" || status === "closed") {
+        stats.resolved += _count._all;
+        continue;
+      }
+      if (status === "open") stats.open += _count._all;
+      if (status === "in_progress") stats.inReview += _count._all;
+      if (priority === "high") stats.critical += _count._all;
+    }
     return {
-      stats: {
-        open: mapped.filter((ticket) => ticket.status === "open").length,
-        inReview: mapped.filter((ticket) => ticket.status === "in_progress").length,
-        critical: mapped.filter(
-          (ticket) =>
-            ticket.priority === "high" &&
-            ticket.status !== "resolved" &&
-            ticket.status !== "closed",
-        ).length,
-        resolved: mapped.filter(
-          (ticket) => ticket.status === "resolved" || ticket.status === "closed",
-        ).length,
-      },
-      tickets: mapped,
+      stats,
+      tickets: tickets.map(toDTO),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -53,7 +51,7 @@ class AdminSupportService {
 
     const updated = await AdminSupportRepository.updateTicket(ticketId, {
       status: data.status,
-      resolvedAt: data.status === "resolved" ? new Date() : null,
+      resolvedAt: data.status === "resolved" || data.status === "closed" ? existing.resolvedAt ?? new Date() : null,
     });
 
     return toDTO(updated);

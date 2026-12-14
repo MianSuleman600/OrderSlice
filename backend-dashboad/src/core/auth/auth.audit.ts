@@ -47,6 +47,7 @@ export type AuditAction =
   | "admin.billing.enabled"
   | "admin.billing.trial_started"
   | "admin.billing.payment_recorded"
+  | "admin.billing.payment_corrected"
   | "admin.billing.cash_refund_recorded"
   | "admin.billing.resumed"
   | "admin.billing.pricing_published"

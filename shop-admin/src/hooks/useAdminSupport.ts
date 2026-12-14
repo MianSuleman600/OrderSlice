@@ -37,10 +37,10 @@ export type SupportHubData = {
   };
 };
 
-export function useAdminSupport() {
+export function useAdminSupport(page = 1) {
   return useQuery<SupportHubData>({
-    queryKey: ['admin-support'],
-    queryFn: () => apiGet<SupportHubData>('/support'),
+    queryKey: ['admin-support', page],
+    queryFn: () => apiGet<SupportHubData>(`/support?page=${page}`),
     staleTime: 60 * 1000,
   });
 }

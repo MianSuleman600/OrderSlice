@@ -22,13 +22,16 @@ type Billing = {
 
 type StatementEntry = {
   reference: string;
-  type: 'monthly_charge' | 'order_charge' | 'payment';
+  type: 'monthly_charge' | 'order_charge' | 'payment' | 'payment_correction';
   at: string;
   amountPaisa: number;
   creditPaisa: number;
+  correctionId: string | null;
+  previousAmountPaisa: number | null;
+  correctedAmountPaisa: number | null;
 };
 const entryLabels: Record<StatementEntry['type'], string> = {
-  monthly_charge: 'Monthly charge', order_charge: 'Order fee', payment: 'Payment',
+  monthly_charge: 'Monthly charge', order_charge: 'Order fee', payment: 'Payment', payment_correction: 'Payment correction',
 };
 
 const LABELS: Record<Billing['status'], string> = {
@@ -65,14 +68,17 @@ export function HybridBillingPage() {
     queryFn: async () => (await apiClient.get<{ data: StatementEntry[] }>('/owner/billing/statement')).data.data,
   });
   const download = useMutation({
-    mutationFn: async () => {
-      const { data } = await apiClient.get<Blob>('/owner/billing/statement/download', { responseType: 'blob' });
+    mutationFn: async (reference?: string) => {
+      const path = reference ? '/owner/billing/receipt' : '/owner/billing/statement/download';
+      const { data } = await apiClient.get<Blob>(path, {
+        responseType: 'blob', params: reference ? { reference } : undefined,
+      });
       const url = URL.createObjectURL(data);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'hybrid-billing-statement.csv';
+      link.download = reference ? 'orderslice-payment-receipt.csv' : 'hybrid-billing-statement.csv';
       link.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
   });
 
@@ -130,18 +136,37 @@ export function HybridBillingPage() {
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-medium">Recent statement entries</h2>
-                <Button size="sm" variant="outline" disabled={download.isPending} onClick={() => download.mutate()}>Download statement CSV</Button>
+                <Button size="sm" variant="outline" disabled={download.isPending} onClick={() => download.mutate(undefined)}>Download statement CSV</Button>
               </div>
-              {download.isError && <p role="alert" className="text-sm text-destructive">Could not download the statement. Please try again.</p>}
+              <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+                event.preventDefault();
+                const reference = String(new FormData(event.currentTarget).get('reference') ?? '').trim();
+                if (reference) download.mutate(reference);
+              }}>
+                <label className="grid gap-1 text-sm">Payment reference
+                  <input name="reference" required maxLength={100} pattern=".*\S.*" className="rounded-md border bg-background px-3 py-2" />
+                </label>
+                <Button size="sm" variant="outline" disabled={download.isPending}>Download receipt CSV</Button>
+              </form>
+              {download.isError && <p role="alert" className="text-sm text-destructive">{download.variables ? 'Could not download receipt. Check the payment reference and try again.' : 'Could not download the statement. Please try again.'}</p>}
               {statement.isPending && <p role="status" className="text-sm">Loading statement…</p>}
               {statement.isError && <p role="alert" className="text-sm text-destructive">Could not load statement entries.</p>}
               {statement.data?.length === 0 && <p className="text-sm text-muted-foreground">No statement entries yet.</p>}
               {Boolean(statement.data?.length) && <ul className="max-h-64 divide-y overflow-auto rounded-md border">
                 {statement.data?.map(entry => (
-                  <li key={`${entry.type}:${entry.reference}`} className="flex flex-wrap justify-between gap-2 p-3 text-sm">
+                  <li key={entry.correctionId ?? `${entry.type}:${entry.reference}`} className="flex flex-wrap justify-between gap-2 p-3 text-sm">
                     <span>{entryLabels[entry.type]} · {date(entry.at)} (PKT)</span>
                     <span>{money(entry.amountPaisa)}{entry.creditPaisa > 0 && ` · ${money(entry.creditPaisa)} refund credit`}</span>
                     {entry.type !== 'monthly_charge' && <span className="w-full break-all text-xs text-muted-foreground">{entry.reference}</span>}
+                    {(entry.type === 'payment' || entry.type === 'payment_correction') && (
+                      <Button size="sm" variant="outline" disabled={download.isPending}
+                        aria-label={`Download receipt for ${entry.reference}`} onClick={() => download.mutate(entry.reference)}>
+                        Download receipt
+                      </Button>
+                    )}
+                    {entry.previousAmountPaisa != null && entry.correctedAmountPaisa != null && (
+                      <p className="w-full text-xs text-muted-foreground">{money(entry.previousAmountPaisa)} → {money(entry.correctedAmountPaisa)}</p>
+                    )}
                   </li>
                 ))}
               </ul>}
